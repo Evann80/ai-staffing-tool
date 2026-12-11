@@ -6,7 +6,7 @@ All data is fictional.
 
 ## Status
 
-Work in progress. What exists today: the database schema, the fictional dataset and the API contract. Every route is declared and documented; until a route is implemented, it returns hand-written example data. The screens and the model calls come next.
+Work in progress. What exists today: the database schema, the fictional dataset, the API contract and the shell of the front end. Every route is declared and documented; until a route is implemented, it returns hand-written example data. The screens and the model calls come next.
 
 ## Run it locally
 
