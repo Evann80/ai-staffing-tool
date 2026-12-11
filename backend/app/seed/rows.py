@@ -11,6 +11,13 @@ from typing import ClassVar
 
 
 @dataclass
+class DemoClock:
+    """Reference day shared by the interface, model and reports."""
+
+    today: date
+
+
+@dataclass
 class Region:
     """A row of `regions`: a staffing region such as DACH."""
 
@@ -196,6 +203,7 @@ class Dataset:
     loader inserts them one after the other.
     """
 
+    demo_clock: list[DemoClock] = field(default_factory=list)
     regions: list[Region] = field(default_factory=list)
     countries: list[Country] = field(default_factory=list)
     calendar: list[CalendarDay] = field(default_factory=list)

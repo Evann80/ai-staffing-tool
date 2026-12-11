@@ -23,6 +23,7 @@ from app.seed.rows import (
     Country,
     Customer,
     Dataset,
+    DemoClock,
     Holiday,
     LineSkill,
     Person,
@@ -83,7 +84,7 @@ def generate(seed: int, today: date) -> Dataset:
         The rows of every table, ready to be loaded.
     """
     rng = random.Random(seed)
-    data = Dataset()
+    data = Dataset(demo_clock=[DemoClock(today)])
     add_reference_data(data, years=list(range(today.year - 1, today.year + 3)))
     add_users(data)
     add_people(data, rng)
