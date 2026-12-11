@@ -6,4 +6,50 @@ All data is fictional.
 
 ## Status
 
-Work in progress. Setup and run instructions will be added with the first working slice.
+Work in progress. What exists today: the database schema and the fictional dataset. The API, the screens and the model calls come next.
+
+## Run it locally
+
+Requirements: Docker and [uv](https://docs.astral.sh/uv/).
+
+```bash
+cp .env.example .env
+docker compose up -d            # Postgres 17 on localhost:54329
+cd backend
+uv run python -m app.seed       # reset the database and load the dataset
+```
+
+The seed command fills the application database (`staffing`), the one the app reads. It drops every table and loads the data again, so it is also how you get back to the initial state. Two options:
+
+- `--today 2026-12-17` builds the data as of another day (default: the current date). Dates in the dataset are relative to it, so "next month" always has something to show.
+- `--seed 7` draws another dataset (default: 42). Same seed and same day give the same rows.
+
+## Tests
+
+```bash
+cd backend
+uv run pytest
+uv run ruff check .
+```
+
+The tests that load data use a second database on the same server (`staffing_test`), so running them never erases the application's data. They are skipped when Postgres is not running.
+
+## The dataset
+
+It models an AI services team and is built in two layers (`backend/app/seed`).
+
+Generated from a seed (`generate.py`): about 420 people in 5 regions and 11 countries, 35 skills, about 40 customers, about 90 contracts with their staffing requests and confirmed assignments, time off, and the national public holidays of each country. Running contracts are added region by region until about three people in four are staffed, which is the utilisation a services team aims for.
+
+Written by hand on top (`scenarios.py`), so the demo has known answers:
+
+- a rare skill (forecasting) held by nine people, where the best specialist in the customer's region is busy for the first three weeks of the period asked for;
+- a one-hour pre-sales workshop;
+- a request with missing information;
+- a region clearly short of people next month;
+- a confirmed staffing where pushing the dates back double-books one of the two people.
+
+Effort has one unit everywhere: a fraction of a full-time person (`fte`) over a date range. One hour on one day is `fte = 0.125`.
+
+## Design choices
+
+**Hand-written SQL, no ORM.** The logic is mostly analytical SQL (availability per day, KPIs as views), which an ORM expresses poorly, so queries are written by hand and parameterised with `psycopg`. The cost is column names repeated in Python; a larger team would add versioned migrations.
