@@ -1,4 +1,4 @@
-# AI staffing tool
+# Staffstral
 
 An AI-native staffing tool built with Mistral. It turns free-text staffing requests into structured needs, matches people on skills, location and dates, and reports staffing KPIs.
 
@@ -6,7 +6,7 @@ All data is fictional.
 
 ## Status
 
-Work in progress. What exists today: the database schema and the fictional dataset. The API, the screens and the model calls come next.
+Work in progress. What exists today: the database schema, the fictional dataset and the API contract. Every route is declared and documented; until a route is implemented, it returns hand-written example data. The screens and the model calls come next.
 
 ## Run it locally
 
@@ -23,6 +23,21 @@ The seed command fills the application database (`staffing`), the one the app re
 
 - `--today 2026-12-17` builds the data as of another day (default: the current date). Dates in the dataset are relative to it, so "next month" always has something to show.
 - `--seed 7` draws another dataset (default: 42). Same seed and same day give the same rows.
+
+## Run the API
+
+```bash
+cd backend
+uv run uvicorn app.api.main:app --reload
+```
+
+Then open http://localhost:8000/docs to read and try every route. Send the id of a user (1 is the Staffing Manager) in the `X-User-Id` header: the demo has no login, and that header is how the API knows who is calling.
+
+The contract is also committed as `backend/openapi.json`, so a change of contract shows up in the diff of a pull request. After changing a route or a schema, regenerate it:
+
+```bash
+uv run python -m app.api.export_openapi
+```
 
 ## Tests
 
