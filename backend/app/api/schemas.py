@@ -1,0 +1,727 @@
+"""Shapes of everything the API receives and returns: this file is the API contract.
+
+Rules that hold for every shape:
+
+- The front end only formats. Coverage, completeness, scores, conflicts, counters and KPIs
+  arrive computed.
+- Dates are ISO strings (`2027-03-01`). Both ends of a period are included.
+- `fte` is a fraction of a full-time person, between 0 and 1. It is a number here for
+  display; the calculations stay in SQL with exact decimals.
+- In a request line, `null` means the information is missing.
+- Whatever a model wrote comes with `ai`: which model, and how long it took.
+"""
+
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+Role = Literal["account_lead", "staffing_manager", "leadership"]
+EngagementType = Literal["delivery", "pre_sales"]
+RequestStatus = Literal[
+    "submitted", "needs_info", "ready_to_staff", "proposed", "confirmed", "cancelled"
+]
+AssignmentStatus = Literal["proposed", "confirmed", "released"]
+StaffingState = Literal["not_staffed", "partially_staffed", "fully_staffed"]
+Queue = Literal[
+    "all", "open", "needs_info", "to_staff", "to_approve", "open_seats", "confirmed", "cancelled"
+]
+EventType = Literal[
+    "submitted",
+    "question_asked",
+    "question_answered",
+    "proposed",
+    "confirmed",
+    "plan_changed",
+    "status_changed",
+    "cancelled",
+]
+AvailabilityKind = Literal["free", "partly_booked", "booked", "leave", "holiday"]
+ConflictFixAction = Literal["extend", "end", "add"]
+Seniority = Literal["junior", "mid", "senior", "principal"]
+
+
+# Shared ---------------------------------------------------------------------------------
+
+
+class AiMeta(BaseModel):
+    """Which model produced a piece of text, shown as "Drafted by ... in 1.2 s"."""
+
+    model: str
+    latency_ms: int
+
+
+class Staffing(BaseModel):
+    """How much of a request or of a line is staffed. Computed, never stored.
+
+    Only confirmed assignments count. The state follows the days covered, so two people
+    who cover eight weeks out of ten are "partially staffed" with no seat fully filled.
+    """
+
+    state: StaffingState
+    seats_filled: int = Field(description="Seats covered on every working day of their line.")
+    seats_total: int | None = Field(
+        description="Seats asked for. Null when a headcount is missing."
+    )
+    covered_fte_days: float = Field(description="Working days covered, weighted by FTE.")
+    demand_fte_days: float | None = Field(
+        description="Headcount x FTE x working days. Null when volume or dates are missing."
+    )
+
+
+class RequestStatusChange(BaseModel):
+    """Answer to an action on a request: its status after the action."""
+
+    request_id: int
+    status: RequestStatus
+
+
+class TextIn(BaseModel):
+    """A free text typed by the user. It is data for the model, never an instruction."""
+
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class DraftText(BaseModel):
+    """A text written by a model, which the user can edit before using it."""
+
+    text: str
+    ai: AiMeta
+
+
+# Reference data -------------------------------------------------------------------------
+
+
+class Meta(BaseModel):
+    """What the front end needs before anything else."""
+
+    app_name: str
+    today: date = Field(description='The fictional "today" of the dataset, shown as "As of".')
+
+
+class User(BaseModel):
+    """An application account, listed in the "View as" selector."""
+
+    user_id: int
+    full_name: str
+    role: Role
+
+
+class Region(BaseModel):
+    """A staffing region."""
+
+    region_code: str
+    name: str
+
+
+class Skill(BaseModel):
+    """A skill of the official list."""
+
+    skill_id: int
+    name: str
+    category: str
+
+
+class CustomerRef(BaseModel):
+    """A customer, as shown inside another object."""
+
+    customer_id: int
+    name: str
+
+
+class Customer(CustomerRef):
+    """A customer, as listed when choosing one for a new request."""
+
+    industry: str
+    country_code: str
+    region_code: str
+
+
+class ContractRef(BaseModel):
+    """A contract, as shown inside another object."""
+
+    contract_id: int
+    name: str
+    value_eur: float
+
+
+class Contract(ContractRef):
+    """A contract, as listed when choosing one for a new request."""
+
+    start_date: date
+    end_date: date
+
+
+# People ---------------------------------------------------------------------------------
+
+
+class PersonRef(BaseModel):
+    """A person, as shown inside another object."""
+
+    person_id: int
+    full_name: str
+    city: str
+
+
+class PersonSummary(PersonRef):
+    """A person, as shown in a list of candidates."""
+
+    job_title: str
+    seniority: Seniority
+    country_code: str
+    region_code: str
+
+
+class PersonSkill(BaseModel):
+    """A skill of a person, with their level from 1 (working) to 3 (expert)."""
+
+    skill_id: int
+    name: str
+    category: str
+    level: int
+
+
+class DateRange(BaseModel):
+    """A period, both days included."""
+
+    start_date: date
+    end_date: date
+
+
+class PersonAssignment(BaseModel):
+    """An assignment, seen from the person."""
+
+    assignment_id: int
+    request_id: int
+    request_title: str
+    line_label: str
+    start_date: date
+    end_date: date
+    fte: float
+    status: AssignmentStatus
+
+
+class WeekLoad(BaseModel):
+    """The confirmed FTE of a person in one week."""
+
+    week_start: date = Field(description="The Monday of the week.")
+    booked_fte: float
+
+
+class PersonDetail(PersonSummary):
+    """Everything the person drawer shows."""
+
+    bio: str
+    capacity_fte: float
+    skills: list[PersonSkill]
+    time_off: list[DateRange]
+    assignments: list[PersonAssignment]
+    load: list[WeekLoad] = Field(description="One entry per week of the period asked for.")
+
+
+# Requests: lists ------------------------------------------------------------------------
+
+
+class LineSummary(BaseModel):
+    """The volume of one line, enough to write "2 x 1.0 FTE, 1 Mar to 30 Apr"."""
+
+    headcount: int | None
+    fte: float | None
+    start_date: date | None
+    end_date: date | None
+
+
+class LastEvent(BaseModel):
+    """The latest event of a request, in one phrase."""
+
+    type: EventType
+    actor_name: str
+    summary: str
+    at: datetime
+
+
+class PendingQuestion(BaseModel):
+    """A question of the Staffing Manager that the account lead has not answered yet."""
+
+    text: str
+    asked_by: str
+    asked_at: datetime
+
+
+class RequestSummary(BaseModel):
+    """A request, as one row of a list."""
+
+    request_id: int
+    title: str
+    customer: CustomerRef
+    engagement_type: EngagementType
+    status: RequestStatus
+    staffing: Staffing
+    created_at: datetime
+    start_date: date | None = Field(description="Earliest start of its lines.")
+    regions: list[str] = Field(description="Region codes of its lines.")
+    line_count: int
+    headcount_total: int | None = Field(description="Null when a headcount is missing.")
+    line_summaries: list[LineSummary]
+    missing_fields: list[str] = Field(description='Labels to display, such as "End date".')
+    conflict_count: int = Field(description="Assignments that double-book someone.")
+    open_seat_from: date | None = Field(description="First day with a seat not covered.")
+    last_event: LastEvent | None
+    pending_question: PendingQuestion | None
+
+
+class QueueCounts(BaseModel):
+    """Number of requests in each queue, for the tabs and filters."""
+
+    all: int
+    open: int = Field(description="submitted, needs_info, ready_to_staff and proposed.")
+    needs_info: int
+    to_staff: int = Field(description="ready_to_staff.")
+    to_approve: int = Field(description="proposed.")
+    open_seats: int = Field(description="confirmed with seats still open.")
+    confirmed: int
+    cancelled: int
+    conflicts: int = Field(description="Requests with at least one conflict.")
+
+
+class RequestList(BaseModel):
+    """The requests of one queue, with the counters of every queue."""
+
+    counts: QueueCounts
+    requests: list[RequestSummary]
+
+
+# Requests: detail -----------------------------------------------------------------------
+
+
+class LineSkill(BaseModel):
+    """A skill a line requires (`required`) or would like to have."""
+
+    skill_id: int
+    name: str
+    required: bool
+    min_level: int
+
+
+class LineAssignment(BaseModel):
+    """A person on a line for a period."""
+
+    assignment_id: int
+    person: PersonRef
+    start_date: date
+    end_date: date
+    fte: float
+    status: AssignmentStatus
+
+
+class UncoveredPeriod(BaseModel):
+    """A period of a line where some of the FTE asked for has nobody."""
+
+    start_date: date
+    end_date: date
+    fte: float = Field(description="The FTE missing over the period.")
+
+
+class RequestLine(BaseModel):
+    """One group of people asked for, with who is on it and what is not covered."""
+
+    line_id: int
+    label: str
+    headcount: int | None
+    fte: float | None
+    start_date: date | None
+    end_date: date | None
+    region_code: str | None
+    remote_ok: bool
+    skills: list[LineSkill]
+    missing_fields: list[str] = Field(description='Labels to display, such as "End date".')
+    working_days: int | None = Field(
+        description="Weekdays of the period minus the holidays of the customer's country."
+    )
+    staffing: Staffing
+    assignments: list[LineAssignment]
+    uncovered: list[UncoveredPeriod]
+
+
+class Conflict(BaseModel):
+    """An assignment of the request that double-books a person with another request."""
+
+    assignment_id: int
+    person: PersonRef
+    start_date: date = Field(description="First day of the overlap.")
+    end_date: date = Field(description="Last day of the overlap.")
+    conflicting_request_id: int
+    conflicting_request_title: str
+    conflicting_line_label: str
+
+
+class FieldChange(BaseModel):
+    """One field that changed, or would change, with its value before and after."""
+
+    line_id: int | None
+    line_label: str | None
+    field: str
+    before: str | None
+    after: str | None
+
+
+class Actor(BaseModel):
+    """Who did something."""
+
+    full_name: str
+    role: Role
+
+
+class Event(BaseModel):
+    """One entry of the activity feed of a request."""
+
+    event_id: int
+    type: EventType
+    actor: Actor | None = Field(description="Null when the application did it.")
+    at: datetime
+    summary: str
+    text: str | None = Field(description="The question, the answer or the change of plan typed.")
+    diff: list[FieldChange]
+
+
+class StatusStep(BaseModel):
+    """One step of the status timeline."""
+
+    status: RequestStatus
+    at: datetime
+
+
+class RequestDetail(BaseModel):
+    """Everything the request page shows, for the account lead and the Staffing Manager."""
+
+    request_id: int
+    title: str
+    customer: CustomerRef
+    contract: ContractRef | None = Field(description="Null for pre-sales work.")
+    engagement_type: EngagementType
+    requested_by: User
+    raw_text: str
+    status: RequestStatus
+    staffing: Staffing
+    created_at: datetime
+    status_history: list[StatusStep]
+    pending_question: PendingQuestion | None
+    lines: list[RequestLine]
+    conflicts: list[Conflict]
+    events: list[Event]
+
+
+# Account lead: new request, answers, change of plan ---------------------------------------
+
+
+class AnalyzeIn(BaseModel):
+    """The text of a new request, before it is turned into lines."""
+
+    customer_id: int
+    contract_id: int | None
+    engagement_type: EngagementType
+    raw_text: str = Field(min_length=1, max_length=4000)
+
+
+class DraftSkill(BaseModel):
+    """A skill of the official list that the model matched to the words of the request."""
+
+    skill_id: int
+    name: str
+    required: bool
+    min_level: int
+    matched_from: str = Field(description="The words of the request that led to this skill.")
+
+
+class DraftLine(BaseModel):
+    """A line proposed by the model, to be checked and completed by the account lead."""
+
+    label: str
+    headcount: int | None
+    fte: float | None
+    start_date: date | None
+    end_date: date | None
+    region_code: str | None
+    remote_ok: bool
+    skills: list[DraftSkill]
+    source_quote: str = Field(description="The part of the request the line comes from.")
+    missing_fields: list[str] = Field(description="Decided by code, not by the model.")
+    question: str | None = Field(description="The question to ask for the missing fields.")
+
+
+class Analysis(BaseModel):
+    """What the model understood from the text of a request. Nothing is saved yet."""
+
+    title: str
+    lines: list[DraftLine]
+    ai: AiMeta
+
+
+class LineSkillIn(BaseModel):
+    """A skill of a line, as sent when a request is submitted."""
+
+    skill_id: int
+    required: bool = True
+    min_level: int = Field(default=1, ge=1, le=3)
+
+
+class LineIn(BaseModel):
+    """A line, as sent when a request is submitted. Null means not known yet."""
+
+    label: str
+    headcount: int | None = Field(default=None, gt=0)
+    fte: float | None = Field(default=None, gt=0, le=1)
+    start_date: date | None = None
+    end_date: date | None = None
+    region_code: str | None = None
+    remote_ok: bool = False
+    skills: list[LineSkillIn]
+
+
+class NewRequestIn(BaseModel):
+    """A request submitted by an account lead, after checking the lines."""
+
+    customer_id: int
+    contract_id: int | None
+    engagement_type: EngagementType
+    title: str
+    raw_text: str
+    lines: list[LineIn] = Field(min_length=1)
+
+
+class LineAnswerIn(BaseModel):
+    """The fields of one line that an answer fills in. Fields left out do not change."""
+
+    line_id: int
+    headcount: int | None = Field(default=None, gt=0)
+    fte: float | None = Field(default=None, gt=0, le=1)
+    start_date: date | None = None
+    end_date: date | None = None
+    region_code: str | None = None
+
+
+class AnswerIn(BaseModel):
+    """The answer of an account lead to a question: completed fields and a note."""
+
+    lines: list[LineAnswerIn]
+    note: str | None = None
+
+
+class PlanChangeDraft(BaseModel):
+    """A change of plan read by the model, as a list of field changes to confirm."""
+
+    proposal_id: int
+    diff: list[FieldChange]
+    ai: AiMeta
+
+
+# Staffing Manager: candidates, options, proposals -----------------------------------------
+
+
+class SkillMatch(BaseModel):
+    """A skill asked by the line, with the level of the candidate (0 when they lack it)."""
+
+    skill_id: int
+    name: str
+    level: int
+    required: bool
+    min_level: int
+
+
+class AvailabilitySegment(BaseModel):
+    """A stretch of days where a candidate has the same availability."""
+
+    start_date: date
+    end_date: date
+    kind: AvailabilityKind
+    free_fte: float
+
+
+class Candidate(BaseModel):
+    """A person who could staff a line, with a score computed by code."""
+
+    person: PersonSummary
+    score: int = Field(description="0 to 100: skills and levels, region, share of days free.")
+    skill_matches: list[SkillMatch]
+    free_days: int = Field(description="Working days of the period with enough FTE free.")
+    total_days: int = Field(description="Working days of the period.")
+    free_fte: float = Field(description="Lowest free FTE on the days the person is free.")
+    availability: list[AvailabilitySegment] = Field(
+        description="Contiguous segments that cover the whole period, for the bar."
+    )
+
+
+class CandidateList(BaseModel):
+    """The ranked candidates of a line over a period."""
+
+    line_id: int
+    start_date: date
+    end_date: date
+    working_days: int
+    hidden_out_of_region: int = Field(
+        description="Matching people in other regions, hidden unless include_remote is true."
+    )
+    candidates: list[Candidate]
+
+
+class ProposedAssignment(BaseModel):
+    """One assignment of a staffing option."""
+
+    person_id: int
+    full_name: str
+    start_date: date
+    end_date: date
+    fte: float
+
+
+class StaffingOption(BaseModel):
+    """One way to staff a line, composed and explained by the model.
+
+    The figures (`coverage_pct`, `short_days`) are recomputed by code from the assignments.
+    """
+
+    key: str
+    title: str
+    rationale: str
+    coverage_pct: int
+    short_days: float = Field(description="FTE-days of the line that stay uncovered.")
+    assignments: list[ProposedAssignment]
+
+
+class StaffingOptions(BaseModel):
+    """Two or three options for a line. Nothing is written until one is applied."""
+
+    proposal_id: int
+    options: list[StaffingOption]
+    ai: AiMeta
+
+
+class ApplyProposalIn(BaseModel):
+    """Which option of a proposal to apply. Leave out for a proposal without options."""
+
+    option_key: str | None = None
+
+
+class ProposalOutcome(BaseModel):
+    """What happened to a proposal, and the status of its request afterwards."""
+
+    proposal_id: int
+    outcome: Literal["applied", "rejected"]
+    request_id: int
+    status: RequestStatus
+
+
+class ConflictFixChange(BaseModel):
+    """One change that would resolve a conflict."""
+
+    action: ConflictFixAction
+    assignment_id: int | None = Field(description="The assignment changed. Null for `add`.")
+    person: PersonRef
+    start_date: date
+    end_date: date
+    fte: float
+
+
+class ConflictFixDraft(BaseModel):
+    """A way to resolve the conflicts of a request, to apply like any other proposal."""
+
+    proposal_id: int
+    changes: list[ConflictFixChange]
+    rationale: str
+    ai: AiMeta
+
+
+# Leadership -----------------------------------------------------------------------------
+
+
+class PeopleStaffed(BaseModel):
+    """KPI 1: people staffed on customer contracts on the as-of date."""
+
+    people: int
+    fte: float
+    contracts: int = Field(description="Contracts with at least one person staffed.")
+    total_people: int
+    presales_people: int = Field(description="People on pre-sales work, counted apart.")
+    presales_fte: float
+
+
+class UnstaffedContract(BaseModel):
+    """An active contract with nobody staffed in the month."""
+
+    contract_id: int
+    customer_name: str
+    contract_name: str
+    value_eur: float
+
+
+class ValuePerFte(BaseModel):
+    """KPI 2: contract value per staffed FTE, over a month."""
+
+    month: date = Field(description="First day of the month.")
+    eur_per_fte: float | None = Field(description="Null when nobody is staffed.")
+    value_eur_in_month: float
+    avg_fte: float
+    unstaffed_contracts: list[UnstaffedContract]
+
+
+class RegionDemand(BaseModel):
+    """Unfilled demand of one region, in FTE."""
+
+    region_code: str
+    name: str
+    fte: float
+
+
+class UnfilledDemand(BaseModel):
+    """KPI 3: unfilled demand by region for the month after the as-of date."""
+
+    month: date = Field(description="First day of the month.")
+    by_region: list[RegionDemand]
+    lines_without_volume: int = Field(description="Lines without dates or volume.")
+
+
+class Kpis(BaseModel):
+    """The three KPIs of the dashboard, each read from one SQL view."""
+
+    as_of: date
+    people_staffed: PeopleStaffed
+    value_per_fte: ValuePerFte
+    unfilled_demand: UnfilledDemand
+
+
+class AskIn(BaseModel):
+    """A question about the KPIs, in plain language."""
+
+    question: str = Field(min_length=1, max_length=1000)
+    as_of: date | None = Field(default=None, description="Defaults to today.")
+
+
+class AssistantAiMeta(AiMeta):
+    """Like `AiMeta`, with the number of tool calls the model made to read the KPI views."""
+
+    tool_calls: int
+
+
+class AssistantAnswer(BaseModel):
+    """A read-only answer that names the KPI views it used."""
+
+    answer: str
+    sources: list[str]
+    ai: AssistantAiMeta
+
+
+# Audit ----------------------------------------------------------------------------------
+
+
+class AiCall(BaseModel):
+    """One model call, as recorded in the audit trail."""
+
+    ai_call_id: int
+    purpose: str
+    model: str
+    latency_ms: int
+    input_tokens: int
+    output_tokens: int
+    tool_calls: int
+    succeeded: bool
+    created_at: datetime
