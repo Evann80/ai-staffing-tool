@@ -68,6 +68,20 @@ PROTOTYPE_SKILLS = ("Prompt engineering", "Retrieval-augmented generation", "Age
 
 
 def generate(seed: int, today: date) -> Dataset:
+    """Build the whole fictional dataset.
+
+    Same `seed` and same `today` always give the same rows. The order of the steps
+    matters: people and customers first, then demand staffed with the people who
+    are free, then the hand-written scenarios on top.
+
+    Args:
+        seed: Seed of the random generator.
+        today: The day the data is built for. Finished, running and upcoming
+            contracts are placed relative to it.
+
+    Returns:
+        The rows of every table, ready to be loaded.
+    """
     rng = random.Random(seed)
     data = Dataset()
     add_reference_data(data, years=list(range(today.year - 1, today.year + 3)))
@@ -86,6 +100,12 @@ def generate(seed: int, today: date) -> Dataset:
 
 
 def add_reference_data(data: Dataset, years: list[int]) -> None:
+    """Add regions, countries, the calendar, public holidays and skills.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        years: Consecutive years to cover with calendar days and holidays.
+    """
     data.regions = [Region(code, name) for code, name in ref.REGIONS.items()]
     data.countries = [Country(c.code, c.name, c.region) for c in ref.COUNTRIES]
 
@@ -103,7 +123,22 @@ def add_reference_data(data: Dataset, years: list[int]) -> None:
 
 
 def add_users(data: Dataset) -> None:
+    """Add the application accounts.
+
+    One staffing manager, one leadership account, and the account leads of each
+    region.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+    """
+
     def add(full_name: str, role: str) -> None:
+        """Add one account, with an email built from the name.
+
+        Args:
+            full_name: First and last name.
+            role: `account_lead`, `staffing_manager` or `leadership`.
+        """
         email = full_name.lower().replace(" ", ".") + "@example.com"
         data.add(User, full_name=full_name, email=email, role=role)
 
@@ -118,6 +153,16 @@ def add_users(data: Dataset) -> None:
 
 
 def add_people(data: Dataset, rng: random.Random) -> None:
+    """Add the generated people and their skills.
+
+    Each country gets its share of `PEOPLE_COUNT`, so regions keep the intended
+    sizes. Job title, seniority, city and skills are drawn at random. One person
+    in ten works four days a week.
+
+    Args:
+        data: The dataset being built; rows are appended to it. Skills must already be in it.
+        rng: The seeded random generator.
+    """
     skill_id = {skill.name: skill.skill_id for skill in data.skills}
     # Skills that can be drawn at random. Languages follow the country, and forecasting
     # is kept rare on purpose: only planted people have it.
@@ -157,7 +202,17 @@ def add_people(data: Dataset, rng: random.Random) -> None:
 def draw_skills(
     rng: random.Random, job: ref.JobTitleRef, seniority: str, drawable: dict[str, list[str]]
 ) -> dict[str, int]:
-    """A few distinct skills with a level each, drawn according to the job title."""
+    """Draw a few distinct skills with a level each, according to the job title.
+
+    Args:
+        rng: The seeded random generator.
+        job: The job title, which says how likely each skill category is.
+        seniority: Seniority of the person. Senior people get higher levels.
+        drawable: Names of the skills that may be drawn, by category.
+
+    Returns:
+        The level (1 to 3) of the person in each skill drawn, by skill name.
+    """
     count = rng.randint(*SKILLS_PER_PERSON)
     skills: dict[str, int] = {}
     while len(skills) < count:
@@ -169,7 +224,16 @@ def draw_skills(
 
 
 def draw_name(rng: random.Random, country: ref.CountryRef, used: set[str]) -> str:
-    """A full name nobody has yet, mostly from the name pool of the country."""
+    """Draw a full name that nobody has yet.
+
+    Args:
+        rng: The seeded random generator.
+        country: Country of the person. Most names come from its name pool.
+        used: Names already taken. The new name is added to it.
+
+    Returns:
+        The first and last name.
+    """
     while True:
         pool = country.name_pool if rng.random() < 0.85 else rng.choice(list(ref.FIRST_NAMES))
         name = f"{rng.choice(ref.FIRST_NAMES[pool])} {rng.choice(ref.LAST_NAMES[pool])}"
@@ -181,6 +245,18 @@ def draw_name(rng: random.Random, country: ref.CountryRef, used: set[str]) -> st
 def write_bio(
     rng: random.Random, job_title: str, seniority: str, city: str, skills: dict[str, int]
 ) -> str:
+    """Write the short biography shown on a person's profile.
+
+    Args:
+        rng: The seeded random generator, used for the years of experience.
+        job_title: Job title of the person.
+        seniority: Seniority of the person, which bounds the years of experience.
+        city: City where the person is based.
+        skills: Level of the person in each skill, by skill name.
+
+    Returns:
+        Two sentences giving the role, the city and the two strongest skills.
+    """
     best = sorted(skills, key=lambda name: -skills[name])[:2]
     low, high = ref.YEARS_OF_EXPERIENCE[seniority]
     return (
@@ -194,6 +270,14 @@ def write_bio(
 
 
 def add_customers(data: Dataset, rng: random.Random) -> None:
+    """Add the generated customers, each with an industry and an account lead.
+
+    Each country gets its share of `CUSTOMER_COUNT`, and at least one customer.
+
+    Args:
+        data: The dataset being built; rows are appended to it. Users must already be in it.
+        rng: The seeded random generator.
+    """
     user_id = {user.full_name: user.user_id for user in data.users}
     industries = list(ref.INDUSTRY_SUFFIXES)
     prefixes = rng.sample(ref.CUSTOMER_PREFIXES, len(ref.CUSTOMER_PREFIXES))
@@ -211,6 +295,14 @@ def add_customers(data: Dataset, rng: random.Random) -> None:
 
 
 def region_of(customer: Customer) -> str:
+    """Return the region a customer belongs to.
+
+    Args:
+        customer: The customer.
+
+    Returns:
+        The code of the region of the customer's country, for example `DACH`.
+    """
     return next(c.region for c in ref.COUNTRIES if c.code == customer.country_code)
 
 
@@ -220,11 +312,16 @@ def region_of(customer: Customer) -> str:
 class Workforce:
     """The generated people, their skills and the bookings made so far.
 
-    Demand is generated against it, so that requests ask for skills the organisation has
-    and are staffed by people who were free at the time.
+    Demand is generated against it, so that requests ask for skills the organisation
+    has and are staffed by people who were free at the time.
     """
 
     def __init__(self, data: Dataset) -> None:
+        """Index the people of a dataset by region, with their skills and capacity.
+
+        Args:
+            data: The dataset, with people and their skills already in it.
+        """
         region_of_country = {c.code: c.region for c in ref.COUNTRIES}
         skill_name = {skill.skill_id: skill.name for skill in data.skills}
         self.by_region: dict[str, list[Person]] = defaultdict(list)
@@ -237,7 +334,16 @@ class Workforce:
         self.booked: dict[int, list[tuple[date, date, Decimal]]] = defaultdict(list)
 
     def free_capacity(self, person: Person, start: date, end: date) -> Decimal:
-        """Lowest free capacity of the person on any day from `start` to `end`."""
+        """Return the lowest free capacity of a person over a period.
+
+        Args:
+            person: The person to check.
+            start: First day of the period, included.
+            end: Last day of the period, included.
+
+        Returns:
+            The FTE the person can still take on every day of the period.
+        """
         bookings = self.booked[person.person_id]
         overlapping = [b for b in bookings if b[0] <= end and b[1] >= start]
         # The load only goes up on a day a booking starts, so those days are enough to check.
@@ -248,16 +354,43 @@ class Workforce:
     def free_people(
         self, rng: random.Random, region: str, start: date, end: date, fte: Decimal
     ) -> list[Person]:
-        """People of the region with at least `fte` free on every day, in random order."""
+        """List the people of a region who can take a booking over a whole period.
+
+        Args:
+            rng: The seeded random generator, used to shuffle the result.
+            region: Code of the region.
+            start: First day of the period, included.
+            end: Last day of the period, included.
+            fte: The FTE each person must have free on every day.
+
+        Returns:
+            The people who qualify, in random order.
+        """
         free = [p for p in self.by_region[region] if self.free_capacity(p, start, end) >= fte]
         rng.shuffle(free)
         return free
 
     def book(self, person: Person, start: date, end: date, fte: Decimal) -> None:
+        """Record that a person is taken over a period.
+
+        Args:
+            person: The person booked.
+            start: First day of the booking, included.
+            end: Last day of the booking, included.
+            fte: Share of a full-time person taken by the booking.
+        """
         self.booked[person.person_id].append((start, end, fte))
 
     def staffed_on(self, region: str, day: date) -> int:
-        """Number of people of the region who have a booking on that day."""
+        """Count the people of a region who have at least one booking on a day.
+
+        Args:
+            region: Code of the region.
+            day: The day to look at.
+
+        Returns:
+            The number of people booked, whatever their FTE.
+        """
         return sum(
             any(start <= day <= end for start, end, _ in self.booked[person.person_id])
             for person in self.by_region[region]
@@ -269,7 +402,10 @@ class Workforce:
 
 @dataclass
 class LineSpec:
-    """What one request line asks for and who was found for it, before it gets ids."""
+    """What one request line asks for and who was found for it, before it gets ids.
+
+    `team` can be shorter than `headcount`: the difference is the open demand.
+    """
 
     label: str
     headcount: int
@@ -282,6 +418,11 @@ class LineSpec:
     remote_ok: bool = False  # people from other regions are acceptable
 
     def describe(self) -> str:
+        """Describe the line in one phrase, used in the text of generated requests.
+
+        Returns:
+            For example "2 x MLOps, full time, 04 Jan 2027 to 26 Mar 2027".
+        """
         return (
             f"{self.headcount} x {self.skill}, {EFFORT_LABELS[self.fte]}, "
             f"{self.start_date:%d %b %Y} to {self.end_date:%d %b %Y}"
@@ -298,12 +439,25 @@ def draw_line(
     end: date,
     fte: Decimal | None = None,
 ) -> LineSpec | None:
-    """Book up to `seats` free people who share a skill, and describe the line they staff.
+    """Book up to `seats` free people who share a skill, and describe their line.
 
-    The skill is taken from the first free person who has one from the pool, so the line
-    asks for something the organisation can actually provide. When `fte` is not given, it
-    follows what that person has free: full time, four days a week or half time.
-    Returns None when nobody in the region is free.
+    The skill is taken from the first free person who has one from the pool, so the
+    line asks for something the organisation can actually provide.
+
+    Args:
+        rng: The seeded random generator.
+        workforce: Who is free when. The people chosen are booked in it.
+        region: Code of the region where people are looked for.
+        skill_pool: Names of the skills the line may ask for.
+        seats: Most people to book.
+        start: First day of the line, included.
+        end: Last day of the line, included.
+        fte: Allocation of each person. When not given, it follows what the first
+            free person has left: full time, four days a week or half time.
+
+    Returns:
+        The line with the people booked on it, or None when nobody in the region
+        is free.
     """
     free = workforce.free_people(rng, region, start, end, fte or HALF_TIME)
     anchor = next((p for p in free if set(workforce.skills[p.person_id]) & set(skill_pool)), None)
@@ -342,10 +496,17 @@ def draw_line(
 def add_delivery_demand(
     data: Dataset, rng: random.Random, workforce: Workforce, today: date
 ) -> None:
-    """Contracts with their delivery request, region by region.
+    """Add contracts with their delivery request, region by region.
 
-    Running contracts are added until the region reaches its share of staffed people.
-    Finished and upcoming contracts are then added in proportion.
+    Running contracts are added until the region reaches its share of staffed
+    people (`UTILISATION_TODAY`). Finished and upcoming contracts are then added in
+    proportion.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        rng: The seeded random generator.
+        workforce: Who is free when. The people staffed are booked in it.
+        today: The day the data is built for.
     """
     customers = defaultdict(list)
     for customer in data.customers:
@@ -378,7 +539,21 @@ def add_contract(
     phase: str,
     team_size: int,
 ) -> bool:
-    """Add one contract and its delivery request. Returns False when nobody could be staffed."""
+    """Add one contract, its delivery request and the assignments of its team.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        rng: The seeded random generator.
+        workforce: Who is free when. The people staffed are booked in it.
+        today: The day the data is built for.
+        customer: The customer who signs the contract.
+        phase: `running`, `finished` or `upcoming`: where the contract sits
+            relative to today.
+        team_size: Number of people to look for, over at most `MAX_LINES` lines.
+
+    Returns:
+        False when nobody could be staffed, in which case nothing is added.
+    """
     start, end = draw_contract_dates(rng, today, phase)
 
     specs: list[LineSpec] = []
@@ -431,7 +606,17 @@ def add_contract(
 
 
 def draw_contract_dates(rng: random.Random, today: date, phase: str) -> tuple[date, date]:
-    """A Monday-to-Friday period that is running today, finished, or still to come."""
+    """Draw the dates of a contract, from a Monday to a Friday.
+
+    Args:
+        rng: The seeded random generator.
+        today: The day the data is built for.
+        phase: `running` (covers today), `finished` (ended before this week) or
+            `upcoming` (starts in the coming weeks).
+
+    Returns:
+        The first and the last day of the contract.
+    """
     this_monday = today - timedelta(days=today.weekday())
     if phase == "running":
         weeks_ago = rng.randint(2, 40)
@@ -449,7 +634,17 @@ def draw_contract_dates(rng: random.Random, today: date, phase: str) -> tuple[da
 def add_pre_sales_demand(
     data: Dataset, rng: random.Random, workforce: Workforce, today: date
 ) -> None:
-    """Short work before a sale: workshops of an hour to a day, prototypes of a few weeks."""
+    """Add short work done before a sale, with no contract.
+
+    Half are workshops of an hour to a day, half are prototypes of a few weeks.
+    Some of the future ones are left with nobody assigned.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        rng: The seeded random generator.
+        workforce: Who is free when. The people staffed are booked in it.
+        today: The day the data is built for.
+    """
     for _ in range(PRE_SALES_COUNT):
         customer = rng.choice(data.customers)
         start = monday_on_or_after(today + timedelta(days=rng.randint(-30, 75)))
@@ -492,7 +687,21 @@ def add_request(
     asked_on: date,
     specs: list[LineSpec],
 ) -> None:
-    """Write a request, its lines and the confirmed assignments of the people found."""
+    """Write a request, its lines and the confirmed assignments of the people found.
+
+    The request is `confirmed` when every line has all its people, `ready`
+    otherwise.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        customer: The customer the request is for. Its account lead is the
+            requester.
+        contract_id: Id of the contract, or None for pre-sales work.
+        engagement_type: `delivery` or `pre_sales`.
+        title: Short title of the request.
+        asked_on: Day the request was made.
+        specs: The lines of the request, each with the people found for it.
+    """
     skill_id = {skill.name: skill.skill_id for skill in data.skills}
     fully_staffed = all(len(spec.team) == spec.headcount for spec in specs)
     needs = "; ".join(spec.describe() for spec in specs)
@@ -538,7 +747,16 @@ def add_request(
 
 
 def add_time_off(data: Dataset, rng: random.Random, today: date) -> None:
-    """Leave over the nine months around today: two months back, seven months ahead."""
+    """Add leave for the generated people.
+
+    Leave falls in the nine months around today: two months back, seven months
+    ahead. Six people in ten take one or two weeks, one in four takes a short break.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        rng: The seeded random generator.
+        today: The day the data is built for.
+    """
     first = month_start(today, -2)
     span = (month_start(today, 7) - first).days
     for person in data.people:

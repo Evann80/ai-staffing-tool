@@ -21,11 +21,26 @@ TEST_DATABASE = "staffing_test"
 
 @pytest.fixture(scope="module")
 def data() -> Dataset:
+    """Generate the dataset once for the whole module.
+
+    Returns:
+        The dataset for seed 42 as of 11 December 2026.
+    """
     return generate(seed=42, today=date(2026, 12, 11))
 
 
 @pytest.fixture(scope="module")
 def conn(data: Dataset) -> Iterator[psycopg.Connection]:
+    """Load the dataset into the test database and give a connection to it.
+
+    The tests of the module are skipped when Postgres cannot be reached.
+
+    Args:
+        data: The dataset to load.
+
+    Yields:
+        An open connection to the `staffing_test` database.
+    """
     try:
         create_test_database(database_url())
     except (RuntimeError, psycopg.OperationalError):
@@ -36,6 +51,11 @@ def conn(data: Dataset) -> Iterator[psycopg.Connection]:
 
 
 def create_test_database(url: str) -> None:
+    """Create the `staffing_test` database if it does not exist yet.
+
+    Args:
+        url: Connection URL of the application database, on the same server.
+    """
     # CREATE DATABASE cannot run inside a transaction, hence autocommit.
     with psycopg.connect(url, autocommit=True, connect_timeout=3) as admin:
         exists = admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", [TEST_DATABASE])

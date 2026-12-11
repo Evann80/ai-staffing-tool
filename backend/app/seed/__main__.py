@@ -14,6 +14,12 @@ from app.seed.load import reset_and_load
 
 
 def main() -> None:
+    """Read the command line, generate the dataset and load it into the database.
+
+    Options: `--today` is the day the data is built for (default: the current
+    date) and `--seed` picks the dataset (default: 42). Prints the number of rows
+    loaded in each table.
+    """
     parser = argparse.ArgumentParser(description="Reset the database with fictional data.")
     parser.add_argument("--today", type=date.fromisoformat, default=date.today())
     parser.add_argument("--seed", type=int, default=42)

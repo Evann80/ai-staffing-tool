@@ -29,6 +29,12 @@ ENGINEER = "Forward Deployed ML Engineer"
 
 
 def plant_scenarios(data: Dataset, today: date) -> None:
+    """Add every hand-written scenario to the dataset.
+
+    Args:
+        data: The dataset, with the generated layer already in it.
+        today: The day the data is built for. Every scenario is dated from it.
+    """
     programme = add_background_programme(data, today)
     plant_time_series_request(data, today, programme)
     plant_one_hour_workshop(data, today)
@@ -38,7 +44,15 @@ def plant_scenarios(data: Dataset, today: date) -> None:
 
 
 def brief_period(today: date) -> tuple[date, date]:
-    """The next 1 March to 30 April: the period of the request quoted in the brief."""
+    """Return the period of the request quoted in the brief: 1 March to 30 April.
+
+    Args:
+        today: The day the data is built for.
+
+    Returns:
+        1 March and 30 April of this year when 1 March is still ahead, of next
+        year otherwise.
+    """
     year = today.year if today < date(today.year, 3, 1) else today.year + 1
     return date(year, 3, 1), date(year, 4, 30)
 
@@ -47,14 +61,21 @@ def brief_period(today: date) -> tuple[date, date]:
 
 
 def plant_time_series_request(data: Dataset, today: date, programme: StaffingRequest) -> None:
-    """The request quoted in the brief: two people on time series analysis from 1 March to
-    30 April, plus part-time help to scope the work before delivery starts.
+    """Set the stage for the request quoted in the brief.
 
-    Forecasting is rare: only the nine people below have it. The strongest specialist in
-    the customer's region is busy for the first three weeks, so no single answer is
-    perfect and the tool has to offer partial coverage.
+    That request asks for two people on time series analysis from 1 March to
+    30 April, plus part-time help to scope the work beforehand. It is not seeded:
+    it is typed during the demo. What is planted is the customer, its contract and
+    the people who could answer it.
 
-    The request itself is not seeded: it is typed during the demo.
+    Forecasting is rare: only the nine people added here have it. The strongest
+    specialist in the customer's region is busy for the first three weeks, so no
+    single answer is perfect and the tool has to offer partial coverage.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        today: The day the data is built for.
+        programme: The background programme used to keep some of them busy.
     """
     start, end = brief_period(today)
     customer = add_customer(data, "Orvane Energy", "Energy and utilities", "FR", "Claire Vasseur")
@@ -302,8 +323,14 @@ def plant_time_series_request(data: Dataset, today: date, programme: StaffingReq
 
 
 def plant_one_hour_workshop(data: Dataset, today: date) -> None:
-    """The short end of the range: one person for a single hour next month, before any
-    contract exists."""
+    """Add a pre-sales request for one person, for one hour, on one day next month.
+
+    It is the short end of the range of efforts, before any contract exists.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        today: The day the data is built for.
+    """
     customer = add_customer(data, "Halden Assurance", "Financial services", "GB", "Helen Marsh")
     first = month_start(today, 1)
     day = first + timedelta(days=(1 - first.weekday()) % 7 + 7)  # second Tuesday of next month
@@ -337,7 +364,14 @@ def plant_one_hour_workshop(data: Dataset, today: date) -> None:
 
 
 def plant_incomplete_request(data: Dataset, today: date) -> None:
-    """A request that cannot be staffed yet: no headcount, no allocation, no end date."""
+    """Add a request that cannot be staffed yet.
+
+    Headcount, allocation and end date are unknown, so its status is `needs_info`.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        today: The day the data is built for.
+    """
     customer = add_customer(data, "Tessaly Bank", "Financial services", "US", "Rachel Stein")
     start = monday_on_or_after(today + timedelta(days=21))
     contract = data.add(
@@ -376,8 +410,15 @@ def plant_incomplete_request(data: Dataset, today: date) -> None:
 
 
 def plant_region_under_pressure(data: Dataset, today: date) -> None:
-    """DACH is clearly short of people next month: nine full-time seats open on one
-    programme, with nobody assigned."""
+    """Add a programme that leaves DACH clearly short of people next month.
+
+    Nine full-time seats open on the first Monday of next month, with nobody
+    assigned.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        today: The day the data is built for.
+    """
     customer = add_customer(data, "Halvane Motors", "Manufacturing", "DE", "Katrin Vogel")
     start = monday_on_or_after(month_start(today, 1))
     end = start + timedelta(weeks=20, days=-3)
@@ -424,11 +465,16 @@ def plant_region_under_pressure(data: Dataset, today: date) -> None:
 
 
 def plant_change_of_plan_conflict(data: Dataset, today: date, programme: StaffingRequest) -> None:
-    """A confirmed staffing where a change of plan creates a conflict.
+    """Add a confirmed staffing that a change of plan puts in conflict.
 
-    Oliver and Grace staff an eight-week pilot. Oliver starts on another line the Monday
-    after it ends, so extending the pilot or pushing it back double-books him. Grace has
-    nothing planned afterwards.
+    Oliver and Grace staff an eight-week pilot. Oliver starts on another line the
+    Monday after it ends, so extending the pilot or pushing it back double-books
+    him. Grace has nothing planned afterwards.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        today: The day the data is built for.
+        programme: The background programme that holds Oliver's next booking.
     """
     customer = add_customer(
         data, "Corwen Retail", "Retail and consumer goods", "GB", "Tom Gallagher"
@@ -512,10 +558,17 @@ def plant_change_of_plan_conflict(data: Dataset, today: date, programme: Staffin
 
 
 def add_background_programme(data: Dataset, today: date) -> StaffingRequest:
-    """A long programme used to keep some planted people busy.
+    """Add a long programme used to keep some planted people busy.
 
     Each booking gets its own line with the same dates (see `keep_busy`), so the
     programme never shows unfilled demand of its own.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        today: The day the data is built for.
+
+    Returns:
+        The confirmed request of the programme. Lines are added to it later.
     """
     customer = add_customer(data, "Kalvero Industries", "Manufacturing", "DE", "Katrin Vogel")
     start = monday_on_or_after(today - timedelta(days=150))
@@ -549,6 +602,21 @@ def add_person(
     bio: str,
     skills: dict[str, int],
 ) -> Person:
+    """Add a hand-written person, full time, with their skills.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        full_name: First and last name.
+        job_title: One of the job titles of the organisation.
+        seniority: `junior`, `mid`, `senior` or `principal`.
+        country_code: Country where the person is based, which sets their holidays.
+        city: City where the person is based.
+        bio: Short biography shown on the profile.
+        skills: Level (1 to 3) in each skill, by skill name.
+
+    Returns:
+        The new person.
+    """
     person = data.add(
         Person,
         full_name=full_name,
@@ -567,6 +635,18 @@ def add_person(
 def add_customer(
     data: Dataset, name: str, industry: str, country_code: str, account_lead: str
 ) -> Customer:
+    """Add a hand-written customer.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        name: Name of the customer.
+        industry: Industry of the customer, which is also the name of a skill.
+        country_code: Country of the customer, which sets its region and holidays.
+        account_lead: Full name of the user who owns the account.
+
+    Returns:
+        The new customer.
+    """
     lead = next(user for user in data.users if user.full_name == account_lead)
     return data.add(
         Customer,
@@ -587,6 +667,22 @@ def add_request(
     title: str,
     raw_text: str,
 ) -> StaffingRequest:
+    """Add a hand-written staffing request, without lines.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        customer: The customer the request is for. Its account lead is the
+            requester.
+        contract: The contract the work belongs to, or None for pre-sales work.
+        engagement_type: `delivery` or `pre_sales`.
+        status: Status of the request, for example `ready` or `needs_info`.
+        asked_on: Day the request was made.
+        title: Short title of the request.
+        raw_text: The request as the account lead wrote it.
+
+    Returns:
+        The new request.
+    """
     return data.add(
         StaffingRequest,
         customer_id=customer.customer_id,
@@ -613,6 +709,24 @@ def add_line(
     end: date | None,
     nice_to_have: str | None = None,
 ) -> RequestLine:
+    """Add a line to a request, with its required skill.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        request: The request the line belongs to.
+        label: Short name of the line.
+        region_code: Region where the people are needed.
+        required_skill: Name of the skill every person on the line must have.
+        min_level: Lowest acceptable level (1 to 3) in that skill.
+        headcount: Number of people, or None when not known yet.
+        fte: Allocation of each person, or None when not known yet.
+        start: First day, included, or None when not known yet.
+        end: Last day, included, or None when not known yet.
+        nice_to_have: Name of a skill that is a plus but not required.
+
+    Returns:
+        The new line.
+    """
     line = data.add(
         RequestLine,
         request_id=request.request_id,
@@ -635,6 +749,16 @@ def add_line(
 def book(
     data: Dataset, line: RequestLine, person: Person, start: date, end: date, fte: Decimal
 ) -> None:
+    """Add a confirmed assignment of a person to a line.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        line: The line the person works on.
+        person: The person assigned.
+        start: First day of the assignment, included.
+        end: Last day of the assignment, included.
+        fte: Share of a full-time person.
+    """
     data.add(
         Assignment,
         line_id=line.line_id,
@@ -656,7 +780,18 @@ def keep_busy(
     end: date,
     fte: Decimal,
 ) -> None:
-    """Book a person on the background programme, on a line made for that booking."""
+    """Book a person on the background programme, on a line made for that booking.
+
+    Args:
+        data: The dataset being built; rows are appended to it.
+        programme: The request of the background programme.
+        person: The person to keep busy.
+        label: Short name of the line created.
+        skill: Name of the skill the line requires. The person must have it.
+        start: First day of the booking, included.
+        end: Last day of the booking, included.
+        fte: Share of a full-time person.
+    """
     region = next(c.region for c in ref.COUNTRIES if c.code == person.country_code)
     line = add_line(
         data, programme, label, region, skill, 1, headcount=1, fte=fte, start=start, end=end
@@ -665,4 +800,13 @@ def keep_busy(
 
 
 def skill_id(data: Dataset, name: str) -> int:
+    """Find the id of a skill.
+
+    Args:
+        data: The dataset, with skills already in it.
+        name: Exact name of the skill.
+
+    Returns:
+        The id of the skill.
+    """
     return next(skill.skill_id for skill in data.skills if skill.name == name)

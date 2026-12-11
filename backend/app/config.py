@@ -10,6 +10,14 @@ load_dotenv(REPO_ROOT / ".env")
 
 
 def database_url() -> str:
+    """Return the connection URL of the application database.
+
+    Returns:
+        The value of the `DATABASE_URL` environment variable.
+
+    Raises:
+        RuntimeError: If the variable is not set. The message says how to fix it.
+    """
     url = os.getenv("DATABASE_URL")
     if not url:
         raise RuntimeError(

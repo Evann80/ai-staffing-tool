@@ -12,6 +12,8 @@ from typing import ClassVar
 
 @dataclass
 class Region:
+    """A row of `regions`: a staffing region such as DACH."""
+
     TABLE: ClassVar[str] = "regions"
     region_code: str
     name: str
@@ -19,6 +21,8 @@ class Region:
 
 @dataclass
 class Country:
+    """A row of `countries`: a country and the region it belongs to."""
+
     TABLE: ClassVar[str] = "countries"
     country_code: str
     name: str
@@ -27,6 +31,8 @@ class Country:
 
 @dataclass
 class CalendarDay:
+    """A row of `calendar`: one day, flagged as a weekday or not."""
+
     TABLE: ClassVar[str] = "calendar"
     day: date
     is_weekday: bool
@@ -34,6 +40,8 @@ class CalendarDay:
 
 @dataclass
 class Holiday:
+    """A row of `holidays`: a national public holiday of one country."""
+
     TABLE: ClassVar[str] = "holidays"
     country_code: str
     day: date
@@ -42,6 +50,8 @@ class Holiday:
 
 @dataclass
 class Skill:
+    """A row of `skills`: something a person can do or know, in one category."""
+
     TABLE: ClassVar[str] = "skills"
     skill_id: int
     name: str
@@ -51,6 +61,8 @@ class Skill:
 
 @dataclass
 class Person:
+    """A row of `people`: someone who can be staffed, with a capacity in FTE."""
+
     TABLE: ClassVar[str] = "people"
     person_id: int
     full_name: str
@@ -64,6 +76,8 @@ class Person:
 
 @dataclass
 class PersonSkill:
+    """A row of `person_skills`: the level (1 to 3) of a person in a skill."""
+
     TABLE: ClassVar[str] = "person_skills"
     person_id: int
     skill_id: int
@@ -72,6 +86,8 @@ class PersonSkill:
 
 @dataclass
 class TimeOff:
+    """A row of `time_off`: a period of leave of a person, both days included."""
+
     TABLE: ClassVar[str] = "time_off"
     time_off_id: int
     person_id: int
@@ -81,6 +97,8 @@ class TimeOff:
 
 @dataclass
 class User:
+    """A row of `users`: an application account with one of the three roles."""
+
     TABLE: ClassVar[str] = "users"
     user_id: int
     full_name: str
@@ -90,6 +108,8 @@ class User:
 
 @dataclass
 class Customer:
+    """A row of `customers`: a customer and the account lead who owns it."""
+
     TABLE: ClassVar[str] = "customers"
     customer_id: int
     name: str
@@ -100,6 +120,8 @@ class Customer:
 
 @dataclass
 class Contract:
+    """A row of `contracts`: signed work for a customer, with a value and dates."""
+
     TABLE: ClassVar[str] = "contracts"
     contract_id: int
     customer_id: int
@@ -111,6 +133,8 @@ class Contract:
 
 @dataclass
 class StaffingRequest:
+    """A row of `staffing_requests`: what an account lead asked for."""
+
     TABLE: ClassVar[str] = "staffing_requests"
     request_id: int
     customer_id: int
@@ -125,6 +149,8 @@ class StaffingRequest:
 
 @dataclass
 class RequestLine:
+    """A row of `request_lines`: one group of people asked for. None is unknown."""
+
     TABLE: ClassVar[str] = "request_lines"
     line_id: int
     request_id: int
@@ -139,6 +165,8 @@ class RequestLine:
 
 @dataclass
 class LineSkill:
+    """A row of `line_skills`: a skill a line requires or would like to have."""
+
     TABLE: ClassVar[str] = "line_skills"
     line_id: int
     skill_id: int
@@ -148,6 +176,8 @@ class LineSkill:
 
 @dataclass
 class Assignment:
+    """A row of `assignments`: one person on one line for a period, at an FTE."""
+
     TABLE: ClassVar[str] = "assignments"
     assignment_id: int
     line_id: int
@@ -160,6 +190,12 @@ class Assignment:
 
 @dataclass
 class Dataset:
+    """The rows of every table, before they are written to the database.
+
+    Field names are the table names, in an order that respects foreign keys: the
+    loader inserts them one after the other.
+    """
+
     regions: list[Region] = field(default_factory=list)
     countries: list[Country] = field(default_factory=list)
     calendar: list[CalendarDay] = field(default_factory=list)
@@ -179,7 +215,15 @@ class Dataset:
     def add[Row](self, row_type: type[Row], **columns) -> Row:
         """Append a row to a table that has an id column, giving it the next id.
 
-        The id column is always the first field, and ids are 1, 2, 3... in insertion order.
+        The id column is always the first field, and ids are 1, 2, 3... in insertion
+        order.
+
+        Args:
+            row_type: The dataclass of the table, for example `Person`.
+            **columns: The other fields of the row, by name.
+
+        Returns:
+            The new row, with its id set.
         """
         rows = getattr(self, row_type.TABLE)
         row = row_type(len(rows) + 1, **columns)

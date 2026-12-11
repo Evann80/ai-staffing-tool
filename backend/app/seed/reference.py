@@ -26,6 +26,8 @@ REGIONS = {
 
 @dataclass(frozen=True)
 class CountryRef:
+    """A country where people and customers are based, and what is drawn for it."""
+
     code: str
     name: str
     region: str
@@ -178,6 +180,8 @@ SKILLS = [
 
 @dataclass(frozen=True)
 class JobTitleRef:
+    """A job title, how common it is, and the seniorities and skills that go with it."""
+
     title: str
     share: float  # share of the people holding this title
     seniorities: dict[str, float]  # seniority -> weight

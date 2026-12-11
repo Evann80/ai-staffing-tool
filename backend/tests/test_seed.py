@@ -17,15 +17,38 @@ REGION_OF_COUNTRY = {country.code: country.region for country in ref.COUNTRIES}
 
 @pytest.fixture(scope="module")
 def data() -> Dataset:
+    """Generate the dataset once for the whole module.
+
+    Returns:
+        The dataset for seed 42 as of `TODAY`.
+    """
     return generate(seed=42, today=TODAY)
 
 
 def person_id(data: Dataset, full_name: str) -> int:
+    """Find a person by name.
+
+    Args:
+        data: The generated dataset.
+        full_name: Exact first and last name.
+
+    Returns:
+        The id of the person.
+    """
     return next(p.person_id for p in data.people if p.full_name == full_name)
 
 
 def load_on(data: Dataset, person: int, day: date) -> Decimal:
-    """Sum of the confirmed FTE of a person on one day."""
+    """Sum the confirmed FTE of a person on one day.
+
+    Args:
+        data: The generated dataset.
+        person: Id of the person.
+        day: The day to look at.
+
+    Returns:
+        The total allocation, 0 when the person has no assignment that day.
+    """
     return sum(
         (
             a.fte
@@ -39,7 +62,15 @@ def load_on(data: Dataset, person: int, day: date) -> Decimal:
 
 
 def lines_of(data: Dataset, title_start: str) -> list[RequestLine]:
-    """Lines of the planted request whose title starts with the given text."""
+    """Find the lines of a planted request.
+
+    Args:
+        data: The generated dataset.
+        title_start: Start of the title of the request, for example the customer.
+
+    Returns:
+        The lines of the first request whose title starts with that text.
+    """
     request = next(r for r in data.staffing_requests if r.title.startswith(title_start))
     return [line for line in data.request_lines if line.request_id == request.request_id]
 

@@ -12,7 +12,17 @@ SCHEMA_SQL = (Path(__file__).resolve().parents[1] / "sql" / "schema.sql").read_t
 
 
 def reset_and_load(conn: psycopg.Connection, data: Dataset) -> None:
-    """Drop every table, recreate the schema and insert the dataset, in one transaction."""
+    """Replace the content of a database with a dataset, in one transaction.
+
+    Drops every table, recreates them from `schema.sql`, inserts the rows table by
+    table, then moves the id sequences. If a step fails, the database is left as
+    it was.
+
+    Args:
+        conn: Connection to the database to reset.
+        data: The rows to insert. Its fields are the table names, in an order that
+            respects foreign keys.
+    """
     with conn.transaction():
         conn.execute("DROP SCHEMA public CASCADE")
         conn.execute("CREATE SCHEMA public")
@@ -24,6 +34,14 @@ def reset_and_load(conn: psycopg.Connection, data: Dataset) -> None:
 
 
 def insert_rows(conn: psycopg.Connection, table: str, rows: list) -> None:
+    """Insert the rows of one table in one batch.
+
+    Args:
+        conn: Open connection. The caller owns the transaction.
+        table: Name of the table.
+        rows: Dataclass instances whose fields are named and ordered like the
+            columns. An empty list does nothing.
+    """
     if not rows:
         return
     columns = [column.name for column in fields(rows[0])]
@@ -37,8 +55,14 @@ def insert_rows(conn: psycopg.Connection, table: str, rows: list) -> None:
 
 
 def reset_id_sequences(conn: psycopg.Connection) -> None:
-    """Rows were inserted with explicit ids. Move every id sequence past the highest id,
-    so the next insert made by the app gets a fresh one."""
+    """Move every id sequence past the highest id already in its table.
+
+    Rows are inserted with explicit ids, which leaves the sequences at 1. Without
+    this step, the first insert made by the application would reuse an id and fail.
+
+    Args:
+        conn: Open connection. The caller owns the transaction.
+    """
     id_columns = conn.execute(
         "SELECT table_name, column_name FROM information_schema.columns "
         "WHERE table_schema = 'public' AND is_identity = 'YES'"
