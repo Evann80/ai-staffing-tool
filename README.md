@@ -19,7 +19,7 @@ cd backend
 uv run python -m app.seed       # reset the database and load the dataset
 ```
 
-The seed command drops every table and loads the data again, so it is also how you get back to the initial state. Two options:
+The seed command fills the application database (`staffing`), the one the app reads. It drops every table and loads the data again, so it is also how you get back to the initial state. Two options:
 
 - `--today 2026-12-17` builds the data as of another day (default: the current date). Dates in the dataset are relative to it, so "next month" always has something to show.
 - `--seed 7` draws another dataset (default: 42). Same seed and same day give the same rows.
@@ -32,7 +32,7 @@ uv run pytest
 uv run ruff check .
 ```
 
-The tests that need Postgres use their own database (`staffing_test`) and are skipped when it is not running.
+The tests that load data use a second database on the same server (`staffing_test`), so running them never erases the application's data. They are skipped when Postgres is not running.
 
 ## The dataset
 
