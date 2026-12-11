@@ -161,12 +161,22 @@ def test_assigned_people_have_the_required_skill(data: Dataset) -> None:
             assert level.get((assignment.person_id, need.skill_id), 0) >= need.min_level, assignment
 
 
-def test_a_confirmed_request_has_all_its_people(data: Dataset) -> None:
-    staffed = Counter(a.line_id for a in data.assignments)
+def test_only_confirmed_requests_have_people_assigned(data: Dataset) -> None:
+    line_request = {line.line_id: line.request_id for line in data.request_lines}
+    with_people = {line_request[a.line_id] for a in data.assignments}
+    for request in data.staffing_requests:
+        assert (request.status == "confirmed") == (request.request_id in with_people), request
+
+
+def test_some_confirmed_requests_still_have_open_seats(data: Dataset) -> None:
     status = {r.request_id: r.status for r in data.staffing_requests}
-    for line in data.request_lines:
-        if status[line.request_id] == "confirmed":
-            assert staffed[line.line_id] == line.headcount, line
+    staffed = Counter(a.line_id for a in data.assignments)
+    partly_staffed = {
+        line.request_id
+        for line in data.request_lines
+        if status[line.request_id] == "confirmed" and staffed[line.line_id] < line.headcount
+    }
+    assert len(partly_staffed) >= 10
 
 
 # Public holidays --------------------------------------------------------------------------

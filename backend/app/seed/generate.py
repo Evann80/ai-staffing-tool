@@ -689,8 +689,9 @@ def add_request(
 ) -> None:
     """Write a request, its lines and the confirmed assignments of the people found.
 
-    The request is `confirmed` when every line has all its people, `ready_to_staff`
-    otherwise.
+    The request is `confirmed` as soon as one person is assigned, even when seats are
+    still open, and `ready_to_staff` when nobody is. How much of a request is staffed
+    is computed from its lines and assignments, never stored in the status.
 
     Args:
         data: The dataset being built; rows are appended to it.
@@ -703,7 +704,7 @@ def add_request(
         specs: The lines of the request, each with the people found for it.
     """
     skill_id = {skill.name: skill.skill_id for skill in data.skills}
-    fully_staffed = all(len(spec.team) == spec.headcount for spec in specs)
+    someone_assigned = any(spec.team for spec in specs)
     needs = "; ".join(spec.describe() for spec in specs)
     request = data.add(
         StaffingRequest,
@@ -713,7 +714,7 @@ def add_request(
         requested_by=customer.account_lead_id,
         title=title,
         raw_text=f"Staffing for {customer.name}: {needs}.",
-        status="confirmed" if fully_staffed else "ready_to_staff",
+        status="confirmed" if someone_assigned else "ready_to_staff",
         created_at=at_ten(asked_on),
     )
     for spec in specs:
