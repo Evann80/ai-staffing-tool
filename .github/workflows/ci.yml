@@ -1,0 +1,63 @@
+# Checks run on every pull request: lint, then the tests against a real Postgres.
+#
+# Everything runs in one job on one Linux runner. A private repository on the free
+# plan has a monthly allowance of runner time, counted per job, and Linux is the
+# cheapest runner.
+name: CI
+
+on:
+  pull_request:
+
+# A new push to a pull request cancels the run still in progress for it.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# The workflow only needs to read the code.
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (ruff, pytest)
+    runs-on: ubuntu-latest
+    # A stuck job stops after 10 minutes instead of the default 6 hours.
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      # Actions are pinned to a commit: a version tag can be moved, a commit cannot.
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # "latest-known" is the newest uv this version of the action knows about,
+      # so the pinned commit also fixes the version of uv.
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          working-directory: backend
+
+      # --locked fails when uv.lock no longer matches pyproject.toml.
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Lint
+        run: uv run ruff check .
+
+      # Same steps as the README: the database of docker-compose.yml and the
+      # connection URL of .env.example. --wait returns once Postgres is healthy.
+      - name: Start Postgres
+        working-directory: .
+        run: |
+          cp .env.example .env
+          docker compose up -d --wait
+
+      # The database tests are skipped when Postgres cannot be reached, which would
+      # leave the run green without testing any SQL. Fail here instead.
+      - name: Check the database is reachable
+        run: uv run python -c "from app.db import connect; connect().close()"
+
+      - name: Test
+        run: uv run pytest
