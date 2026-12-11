@@ -44,23 +44,6 @@ export type ApplyProposalIn = {
   option_key?: string | null;
 };
 
-export type AskIn = {
-  question: string;
-  as_of?: string | null;
-};
-
-export type AssistantAiMeta = {
-  model: string;
-  latency_ms: number;
-  tool_calls: number;
-};
-
-export type AssistantAnswer = {
-  answer: string;
-  sources: Array<string>;
-  ai: AssistantAiMeta;
-};
-
 export type AvailabilitySegment = {
   start_date: string;
   end_date: string;

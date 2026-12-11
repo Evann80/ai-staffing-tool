@@ -190,3 +190,51 @@ CREATE INDEX assignments_by_line ON assignments(line_id, status);
 CREATE INDEX events_by_request ON request_events(request_id, event_id);
 CREATE INDEX lines_by_request ON request_lines(request_id);
 CREATE INDEX leave_by_person ON time_off(person_id);
+
+-- Reporting treats FTE as an allocation rate. Time off affects the operational
+-- schedule, not the contracted rate. Use weekdays for monthly weights.
+CREATE VIEW confirmed_work AS
+SELECT a.person_id, a.line_id, a.start_date, a.end_date, a.fte, r.contract_id
+FROM assignments a JOIN request_lines l USING(line_id)
+JOIN staffing_requests r USING(request_id)
+WHERE a.status='confirmed' AND r.status <> 'cancelled';
+
+CREATE VIEW people_staffed AS
+SELECT d.day,
+       count(DISTINCT person_id) FILTER (WHERE contract_id IS NOT NULL) AS people,
+       coalesce(sum(fte) FILTER (WHERE contract_id IS NOT NULL),0) AS fte,
+       count(DISTINCT contract_id) AS contracts,
+       (SELECT count(*) FROM people) AS total_people,
+       count(DISTINCT person_id) FILTER (WHERE contract_id IS NULL) AS presales_people,
+       coalesce(sum(fte) FILTER (WHERE contract_id IS NULL),0) AS presales_fte
+FROM calendar d LEFT JOIN confirmed_work w ON d.day BETWEEN w.start_date AND w.end_date
+GROUP BY d.day;
+
+-- One row per contract and month. Count the contract's value only once,
+-- even when multiple teams work on it.
+CREATE VIEW monthly_contracts AS
+WITH periods AS (
+    SELECT c.contract_id, date_trunc('month',d.day)::date AS month, count(*) AS weekdays
+    FROM contracts c JOIN calendar d ON d.day BETWEEN c.start_date AND c.end_date
+    WHERE d.is_weekday GROUP BY c.contract_id, 2
+), allocated AS (
+    SELECT contract_id, date_trunc('month',d.day)::date AS month, sum(fte) AS fte_days
+    FROM confirmed_work w JOIN calendar d ON d.day BETWEEN w.start_date AND w.end_date
+    WHERE d.is_weekday AND contract_id IS NOT NULL GROUP BY contract_id, 2
+)
+SELECT month, contract_id, customer_name, c.name AS contract_name, c.value_eur,
+       c.value_eur * weekdays / sum(weekdays) OVER (PARTITION BY contract_id) AS month_value,
+       coalesce(fte_days,0) AS fte_days
+FROM periods JOIN contracts c USING(contract_id)
+JOIN (SELECT customer_id, name AS customer_name FROM customers) customer USING(customer_id)
+LEFT JOIN allocated USING(contract_id,month);
+
+-- Cap coverage per day so surplus staff on Tuesday never fill Monday's gap.
+CREATE VIEW unfilled_demand AS
+SELECT d.day,l.region_code,l.line_id,
+       greatest(0,l.headcount*l.fte-coalesce(sum(w.fte),0)) AS missing_fte
+FROM request_lines l JOIN staffing_requests r USING(request_id)
+JOIN calendar d ON d.day BETWEEN l.start_date AND l.end_date AND d.is_weekday
+LEFT JOIN confirmed_work w ON w.line_id=l.line_id AND d.day BETWEEN w.start_date AND w.end_date
+WHERE r.status<>'cancelled' AND l.headcount IS NOT NULL AND l.fte IS NOT NULL
+GROUP BY d.day,l.line_id;

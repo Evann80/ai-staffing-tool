@@ -1,9 +1,10 @@
-"""The API contract holds together. No database needed: routes return their examples."""
+"""Exercise the API payload contract and its generated frontend types."""
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api.export_openapi import OPENAPI_FILE, contract_as_json
+from app.api.export_types import TYPES_FILE, contract_as_types
 from app.api.main import app
 
 client = TestClient(app, headers={"X-User-Id": "1"})
@@ -81,10 +82,6 @@ CALLS = {
     ("POST", "/api/proposals/{proposal_id}/reject"): ("/api/proposals/11/reject", None),
     ("GET", "/api/people/{person_id}"): ("/api/people/409?start=2027-03-01&end=2027-05-31", None),
     ("GET", "/api/kpis"): ("/api/kpis?as_of=2026-12-11&month=2026-12-01", None),
-    ("POST", "/api/assistant/ask"): (
-        "/api/assistant/ask",
-        {"question": "Why is DACH so short next month?"},
-    ),
 }
 
 
@@ -103,7 +100,7 @@ def test_every_route_is_exercised_below() -> None:
 
 
 @pytest.mark.parametrize("method, route", sorted(CALLS))
-def test_route_answers_with_its_documented_shape(method: str, route: str) -> None:
+def test_route_answers_with_its_documented_shape(conn, method: str, route: str) -> None:
     url, body = CALLS[(method, route)]
     response = client.request(method, url, json=body)
     # FastAPI checks every answer against the schema of the route before sending it.
@@ -146,3 +143,7 @@ def test_the_committed_contract_is_up_to_date() -> None:
     assert OPENAPI_FILE.read_text() == contract_as_json(), (
         "Run: uv run python -m app.api.export_openapi"
     )
+
+
+def test_types_are_current() -> None:
+    assert TYPES_FILE.read_text() == contract_as_types()

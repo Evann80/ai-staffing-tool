@@ -1387,7 +1387,7 @@
           "people"
         ],
         "summary": "Get Person",
-        "description": "Give the profile of a person, with their assignments and weekly load over a period.\n\nArgs:\n    person_id: Id of the person.\n    user_id: Id of the calling user. Staffing Manager only.\n    start: First day of the period. Defaults to today.\n    end: Last day of the period. Defaults to three months after `start`.\n\nReturns:\n    The biography, skills, time off, assignments and load per week.",
+        "description": "Read the selected period, including partial weeks and time off.",
         "operationId": "get_person_api_people__person_id__get",
         "parameters": [
           {
@@ -1480,7 +1480,7 @@
           "leadership"
         ],
         "summary": "Get Kpis",
-        "description": "Give the three KPIs of the dashboard, each read from one SQL view.\n\nArgs:\n    user_id: Id of the calling user. Leadership and Staffing Manager.\n    as_of: The day the KPIs are computed for. Defaults to today.\n    month: First day of the month of the value-per-FTE KPI. Defaults to the month of\n        `as_of`. The unfilled-demand KPI always covers the month after `as_of`.\n\nReturns:\n    People staffed, contract value per staffed FTE, and unfilled demand by region.",
+        "description": "Return current headcount, one month's contract value and next month's shortfall.",
         "operationId": "get_kpis_api_kpis_get",
         "parameters": [
           {
@@ -1541,66 +1541,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Kpis"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/assistant/ask": {
-      "post": {
-        "tags": [
-          "leadership"
-        ],
-        "summary": "Ask Assistant",
-        "description": "Answer a question about the KPIs in plain language (optional feature).\n\nThe model can only read the KPI views. It writes nothing.\n\nArgs:\n    body: The question, and the day to answer for.\n    user_id: Id of the calling user. Leadership only.\n\nReturns:\n    The answer, with the names of the views it was built from.",
-        "operationId": "ask_assistant_api_assistant_ask_post",
-        "parameters": [
-          {
-            "name": "x-user-id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-User-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AskIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AssistantAnswer"
                 }
               }
             }
@@ -1832,85 +1772,6 @@
         "type": "object",
         "title": "ApplyProposalIn",
         "description": "Which option of a proposal to apply. Leave out for a proposal without options."
-      },
-      "AskIn": {
-        "properties": {
-          "question": {
-            "type": "string",
-            "maxLength": 1000,
-            "minLength": 1,
-            "title": "Question"
-          },
-          "as_of": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "As Of",
-            "description": "Defaults to today."
-          }
-        },
-        "type": "object",
-        "required": [
-          "question"
-        ],
-        "title": "AskIn",
-        "description": "A question about the KPIs, in plain language."
-      },
-      "AssistantAiMeta": {
-        "properties": {
-          "model": {
-            "type": "string",
-            "title": "Model"
-          },
-          "latency_ms": {
-            "type": "integer",
-            "title": "Latency Ms"
-          },
-          "tool_calls": {
-            "type": "integer",
-            "title": "Tool Calls"
-          }
-        },
-        "type": "object",
-        "required": [
-          "model",
-          "latency_ms",
-          "tool_calls"
-        ],
-        "title": "AssistantAiMeta",
-        "description": "Like `AiMeta`, with the number of tool calls the model made to read the KPI views."
-      },
-      "AssistantAnswer": {
-        "properties": {
-          "answer": {
-            "type": "string",
-            "title": "Answer"
-          },
-          "sources": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Sources"
-          },
-          "ai": {
-            "$ref": "#/components/schemas/AssistantAiMeta"
-          }
-        },
-        "type": "object",
-        "required": [
-          "answer",
-          "sources",
-          "ai"
-        ],
-        "title": "AssistantAnswer",
-        "description": "A read-only answer that names the KPI views it used."
       },
       "AvailabilitySegment": {
         "properties": {
