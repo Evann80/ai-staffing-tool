@@ -104,7 +104,7 @@ CREATE TABLE staffing_requests (
     title           text NOT NULL,
     raw_text        text NOT NULL,                    -- the request as it was written
     status          text NOT NULL CHECK (status IN
-                        ('submitted', 'needs_info', 'ready', 'proposed', 'confirmed', 'cancelled')),
+                        ('submitted', 'needs_info', 'ready_to_staff', 'proposed', 'confirmed', 'cancelled')),
     created_at      timestamptz NOT NULL DEFAULT now()
 );
 

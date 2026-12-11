@@ -689,7 +689,7 @@ def add_request(
 ) -> None:
     """Write a request, its lines and the confirmed assignments of the people found.
 
-    The request is `confirmed` when every line has all its people, `ready`
+    The request is `confirmed` when every line has all its people, `ready_to_staff`
     otherwise.
 
     Args:
@@ -713,7 +713,7 @@ def add_request(
         requested_by=customer.account_lead_id,
         title=title,
         raw_text=f"Staffing for {customer.name}: {needs}.",
-        status="confirmed" if fully_staffed else "ready",
+        status="confirmed" if fully_staffed else "ready_to_staff",
         created_at=at_ten(asked_on),
     )
     for spec in specs:

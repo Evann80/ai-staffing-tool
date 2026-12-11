@@ -339,7 +339,7 @@ def plant_one_hour_workshop(data: Dataset, today: date) -> None:
         customer,
         None,
         "pre_sales",
-        "ready",
+        "ready_to_staff",
         today - timedelta(days=2),
         title="Halden Assurance: executive intro workshop",
         raw_text=(
@@ -435,7 +435,7 @@ def plant_region_under_pressure(data: Dataset, today: date) -> None:
         customer,
         contract,
         "delivery",
-        "ready",
+        "ready_to_staff",
         today - timedelta(days=6),
         title="Halvane Motors: Factory copilot rollout",
         raw_text=(
@@ -675,7 +675,7 @@ def add_request(
             requester.
         contract: The contract the work belongs to, or None for pre-sales work.
         engagement_type: `delivery` or `pre_sales`.
-        status: Status of the request, for example `ready` or `needs_info`.
+        status: Status of the request, for example `ready_to_staff` or `needs_info`.
         asked_on: Day the request was made.
         title: Short title of the request.
         raw_text: The request as the account lead wrote it.
