@@ -3,13 +3,16 @@ name = "staffing-tool-backend"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "fastapi>=0.167.0",
     "holidays>=0.110",
     "psycopg[binary]>=3.3.10",
     "python-dotenv>=1.2.4",
+    "uvicorn>=0.56.0",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.1",
     "pytest>=9.2.0",
     "ruff>=0.17.7",
 ]
