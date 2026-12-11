@@ -1,0 +1,32 @@
+[project]
+name = "staffing-tool-backend"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "holidays>=0.110",
+    "psycopg[binary]>=3.3.10",
+    "python-dotenv>=1.2.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.format]
+# Keep calls and lists on one line when they fit, even if they end with a comma.
+skip-magic-trailing-comma = true
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ISC"]
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
