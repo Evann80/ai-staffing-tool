@@ -49,3 +49,7 @@ Written by hand on top (`scenarios.py`), so the demo has known answers:
 - a confirmed staffing where pushing the dates back double-books one of the two people.
 
 Effort has one unit everywhere: a fraction of a full-time person (`fte`) over a date range. One hour on one day is `fte = 0.125`.
+
+## Design choices
+
+**Hand-written SQL, no ORM.** The logic is mostly analytical SQL (availability per day, KPIs as views), which an ORM expresses poorly, so queries are written by hand and parameterised with `psycopg`. The cost is column names repeated in Python; a larger team would add versioned migrations.
