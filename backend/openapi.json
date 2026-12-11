@@ -1,0 +1,4531 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Staffstral API",
+    "description": "\nStaffing requests, matching and KPIs for an AI services team. All data is fictional.\n\n- Send the id of the user chosen in \"View as\" in the `X-User-Id` header.\n- Dates are ISO strings and both ends of a period are included.\n- `fte` is a fraction of a full-time person, between 0 and 1.\n- A route marked \"model call\" returns a draft. Nothing is written until a person applies it.\n- Until a route is implemented, it returns hand-written example data.\n",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/meta": {
+      "get": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "Get Meta",
+        "description": "Give the name of the application and the fictional \"today\" of the dataset.\n\nReturns:\n    The values the front end shows in its header.",
+        "operationId": "get_meta_api_meta_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meta"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users": {
+      "get": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "List Users",
+        "description": "List the application accounts, for the \"View as\" selector.\n\nNeeds no `X-User-Id` header: it is how the front end learns which ids exist.\n\nReturns:\n    Every account with its role.",
+        "operationId": "list_users_api_users_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/User"
+                  },
+                  "type": "array",
+                  "title": "Response List Users Api Users Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions": {
+      "get": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "List Regions",
+        "description": "List the staffing regions.\n\nArgs:\n    user_id: Id of the calling user. Any role.\n\nReturns:\n    The five regions.",
+        "operationId": "list_regions_api_regions_get",
+        "parameters": [
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Region"
+                  },
+                  "title": "Response List Regions Api Regions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/skills": {
+      "get": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "List Skills",
+        "description": "List the official skills, the only ones a line can ask for.\n\nArgs:\n    user_id: Id of the calling user. Any role.\n\nReturns:\n    Every skill with its category.",
+        "operationId": "list_skills_api_skills_get",
+        "parameters": [
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Skill"
+                  },
+                  "title": "Response List Skills Api Skills Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/customers": {
+      "get": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "List Customers",
+        "description": "List the customers the user can create a request for.\n\nArgs:\n    user_id: Id of the calling user. An account lead gets their own customers, the\n        other roles get all of them.\n\nReturns:\n    The customers, sorted by name.",
+        "operationId": "list_customers_api_customers_get",
+        "parameters": [
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Customer"
+                  },
+                  "title": "Response List Customers Api Customers Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/customers/{customer_id}/contracts": {
+      "get": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "List Contracts",
+        "description": "List the contracts of a customer, to tie a delivery request to one.\n\nArgs:\n    customer_id: Id of the customer.\n    user_id: Id of the calling user. Any role.\n\nReturns:\n    The contracts of the customer, most recent first.",
+        "operationId": "list_contracts_api_customers__customer_id__contracts_get",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Customer Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Contract"
+                  },
+                  "title": "Response List Contracts Api Customers  Customer Id  Contracts Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests": {
+      "get": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "List Requests",
+        "description": "List the requests of one queue, with the counters of every queue.\n\nAn account lead only sees the requests of their own customers. They are sorted by\ncreation date, most recent first, for an account lead, and by start date for the\nother roles.\n\nArgs:\n    user_id: Id of the calling user. Account lead and Staffing Manager.\n    queue: Which requests to return. `open` is every request still being processed.\n\nReturns:\n    The counters and the requests.",
+        "operationId": "list_requests_api_requests_get",
+        "parameters": [
+          {
+            "name": "queue",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "open",
+                "needs_info",
+                "to_staff",
+                "to_approve",
+                "open_seats",
+                "confirmed",
+                "cancelled"
+              ],
+              "type": "string",
+              "default": "open",
+              "title": "Queue"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Create Request",
+        "description": "Submit a request with its lines.\n\nCode decides the status: `needs_info` when a required field is missing on a line,\n`ready_to_staff` otherwise.\n\nArgs:\n    body: The request as checked by the account lead.\n    user_id: Id of the calling user. Account lead only.\n\nReturns:\n    The id of the new request and its status.",
+        "operationId": "create_request_api_requests_post",
+        "parameters": [
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRequestIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestStatusChange"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests/analyze": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Analyze Request",
+        "description": "Turn the free text of a request into structured lines (model call).\n\nThe model splits the text into lines and maps the words to the official skills. Code\nthen decides which fields are missing, and the model words the question to ask.\nNothing is saved except the audit of the model call.\n\nArgs:\n    body: The customer, the type of work and the text typed by the account lead.\n    user_id: Id of the calling user. Account lead only.\n\nReturns:\n    A title and the draft lines, to be checked before submitting.",
+        "operationId": "analyze_request_api_requests_analyze_post",
+        "parameters": [
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalyzeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Analysis"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests/{request_id}": {
+      "get": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Get Request",
+        "description": "Give everything the request page shows.\n\nArgs:\n    request_id: Id of the request.\n    user_id: Id of the calling user. An account lead can only open the requests of\n        their own customers.\n\nReturns:\n    The request with its lines, assignments, uncovered periods, conflicts and events.",
+        "operationId": "get_request_api_requests__request_id__get",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests/{request_id}/answers": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Answer Question",
+        "description": "Answer the question of the Staffing Manager by completing lines.\n\nOne answer is one event and one transaction, even when it completes several lines.\nThe status is computed again afterwards.\n\nArgs:\n    request_id: Id of the request.\n    body: The fields completed on each line, and a note.\n    user_id: Id of the calling user. Account lead only.\n\nReturns:\n    The status of the request after the answer.",
+        "operationId": "answer_question_api_requests__request_id__answers_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestStatusChange"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests/{request_id}/cancel": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Cancel Request",
+        "description": "Cancel a request and release its assignments.\n\nArgs:\n    request_id: Id of the request.\n    user_id: Id of the calling user. Account lead and Staffing Manager.\n\nReturns:\n    The request, now `cancelled`.",
+        "operationId": "cancel_request_api_requests__request_id__cancel_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestStatusChange"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests/{request_id}/plan-change": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Draft Plan Change",
+        "description": "Read a change of plan written in plain language (model call).\n\nThe model turns the text into field changes on the lines. Nothing changes until the\naccount lead applies the proposal with `POST /proposals/{proposal_id}/apply`.\n\nArgs:\n    request_id: Id of the request.\n    body: The change of plan, as typed.\n    user_id: Id of the calling user. Account lead only.\n\nReturns:\n    A proposal with the list of field changes to confirm.",
+        "operationId": "draft_plan_change_api_requests__request_id__plan_change_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TextIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanChangeDraft"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests/{request_id}/gap-explanation": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Explain Gap",
+        "description": "Explain in one sentence what is not covered on a request (model call).\n\nThe uncovered periods are computed by code. The model only words them.\n\nArgs:\n    request_id: Id of the request.\n    user_id: Id of the calling user. Account lead and Staffing Manager.\n\nReturns:\n    The sentence shown under the staffing badge.",
+        "operationId": "explain_gap_api_requests__request_id__gap_explanation_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftText"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests/{request_id}/ai-calls": {
+      "get": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "List Ai Calls",
+        "description": "List the model calls made for a request, for the \"What the AI did\" panel.\n\nArgs:\n    request_id: Id of the request.\n    user_id: Id of the calling user. Any role.\n\nReturns:\n    The calls, oldest first, with model, latency and token counts.",
+        "operationId": "list_ai_calls_api_requests__request_id__ai_calls_get",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AiCall"
+                  },
+                  "title": "Response List Ai Calls Api Requests  Request Id  Ai Calls Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lines/{line_id}/candidates": {
+      "get": {
+        "tags": [
+          "staffing"
+        ],
+        "summary": "List Candidates",
+        "description": "Rank the people who could staff a line. No model involved: score and dates are code.\n\nArgs:\n    line_id: Id of the line.\n    user_id: Id of the calling user. Staffing Manager only.\n    include_remote: Also list matching people from other regions.\n    start: First day to look at. Defaults to the start of the line. Used to find a\n        replacement for the part of a line that is in conflict.\n    end: Last day to look at. Defaults to the end of the line.\n\nReturns:\n    The candidates, best score first, each with an availability bar over the period.",
+        "operationId": "list_candidates_api_lines__line_id__candidates_get",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Line Id"
+            }
+          },
+          {
+            "name": "include_remote",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Remote"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lines/{line_id}/options": {
+      "post": {
+        "tags": [
+          "staffing"
+        ],
+        "summary": "Draft Staffing Options",
+        "description": "Compose two or three ways to staff a line and explain each one (model call).\n\nThe model works from candidates and availability computed by code, and the coverage of\neach option is computed again by code. Nothing is written until an option is applied\nwith `POST /proposals/{proposal_id}/apply`.\n\nArgs:\n    line_id: Id of the line.\n    user_id: Id of the calling user. Staffing Manager only.\n\nReturns:\n    A proposal holding the options.",
+        "operationId": "draft_staffing_options_api_lines__line_id__options_post",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Line Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffingOptions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests/{request_id}/question-draft": {
+      "post": {
+        "tags": [
+          "staffing"
+        ],
+        "summary": "Draft Question",
+        "description": "Word the question to ask the account lead about the missing fields (model call).\n\nArgs:\n    request_id: Id of the request.\n    user_id: Id of the calling user. Staffing Manager only.\n\nReturns:\n    A question the Staffing Manager can edit before sending.",
+        "operationId": "draft_question_api_requests__request_id__question_draft_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftText"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests/{request_id}/questions": {
+      "post": {
+        "tags": [
+          "staffing"
+        ],
+        "summary": "Ask Question",
+        "description": "Send a question to the account lead. The request moves to `needs_info`.\n\nArgs:\n    request_id: Id of the request.\n    body: The question, as edited by the Staffing Manager.\n    user_id: Id of the calling user. Staffing Manager only.\n\nReturns:\n    The status of the request after the question.",
+        "operationId": "ask_question_api_requests__request_id__questions_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TextIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestStatusChange"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests/{request_id}/confirm": {
+      "post": {
+        "tags": [
+          "staffing"
+        ],
+        "summary": "Confirm Request",
+        "description": "Confirm the proposed assignments of a request, in one transaction.\n\nRefused while an assignment double-books someone.\n\nArgs:\n    request_id: Id of the request, which must be `proposed`.\n    user_id: Id of the calling user. Staffing Manager only.\n\nReturns:\n    The request, now `confirmed`.",
+        "operationId": "confirm_request_api_requests__request_id__confirm_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestStatusChange"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests/{request_id}/conflict-fix": {
+      "post": {
+        "tags": [
+          "staffing"
+        ],
+        "summary": "Draft Conflict Fix",
+        "description": "Propose how to resolve the conflicts of a request (model call).\n\nOnly the part in conflict changes. The conflicts and the replacement candidates are\ncomputed by code.\n\nArgs:\n    request_id: Id of the request.\n    user_id: Id of the calling user. Staffing Manager only.\n\nReturns:\n    A proposal with the changes and the reason, to apply like any other proposal.",
+        "operationId": "draft_conflict_fix_api_requests__request_id__conflict_fix_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictFixDraft"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/proposals/{proposal_id}/apply": {
+      "post": {
+        "tags": [
+          "staffing"
+        ],
+        "summary": "Apply Proposal",
+        "description": "Apply a proposal written by a model: the click that approves a write.\n\nIt is the only way a model output reaches the business tables. The proposal is checked\nagain, then applied in one transaction with its event:\n\n- staffing options: the chosen option becomes proposed assignments, and the request\n  moves to `proposed`;\n- change of plan: the lines change, and a confirmed request moves back to `proposed`;\n- conflict fix: the assignments change, and the request stays `proposed`.\n\nArgs:\n    proposal_id: Id of the proposal.\n    body: The option chosen, for a proposal that holds several.\n    user_id: Id of the calling user. The account lead for a change of plan, the\n        Staffing Manager for the others.\n\nReturns:\n    The outcome, and the status of the request afterwards.",
+        "operationId": "apply_proposal_api_proposals__proposal_id__apply_post",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Proposal Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyProposalIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalOutcome"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/proposals/{proposal_id}/reject": {
+      "post": {
+        "tags": [
+          "staffing"
+        ],
+        "summary": "Reject Proposal",
+        "description": "Discard a proposal. Nothing else changes.\n\nArgs:\n    proposal_id: Id of the proposal.\n    user_id: Id of the calling user. Whoever could have applied it.\n\nReturns:\n    The outcome, and the unchanged status of the request.",
+        "operationId": "reject_proposal_api_proposals__proposal_id__reject_post",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Proposal Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalOutcome"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/people/{person_id}": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Get Person",
+        "description": "Give the profile of a person, with their assignments and weekly load over a period.\n\nArgs:\n    person_id: Id of the person.\n    user_id: Id of the calling user. Staffing Manager only.\n    start: First day of the period. Defaults to today.\n    end: Last day of the period. Defaults to three months after `start`.\n\nReturns:\n    The biography, skills, time off, assignments and load per week.",
+        "operationId": "get_person_api_people__person_id__get",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Person Id"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/kpis": {
+      "get": {
+        "tags": [
+          "leadership"
+        ],
+        "summary": "Get Kpis",
+        "description": "Give the three KPIs of the dashboard, each read from one SQL view.\n\nArgs:\n    user_id: Id of the calling user. Leadership and Staffing Manager.\n    as_of: The day the KPIs are computed for. Defaults to today.\n    month: First day of the month of the value-per-FTE KPI. Defaults to the month of\n        `as_of`. The unfilled-demand KPI always covers the month after `as_of`.\n\nReturns:\n    People staffed, contract value per staffed FTE, and unfilled demand by region.",
+        "operationId": "get_kpis_api_kpis_get",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Kpis"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/assistant/ask": {
+      "post": {
+        "tags": [
+          "leadership"
+        ],
+        "summary": "Ask Assistant",
+        "description": "Answer a question about the KPIs in plain language (optional feature).\n\nThe model can only read the KPI views. It writes nothing.\n\nArgs:\n    body: The question, and the day to answer for.\n    user_id: Id of the calling user. Leadership only.\n\nReturns:\n    The answer, with the names of the views it was built from.",
+        "operationId": "ask_assistant_api_assistant_ask_post",
+        "parameters": [
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantAnswer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Actor": {
+        "properties": {
+          "full_name": {
+            "type": "string",
+            "title": "Full Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "account_lead",
+              "staffing_manager",
+              "leadership"
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "full_name",
+          "role"
+        ],
+        "title": "Actor",
+        "description": "Who did something."
+      },
+      "AiCall": {
+        "properties": {
+          "ai_call_id": {
+            "type": "integer",
+            "title": "Ai Call Id"
+          },
+          "purpose": {
+            "type": "string",
+            "title": "Purpose"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "latency_ms": {
+            "type": "integer",
+            "title": "Latency Ms"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "tool_calls": {
+            "type": "integer",
+            "title": "Tool Calls"
+          },
+          "succeeded": {
+            "type": "boolean",
+            "title": "Succeeded"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ai_call_id",
+          "purpose",
+          "model",
+          "latency_ms",
+          "input_tokens",
+          "output_tokens",
+          "tool_calls",
+          "succeeded",
+          "created_at"
+        ],
+        "title": "AiCall",
+        "description": "One model call, as recorded in the audit trail."
+      },
+      "AiMeta": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "latency_ms": {
+            "type": "integer",
+            "title": "Latency Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "latency_ms"
+        ],
+        "title": "AiMeta",
+        "description": "Which model produced a piece of text, shown as \"Drafted by ... in 1.2 s\"."
+      },
+      "Analysis": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DraftLine"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "ai": {
+            "$ref": "#/components/schemas/AiMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "lines",
+          "ai"
+        ],
+        "title": "Analysis",
+        "description": "What the model understood from the text of a request. Nothing is saved yet."
+      },
+      "AnalyzeIn": {
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "title": "Customer Id"
+          },
+          "contract_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Id"
+          },
+          "engagement_type": {
+            "type": "string",
+            "enum": [
+              "delivery",
+              "pre_sales"
+            ],
+            "title": "Engagement Type"
+          },
+          "raw_text": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Raw Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "customer_id",
+          "contract_id",
+          "engagement_type",
+          "raw_text"
+        ],
+        "title": "AnalyzeIn",
+        "description": "The text of a new request, before it is turned into lines."
+      },
+      "AnswerIn": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineAnswerIn"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lines"
+        ],
+        "title": "AnswerIn",
+        "description": "The answer of an account lead to a question: completed fields and a note."
+      },
+      "ApplyProposalIn": {
+        "properties": {
+          "option_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Key"
+          }
+        },
+        "type": "object",
+        "title": "ApplyProposalIn",
+        "description": "Which option of a proposal to apply. Leave out for a proposal without options."
+      },
+      "AskIn": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Question"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of",
+            "description": "Defaults to today."
+          }
+        },
+        "type": "object",
+        "required": [
+          "question"
+        ],
+        "title": "AskIn",
+        "description": "A question about the KPIs, in plain language."
+      },
+      "AssistantAiMeta": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "latency_ms": {
+            "type": "integer",
+            "title": "Latency Ms"
+          },
+          "tool_calls": {
+            "type": "integer",
+            "title": "Tool Calls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "latency_ms",
+          "tool_calls"
+        ],
+        "title": "AssistantAiMeta",
+        "description": "Like `AiMeta`, with the number of tool calls the model made to read the KPI views."
+      },
+      "AssistantAnswer": {
+        "properties": {
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "ai": {
+            "$ref": "#/components/schemas/AssistantAiMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "answer",
+          "sources",
+          "ai"
+        ],
+        "title": "AssistantAnswer",
+        "description": "A read-only answer that names the KPI views it used."
+      },
+      "AvailabilitySegment": {
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "free",
+              "partly_booked",
+              "booked",
+              "leave",
+              "holiday"
+            ],
+            "title": "Kind"
+          },
+          "free_fte": {
+            "type": "number",
+            "title": "Free Fte"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_date",
+          "end_date",
+          "kind",
+          "free_fte"
+        ],
+        "title": "AvailabilitySegment",
+        "description": "A stretch of days where a candidate has the same availability."
+      },
+      "Candidate": {
+        "properties": {
+          "person": {
+            "$ref": "#/components/schemas/PersonSummary"
+          },
+          "score": {
+            "type": "integer",
+            "title": "Score",
+            "description": "0 to 100: skills and levels, region, share of days free."
+          },
+          "skill_matches": {
+            "items": {
+              "$ref": "#/components/schemas/SkillMatch"
+            },
+            "type": "array",
+            "title": "Skill Matches"
+          },
+          "free_days": {
+            "type": "integer",
+            "title": "Free Days",
+            "description": "Working days of the period with enough FTE free."
+          },
+          "total_days": {
+            "type": "integer",
+            "title": "Total Days",
+            "description": "Working days of the period."
+          },
+          "free_fte": {
+            "type": "number",
+            "title": "Free Fte",
+            "description": "Lowest free FTE on the days the person is free."
+          },
+          "availability": {
+            "items": {
+              "$ref": "#/components/schemas/AvailabilitySegment"
+            },
+            "type": "array",
+            "title": "Availability",
+            "description": "Contiguous segments that cover the whole period, for the bar."
+          }
+        },
+        "type": "object",
+        "required": [
+          "person",
+          "score",
+          "skill_matches",
+          "free_days",
+          "total_days",
+          "free_fte",
+          "availability"
+        ],
+        "title": "Candidate",
+        "description": "A person who could staff a line, with a score computed by code."
+      },
+      "CandidateList": {
+        "properties": {
+          "line_id": {
+            "type": "integer",
+            "title": "Line Id"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "working_days": {
+            "type": "integer",
+            "title": "Working Days"
+          },
+          "hidden_out_of_region": {
+            "type": "integer",
+            "title": "Hidden Out Of Region",
+            "description": "Matching people in other regions, hidden unless include_remote is true."
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "type": "array",
+            "title": "Candidates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line_id",
+          "start_date",
+          "end_date",
+          "working_days",
+          "hidden_out_of_region",
+          "candidates"
+        ],
+        "title": "CandidateList",
+        "description": "The ranked candidates of a line over a period."
+      },
+      "Conflict": {
+        "properties": {
+          "assignment_id": {
+            "type": "integer",
+            "title": "Assignment Id"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date",
+            "description": "First day of the overlap."
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date",
+            "description": "Last day of the overlap."
+          },
+          "conflicting_request_id": {
+            "type": "integer",
+            "title": "Conflicting Request Id"
+          },
+          "conflicting_request_title": {
+            "type": "string",
+            "title": "Conflicting Request Title"
+          },
+          "conflicting_line_label": {
+            "type": "string",
+            "title": "Conflicting Line Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "assignment_id",
+          "person",
+          "start_date",
+          "end_date",
+          "conflicting_request_id",
+          "conflicting_request_title",
+          "conflicting_line_label"
+        ],
+        "title": "Conflict",
+        "description": "An assignment of the request that double-books a person with another request."
+      },
+      "ConflictFixChange": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "extend",
+              "end",
+              "add"
+            ],
+            "title": "Action"
+          },
+          "assignment_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignment Id",
+            "description": "The assignment changed. Null for `add`."
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "fte": {
+            "type": "number",
+            "title": "Fte"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "assignment_id",
+          "person",
+          "start_date",
+          "end_date",
+          "fte"
+        ],
+        "title": "ConflictFixChange",
+        "description": "One change that would resolve a conflict."
+      },
+      "ConflictFixDraft": {
+        "properties": {
+          "proposal_id": {
+            "type": "integer",
+            "title": "Proposal Id"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictFixChange"
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "rationale": {
+            "type": "string",
+            "title": "Rationale"
+          },
+          "ai": {
+            "$ref": "#/components/schemas/AiMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "proposal_id",
+          "changes",
+          "rationale",
+          "ai"
+        ],
+        "title": "ConflictFixDraft",
+        "description": "A way to resolve the conflicts of a request, to apply like any other proposal."
+      },
+      "Contract": {
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "title": "Contract Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "value_eur": {
+            "type": "number",
+            "title": "Value Eur"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "contract_id",
+          "name",
+          "value_eur",
+          "start_date",
+          "end_date"
+        ],
+        "title": "Contract",
+        "description": "A contract, as listed when choosing one for a new request."
+      },
+      "ContractRef": {
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "title": "Contract Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "value_eur": {
+            "type": "number",
+            "title": "Value Eur"
+          }
+        },
+        "type": "object",
+        "required": [
+          "contract_id",
+          "name",
+          "value_eur"
+        ],
+        "title": "ContractRef",
+        "description": "A contract, as shown inside another object."
+      },
+      "Customer": {
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "title": "Customer Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "industry": {
+            "type": "string",
+            "title": "Industry"
+          },
+          "country_code": {
+            "type": "string",
+            "title": "Country Code"
+          },
+          "region_code": {
+            "type": "string",
+            "title": "Region Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "customer_id",
+          "name",
+          "industry",
+          "country_code",
+          "region_code"
+        ],
+        "title": "Customer",
+        "description": "A customer, as listed when choosing one for a new request."
+      },
+      "CustomerRef": {
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "title": "Customer Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "customer_id",
+          "name"
+        ],
+        "title": "CustomerRef",
+        "description": "A customer, as shown inside another object."
+      },
+      "DateRange": {
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_date",
+          "end_date"
+        ],
+        "title": "DateRange",
+        "description": "A period, both days included."
+      },
+      "DraftLine": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "headcount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headcount"
+          },
+          "fte": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fte"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "region_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Code"
+          },
+          "remote_ok": {
+            "type": "boolean",
+            "title": "Remote Ok"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/DraftSkill"
+            },
+            "type": "array",
+            "title": "Skills"
+          },
+          "source_quote": {
+            "type": "string",
+            "title": "Source Quote",
+            "description": "The part of the request the line comes from."
+          },
+          "missing_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Fields",
+            "description": "Decided by code, not by the model."
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question",
+            "description": "The question to ask for the missing fields."
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "headcount",
+          "fte",
+          "start_date",
+          "end_date",
+          "region_code",
+          "remote_ok",
+          "skills",
+          "source_quote",
+          "missing_fields",
+          "question"
+        ],
+        "title": "DraftLine",
+        "description": "A line proposed by the model, to be checked and completed by the account lead."
+      },
+      "DraftSkill": {
+        "properties": {
+          "skill_id": {
+            "type": "integer",
+            "title": "Skill Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required"
+          },
+          "min_level": {
+            "type": "integer",
+            "title": "Min Level"
+          },
+          "matched_from": {
+            "type": "string",
+            "title": "Matched From",
+            "description": "The words of the request that led to this skill."
+          }
+        },
+        "type": "object",
+        "required": [
+          "skill_id",
+          "name",
+          "required",
+          "min_level",
+          "matched_from"
+        ],
+        "title": "DraftSkill",
+        "description": "A skill of the official list that the model matched to the words of the request."
+      },
+      "DraftText": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "ai": {
+            "$ref": "#/components/schemas/AiMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "ai"
+        ],
+        "title": "DraftText",
+        "description": "A text written by a model, which the user can edit before using it."
+      },
+      "Event": {
+        "properties": {
+          "event_id": {
+            "type": "integer",
+            "title": "Event Id"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "submitted",
+              "question_asked",
+              "question_answered",
+              "proposed",
+              "confirmed",
+              "plan_changed",
+              "status_changed",
+              "cancelled"
+            ],
+            "title": "Type"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Actor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the application did it."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "The question, the answer or the change of plan typed."
+          },
+          "diff": {
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            },
+            "type": "array",
+            "title": "Diff"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id",
+          "type",
+          "actor",
+          "at",
+          "summary",
+          "text",
+          "diff"
+        ],
+        "title": "Event",
+        "description": "One entry of the activity feed of a request."
+      },
+      "FieldChange": {
+        "properties": {
+          "line_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Id"
+          },
+          "line_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Label"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line_id",
+          "line_label",
+          "field",
+          "before",
+          "after"
+        ],
+        "title": "FieldChange",
+        "description": "One field that changed, or would change, with its value before and after."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Kpis": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "people_staffed": {
+            "$ref": "#/components/schemas/PeopleStaffed"
+          },
+          "value_per_fte": {
+            "$ref": "#/components/schemas/ValuePerFte"
+          },
+          "unfilled_demand": {
+            "$ref": "#/components/schemas/UnfilledDemand"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "people_staffed",
+          "value_per_fte",
+          "unfilled_demand"
+        ],
+        "title": "Kpis",
+        "description": "The three KPIs of the dashboard, each read from one SQL view."
+      },
+      "LastEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "submitted",
+              "question_asked",
+              "question_answered",
+              "proposed",
+              "confirmed",
+              "plan_changed",
+              "status_changed",
+              "cancelled"
+            ],
+            "title": "Type"
+          },
+          "actor_name": {
+            "type": "string",
+            "title": "Actor Name"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "actor_name",
+          "summary",
+          "at"
+        ],
+        "title": "LastEvent",
+        "description": "The latest event of a request, in one phrase."
+      },
+      "LineAnswerIn": {
+        "properties": {
+          "line_id": {
+            "type": "integer",
+            "title": "Line Id"
+          },
+          "headcount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headcount"
+          },
+          "fte": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fte"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "region_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line_id"
+        ],
+        "title": "LineAnswerIn",
+        "description": "The fields of one line that an answer fills in. Fields left out do not change."
+      },
+      "LineAssignment": {
+        "properties": {
+          "assignment_id": {
+            "type": "integer",
+            "title": "Assignment Id"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "fte": {
+            "type": "number",
+            "title": "Fte"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "confirmed",
+              "released"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "assignment_id",
+          "person",
+          "start_date",
+          "end_date",
+          "fte",
+          "status"
+        ],
+        "title": "LineAssignment",
+        "description": "A person on a line for a period."
+      },
+      "LineIn": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "headcount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headcount"
+          },
+          "fte": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fte"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "region_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Code"
+          },
+          "remote_ok": {
+            "type": "boolean",
+            "title": "Remote Ok",
+            "default": false
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/LineSkillIn"
+            },
+            "type": "array",
+            "title": "Skills"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "skills"
+        ],
+        "title": "LineIn",
+        "description": "A line, as sent when a request is submitted. Null means not known yet."
+      },
+      "LineSkill": {
+        "properties": {
+          "skill_id": {
+            "type": "integer",
+            "title": "Skill Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required"
+          },
+          "min_level": {
+            "type": "integer",
+            "title": "Min Level"
+          }
+        },
+        "type": "object",
+        "required": [
+          "skill_id",
+          "name",
+          "required",
+          "min_level"
+        ],
+        "title": "LineSkill",
+        "description": "A skill a line requires (`required`) or would like to have."
+      },
+      "LineSkillIn": {
+        "properties": {
+          "skill_id": {
+            "type": "integer",
+            "title": "Skill Id"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "default": true
+          },
+          "min_level": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Min Level",
+            "default": 1
+          }
+        },
+        "type": "object",
+        "required": [
+          "skill_id"
+        ],
+        "title": "LineSkillIn",
+        "description": "A skill of a line, as sent when a request is submitted."
+      },
+      "LineSummary": {
+        "properties": {
+          "headcount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headcount"
+          },
+          "fte": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fte"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "headcount",
+          "fte",
+          "start_date",
+          "end_date"
+        ],
+        "title": "LineSummary",
+        "description": "The volume of one line, enough to write \"2 x 1.0 FTE, 1 Mar to 30 Apr\"."
+      },
+      "Meta": {
+        "properties": {
+          "app_name": {
+            "type": "string",
+            "title": "App Name"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today",
+            "description": "The fictional \"today\" of the dataset, shown as \"As of\"."
+          }
+        },
+        "type": "object",
+        "required": [
+          "app_name",
+          "today"
+        ],
+        "title": "Meta",
+        "description": "What the front end needs before anything else."
+      },
+      "NewRequestIn": {
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "title": "Customer Id"
+          },
+          "contract_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Id"
+          },
+          "engagement_type": {
+            "type": "string",
+            "enum": [
+              "delivery",
+              "pre_sales"
+            ],
+            "title": "Engagement Type"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "raw_text": {
+            "type": "string",
+            "title": "Raw Text"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineIn"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "customer_id",
+          "contract_id",
+          "engagement_type",
+          "title",
+          "raw_text",
+          "lines"
+        ],
+        "title": "NewRequestIn",
+        "description": "A request submitted by an account lead, after checking the lines."
+      },
+      "PendingQuestion": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "asked_by": {
+            "type": "string",
+            "title": "Asked By"
+          },
+          "asked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "asked_by",
+          "asked_at"
+        ],
+        "title": "PendingQuestion",
+        "description": "A question of the Staffing Manager that the account lead has not answered yet."
+      },
+      "PeopleStaffed": {
+        "properties": {
+          "people": {
+            "type": "integer",
+            "title": "People"
+          },
+          "fte": {
+            "type": "number",
+            "title": "Fte"
+          },
+          "contracts": {
+            "type": "integer",
+            "title": "Contracts",
+            "description": "Contracts with at least one person staffed."
+          },
+          "total_people": {
+            "type": "integer",
+            "title": "Total People"
+          },
+          "presales_people": {
+            "type": "integer",
+            "title": "Presales People",
+            "description": "People on pre-sales work, counted apart."
+          },
+          "presales_fte": {
+            "type": "number",
+            "title": "Presales Fte"
+          }
+        },
+        "type": "object",
+        "required": [
+          "people",
+          "fte",
+          "contracts",
+          "total_people",
+          "presales_people",
+          "presales_fte"
+        ],
+        "title": "PeopleStaffed",
+        "description": "KPI 1: people staffed on customer contracts on the as-of date."
+      },
+      "PersonAssignment": {
+        "properties": {
+          "assignment_id": {
+            "type": "integer",
+            "title": "Assignment Id"
+          },
+          "request_id": {
+            "type": "integer",
+            "title": "Request Id"
+          },
+          "request_title": {
+            "type": "string",
+            "title": "Request Title"
+          },
+          "line_label": {
+            "type": "string",
+            "title": "Line Label"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "fte": {
+            "type": "number",
+            "title": "Fte"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "confirmed",
+              "released"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "assignment_id",
+          "request_id",
+          "request_title",
+          "line_label",
+          "start_date",
+          "end_date",
+          "fte",
+          "status"
+        ],
+        "title": "PersonAssignment",
+        "description": "An assignment, seen from the person."
+      },
+      "PersonDetail": {
+        "properties": {
+          "person_id": {
+            "type": "integer",
+            "title": "Person Id"
+          },
+          "full_name": {
+            "type": "string",
+            "title": "Full Name"
+          },
+          "city": {
+            "type": "string",
+            "title": "City"
+          },
+          "job_title": {
+            "type": "string",
+            "title": "Job Title"
+          },
+          "seniority": {
+            "type": "string",
+            "enum": [
+              "junior",
+              "mid",
+              "senior",
+              "principal"
+            ],
+            "title": "Seniority"
+          },
+          "country_code": {
+            "type": "string",
+            "title": "Country Code"
+          },
+          "region_code": {
+            "type": "string",
+            "title": "Region Code"
+          },
+          "bio": {
+            "type": "string",
+            "title": "Bio"
+          },
+          "capacity_fte": {
+            "type": "number",
+            "title": "Capacity Fte"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/PersonSkill"
+            },
+            "type": "array",
+            "title": "Skills"
+          },
+          "time_off": {
+            "items": {
+              "$ref": "#/components/schemas/DateRange"
+            },
+            "type": "array",
+            "title": "Time Off"
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/PersonAssignment"
+            },
+            "type": "array",
+            "title": "Assignments"
+          },
+          "load": {
+            "items": {
+              "$ref": "#/components/schemas/WeekLoad"
+            },
+            "type": "array",
+            "title": "Load",
+            "description": "One entry per week of the period asked for."
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id",
+          "full_name",
+          "city",
+          "job_title",
+          "seniority",
+          "country_code",
+          "region_code",
+          "bio",
+          "capacity_fte",
+          "skills",
+          "time_off",
+          "assignments",
+          "load"
+        ],
+        "title": "PersonDetail",
+        "description": "Everything the person drawer shows."
+      },
+      "PersonRef": {
+        "properties": {
+          "person_id": {
+            "type": "integer",
+            "title": "Person Id"
+          },
+          "full_name": {
+            "type": "string",
+            "title": "Full Name"
+          },
+          "city": {
+            "type": "string",
+            "title": "City"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id",
+          "full_name",
+          "city"
+        ],
+        "title": "PersonRef",
+        "description": "A person, as shown inside another object."
+      },
+      "PersonSkill": {
+        "properties": {
+          "skill_id": {
+            "type": "integer",
+            "title": "Skill Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "level": {
+            "type": "integer",
+            "title": "Level"
+          }
+        },
+        "type": "object",
+        "required": [
+          "skill_id",
+          "name",
+          "category",
+          "level"
+        ],
+        "title": "PersonSkill",
+        "description": "A skill of a person, with their level from 1 (working) to 3 (expert)."
+      },
+      "PersonSummary": {
+        "properties": {
+          "person_id": {
+            "type": "integer",
+            "title": "Person Id"
+          },
+          "full_name": {
+            "type": "string",
+            "title": "Full Name"
+          },
+          "city": {
+            "type": "string",
+            "title": "City"
+          },
+          "job_title": {
+            "type": "string",
+            "title": "Job Title"
+          },
+          "seniority": {
+            "type": "string",
+            "enum": [
+              "junior",
+              "mid",
+              "senior",
+              "principal"
+            ],
+            "title": "Seniority"
+          },
+          "country_code": {
+            "type": "string",
+            "title": "Country Code"
+          },
+          "region_code": {
+            "type": "string",
+            "title": "Region Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id",
+          "full_name",
+          "city",
+          "job_title",
+          "seniority",
+          "country_code",
+          "region_code"
+        ],
+        "title": "PersonSummary",
+        "description": "A person, as shown in a list of candidates."
+      },
+      "PlanChangeDraft": {
+        "properties": {
+          "proposal_id": {
+            "type": "integer",
+            "title": "Proposal Id"
+          },
+          "diff": {
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            },
+            "type": "array",
+            "title": "Diff"
+          },
+          "ai": {
+            "$ref": "#/components/schemas/AiMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "proposal_id",
+          "diff",
+          "ai"
+        ],
+        "title": "PlanChangeDraft",
+        "description": "A change of plan read by the model, as a list of field changes to confirm."
+      },
+      "ProposalOutcome": {
+        "properties": {
+          "proposal_id": {
+            "type": "integer",
+            "title": "Proposal Id"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "rejected"
+            ],
+            "title": "Outcome"
+          },
+          "request_id": {
+            "type": "integer",
+            "title": "Request Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "submitted",
+              "needs_info",
+              "ready_to_staff",
+              "proposed",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "proposal_id",
+          "outcome",
+          "request_id",
+          "status"
+        ],
+        "title": "ProposalOutcome",
+        "description": "What happened to a proposal, and the status of its request afterwards."
+      },
+      "ProposedAssignment": {
+        "properties": {
+          "person_id": {
+            "type": "integer",
+            "title": "Person Id"
+          },
+          "full_name": {
+            "type": "string",
+            "title": "Full Name"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "fte": {
+            "type": "number",
+            "title": "Fte"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id",
+          "full_name",
+          "start_date",
+          "end_date",
+          "fte"
+        ],
+        "title": "ProposedAssignment",
+        "description": "One assignment of a staffing option."
+      },
+      "QueueCounts": {
+        "properties": {
+          "all": {
+            "type": "integer",
+            "title": "All"
+          },
+          "open": {
+            "type": "integer",
+            "title": "Open",
+            "description": "submitted, needs_info, ready_to_staff and proposed."
+          },
+          "needs_info": {
+            "type": "integer",
+            "title": "Needs Info"
+          },
+          "to_staff": {
+            "type": "integer",
+            "title": "To Staff",
+            "description": "ready_to_staff."
+          },
+          "to_approve": {
+            "type": "integer",
+            "title": "To Approve",
+            "description": "proposed."
+          },
+          "open_seats": {
+            "type": "integer",
+            "title": "Open Seats",
+            "description": "confirmed with seats still open."
+          },
+          "confirmed": {
+            "type": "integer",
+            "title": "Confirmed"
+          },
+          "cancelled": {
+            "type": "integer",
+            "title": "Cancelled"
+          },
+          "conflicts": {
+            "type": "integer",
+            "title": "Conflicts",
+            "description": "Requests with at least one conflict."
+          }
+        },
+        "type": "object",
+        "required": [
+          "all",
+          "open",
+          "needs_info",
+          "to_staff",
+          "to_approve",
+          "open_seats",
+          "confirmed",
+          "cancelled",
+          "conflicts"
+        ],
+        "title": "QueueCounts",
+        "description": "Number of requests in each queue, for the tabs and filters."
+      },
+      "Region": {
+        "properties": {
+          "region_code": {
+            "type": "string",
+            "title": "Region Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_code",
+          "name"
+        ],
+        "title": "Region",
+        "description": "A staffing region."
+      },
+      "RegionDemand": {
+        "properties": {
+          "region_code": {
+            "type": "string",
+            "title": "Region Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "fte": {
+            "type": "number",
+            "title": "Fte"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_code",
+          "name",
+          "fte"
+        ],
+        "title": "RegionDemand",
+        "description": "Unfilled demand of one region, in FTE."
+      },
+      "RequestDetail": {
+        "properties": {
+          "request_id": {
+            "type": "integer",
+            "title": "Request Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/CustomerRef"
+          },
+          "contract": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContractRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for pre-sales work."
+          },
+          "engagement_type": {
+            "type": "string",
+            "enum": [
+              "delivery",
+              "pre_sales"
+            ],
+            "title": "Engagement Type"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/User"
+          },
+          "raw_text": {
+            "type": "string",
+            "title": "Raw Text"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "submitted",
+              "needs_info",
+              "ready_to_staff",
+              "proposed",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "staffing": {
+            "$ref": "#/components/schemas/Staffing"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "status_history": {
+            "items": {
+              "$ref": "#/components/schemas/StatusStep"
+            },
+            "type": "array",
+            "title": "Status History"
+          },
+          "pending_question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/RequestLine"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/Conflict"
+            },
+            "type": "array",
+            "title": "Conflicts"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            },
+            "type": "array",
+            "title": "Events"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "title",
+          "customer",
+          "contract",
+          "engagement_type",
+          "requested_by",
+          "raw_text",
+          "status",
+          "staffing",
+          "created_at",
+          "status_history",
+          "pending_question",
+          "lines",
+          "conflicts",
+          "events"
+        ],
+        "title": "RequestDetail",
+        "description": "Everything the request page shows, for the account lead and the Staffing Manager."
+      },
+      "RequestLine": {
+        "properties": {
+          "line_id": {
+            "type": "integer",
+            "title": "Line Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "headcount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headcount"
+          },
+          "fte": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fte"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "region_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Code"
+          },
+          "remote_ok": {
+            "type": "boolean",
+            "title": "Remote Ok"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/LineSkill"
+            },
+            "type": "array",
+            "title": "Skills"
+          },
+          "missing_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Fields",
+            "description": "Labels to display, such as \"End date\"."
+          },
+          "working_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Working Days",
+            "description": "Weekdays of the period minus the holidays of the customer's country."
+          },
+          "staffing": {
+            "$ref": "#/components/schemas/Staffing"
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/LineAssignment"
+            },
+            "type": "array",
+            "title": "Assignments"
+          },
+          "uncovered": {
+            "items": {
+              "$ref": "#/components/schemas/UncoveredPeriod"
+            },
+            "type": "array",
+            "title": "Uncovered"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line_id",
+          "label",
+          "headcount",
+          "fte",
+          "start_date",
+          "end_date",
+          "region_code",
+          "remote_ok",
+          "skills",
+          "missing_fields",
+          "working_days",
+          "staffing",
+          "assignments",
+          "uncovered"
+        ],
+        "title": "RequestLine",
+        "description": "One group of people asked for, with who is on it and what is not covered."
+      },
+      "RequestList": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/QueueCounts"
+          },
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/RequestSummary"
+            },
+            "type": "array",
+            "title": "Requests"
+          }
+        },
+        "type": "object",
+        "required": [
+          "counts",
+          "requests"
+        ],
+        "title": "RequestList",
+        "description": "The requests of one queue, with the counters of every queue."
+      },
+      "RequestStatusChange": {
+        "properties": {
+          "request_id": {
+            "type": "integer",
+            "title": "Request Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "submitted",
+              "needs_info",
+              "ready_to_staff",
+              "proposed",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "status"
+        ],
+        "title": "RequestStatusChange",
+        "description": "Answer to an action on a request: its status after the action."
+      },
+      "RequestSummary": {
+        "properties": {
+          "request_id": {
+            "type": "integer",
+            "title": "Request Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/CustomerRef"
+          },
+          "engagement_type": {
+            "type": "string",
+            "enum": [
+              "delivery",
+              "pre_sales"
+            ],
+            "title": "Engagement Type"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "submitted",
+              "needs_info",
+              "ready_to_staff",
+              "proposed",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "staffing": {
+            "$ref": "#/components/schemas/Staffing"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date",
+            "description": "Earliest start of its lines."
+          },
+          "regions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Regions",
+            "description": "Region codes of its lines."
+          },
+          "line_count": {
+            "type": "integer",
+            "title": "Line Count"
+          },
+          "headcount_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headcount Total",
+            "description": "Null when a headcount is missing."
+          },
+          "line_summaries": {
+            "items": {
+              "$ref": "#/components/schemas/LineSummary"
+            },
+            "type": "array",
+            "title": "Line Summaries"
+          },
+          "missing_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Fields",
+            "description": "Labels to display, such as \"End date\"."
+          },
+          "conflict_count": {
+            "type": "integer",
+            "title": "Conflict Count",
+            "description": "Assignments that double-book someone."
+          },
+          "open_seat_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Seat From",
+            "description": "First day with a seat not covered."
+          },
+          "last_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastEvent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending_question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "title",
+          "customer",
+          "engagement_type",
+          "status",
+          "staffing",
+          "created_at",
+          "start_date",
+          "regions",
+          "line_count",
+          "headcount_total",
+          "line_summaries",
+          "missing_fields",
+          "conflict_count",
+          "open_seat_from",
+          "last_event",
+          "pending_question"
+        ],
+        "title": "RequestSummary",
+        "description": "A request, as one row of a list."
+      },
+      "Skill": {
+        "properties": {
+          "skill_id": {
+            "type": "integer",
+            "title": "Skill Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          }
+        },
+        "type": "object",
+        "required": [
+          "skill_id",
+          "name",
+          "category"
+        ],
+        "title": "Skill",
+        "description": "A skill of the official list."
+      },
+      "SkillMatch": {
+        "properties": {
+          "skill_id": {
+            "type": "integer",
+            "title": "Skill Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "level": {
+            "type": "integer",
+            "title": "Level"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required"
+          },
+          "min_level": {
+            "type": "integer",
+            "title": "Min Level"
+          }
+        },
+        "type": "object",
+        "required": [
+          "skill_id",
+          "name",
+          "level",
+          "required",
+          "min_level"
+        ],
+        "title": "SkillMatch",
+        "description": "A skill asked by the line, with the level of the candidate (0 when they lack it)."
+      },
+      "Staffing": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_staffed",
+              "partially_staffed",
+              "fully_staffed"
+            ],
+            "title": "State"
+          },
+          "seats_filled": {
+            "type": "integer",
+            "title": "Seats Filled",
+            "description": "Seats covered on every working day of their line."
+          },
+          "seats_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seats Total",
+            "description": "Seats asked for. Null when a headcount is missing."
+          },
+          "covered_fte_days": {
+            "type": "number",
+            "title": "Covered Fte Days",
+            "description": "Working days covered, weighted by FTE."
+          },
+          "demand_fte_days": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demand Fte Days",
+            "description": "Headcount x FTE x working days. Null when volume or dates are missing."
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "seats_filled",
+          "seats_total",
+          "covered_fte_days",
+          "demand_fte_days"
+        ],
+        "title": "Staffing",
+        "description": "How much of a request or of a line is staffed. Computed, never stored.\n\nOnly confirmed assignments count. The state follows the days covered, so two people\nwho cover eight weeks out of ten are \"partially staffed\" with no seat fully filled."
+      },
+      "StaffingOption": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "rationale": {
+            "type": "string",
+            "title": "Rationale"
+          },
+          "coverage_pct": {
+            "type": "integer",
+            "title": "Coverage Pct"
+          },
+          "short_days": {
+            "type": "number",
+            "title": "Short Days",
+            "description": "FTE-days of the line that stay uncovered."
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/ProposedAssignment"
+            },
+            "type": "array",
+            "title": "Assignments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "rationale",
+          "coverage_pct",
+          "short_days",
+          "assignments"
+        ],
+        "title": "StaffingOption",
+        "description": "One way to staff a line, composed and explained by the model.\n\nThe figures (`coverage_pct`, `short_days`) are recomputed by code from the assignments."
+      },
+      "StaffingOptions": {
+        "properties": {
+          "proposal_id": {
+            "type": "integer",
+            "title": "Proposal Id"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/StaffingOption"
+            },
+            "type": "array",
+            "title": "Options"
+          },
+          "ai": {
+            "$ref": "#/components/schemas/AiMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "proposal_id",
+          "options",
+          "ai"
+        ],
+        "title": "StaffingOptions",
+        "description": "Two or three options for a line. Nothing is written until one is applied."
+      },
+      "StatusStep": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "submitted",
+              "needs_info",
+              "ready_to_staff",
+              "proposed",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "at"
+        ],
+        "title": "StatusStep",
+        "description": "One step of the status timeline."
+      },
+      "TextIn": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "TextIn",
+        "description": "A free text typed by the user. It is data for the model, never an instruction."
+      },
+      "UncoveredPeriod": {
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "fte": {
+            "type": "number",
+            "title": "Fte",
+            "description": "The FTE missing over the period."
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_date",
+          "end_date",
+          "fte"
+        ],
+        "title": "UncoveredPeriod",
+        "description": "A period of a line where some of the FTE asked for has nobody."
+      },
+      "UnfilledDemand": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "format": "date",
+            "title": "Month",
+            "description": "First day of the month."
+          },
+          "by_region": {
+            "items": {
+              "$ref": "#/components/schemas/RegionDemand"
+            },
+            "type": "array",
+            "title": "By Region"
+          },
+          "lines_without_volume": {
+            "type": "integer",
+            "title": "Lines Without Volume",
+            "description": "Lines without dates or volume."
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "by_region",
+          "lines_without_volume"
+        ],
+        "title": "UnfilledDemand",
+        "description": "KPI 3: unfilled demand by region for the month after the as-of date."
+      },
+      "UnstaffedContract": {
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "title": "Contract Id"
+          },
+          "customer_name": {
+            "type": "string",
+            "title": "Customer Name"
+          },
+          "contract_name": {
+            "type": "string",
+            "title": "Contract Name"
+          },
+          "value_eur": {
+            "type": "number",
+            "title": "Value Eur"
+          }
+        },
+        "type": "object",
+        "required": [
+          "contract_id",
+          "customer_name",
+          "contract_name",
+          "value_eur"
+        ],
+        "title": "UnstaffedContract",
+        "description": "An active contract with nobody staffed in the month."
+      },
+      "User": {
+        "properties": {
+          "user_id": {
+            "type": "integer",
+            "title": "User Id"
+          },
+          "full_name": {
+            "type": "string",
+            "title": "Full Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "account_lead",
+              "staffing_manager",
+              "leadership"
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "full_name",
+          "role"
+        ],
+        "title": "User",
+        "description": "An application account, listed in the \"View as\" selector."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "ValuePerFte": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "format": "date",
+            "title": "Month",
+            "description": "First day of the month."
+          },
+          "eur_per_fte": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eur Per Fte",
+            "description": "Null when nobody is staffed."
+          },
+          "value_eur_in_month": {
+            "type": "number",
+            "title": "Value Eur In Month"
+          },
+          "avg_fte": {
+            "type": "number",
+            "title": "Avg Fte"
+          },
+          "unstaffed_contracts": {
+            "items": {
+              "$ref": "#/components/schemas/UnstaffedContract"
+            },
+            "type": "array",
+            "title": "Unstaffed Contracts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "eur_per_fte",
+          "value_eur_in_month",
+          "avg_fte",
+          "unstaffed_contracts"
+        ],
+        "title": "ValuePerFte",
+        "description": "KPI 2: contract value per staffed FTE, over a month."
+      },
+      "WeekLoad": {
+        "properties": {
+          "week_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Week Start",
+            "description": "The Monday of the week."
+          },
+          "booked_fte": {
+            "type": "number",
+            "title": "Booked Fte"
+          }
+        },
+        "type": "object",
+        "required": [
+          "week_start",
+          "booked_fte"
+        ],
+        "title": "WeekLoad",
+        "description": "The confirmed FTE of a person in one week."
+      }
+    }
+  }
+}
