@@ -34,6 +34,22 @@ uv run ruff check .
 
 The tests that load data use a second database on the same server (`staffing_test`), so running them never erases the application's data. They are skipped when Postgres is not running.
 
+## Frontend
+
+Requirements: Node 22.12 or later and [pnpm](https://pnpm.io/).
+
+```bash
+cd frontend
+pnpm install
+pnpm dev                        # http://localhost:5173
+pnpm typecheck
+pnpm lint
+```
+
+The dev server forwards every `/api` call to the API on `localhost:8000`, so the browser sees one origin and the API needs no CORS settings. The front only displays data and calls the API: availability, coverage and KPIs are computed by the backend.
+
+For now the front is a frame: the top bar, the demo switcher between the three roles (Account Lead, Staffing Manager, Leadership) and each role's menu. The switcher is a demo device: permissions belong to the API, not to the front.
+
 ## The dataset
 
 It models an AI services team and is built in two layers (`backend/app/seed`).
