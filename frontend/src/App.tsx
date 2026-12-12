@@ -1,50 +1,72 @@
-import { Navigate, Route, Routes } from "react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { matchPath, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import AppLayout from "./layout/AppLayout";
+import LoadError from "./layout/LoadError";
+import { useApi } from "./layout/useApi";
+import DashboardPage from "./pages/DashboardPage";
+import NewRequestPage from "./pages/NewRequestPage";
 import NotFoundPage from "./pages/NotFoundPage";
-import PlaceholderPage from "./pages/PlaceholderPage";
-import { findRole, ROLES, type Role } from "./roles";
+import RequestDetailPage from "./pages/RequestDetailPage";
+import RequestsPage from "./pages/RequestsPage";
+import WorkspacePage from "./pages/WorkspacePage";
+import { demoUsers } from "./roles";
+import type { Meta, User } from "./types";
 
 const ROLE_KEY = "staffstral.role";
+const LEAD_KEY = "staffstral.lead";
 
-/** Role saved by the switcher, or the Account Lead when nothing valid is saved. */
-function savedRole(): Role {
-  const saved = localStorage.getItem(ROLE_KEY);
-  return ROLES.find((role) => role.id === saved)?.id ?? "account_lead";
-}
-
-/** Routes of the app and the role chosen in the demo switcher. */
 export default function App() {
-  // useState keeps a value between renders; React re-renders when it changes.
-  // The role is also saved in the browser, so a reload keeps the same view.
-  const [role, setRole] = useState<Role>(savedRole);
+  // The two public endpoints need no user header.
+  const meta = useApi<Meta>(0, "/meta");
+  const users = useApi<User[]>(0, "/users");
+  const [leadId, setLeadId] = useState(() => Number(sessionStorage.getItem(LEAD_KEY)));
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
 
-  function changeRole(next: Role) {
-    localStorage.setItem(ROLE_KEY, next);
-    setRole(next);
+  // The URL selects the role on direct links and browser Back. Remember it for "/".
+  const roles = demoUsers(users.data ?? [], leadId);
+  const current = roles.find((role) => matchPath(role.home + "/*", pathname))
+    ?? roles.find((role) => role.id === localStorage.getItem(ROLE_KEY))
+    ?? roles[0];
+
+  useEffect(() => {
+    localStorage.setItem(ROLE_KEY, current.id);
+  }, [current.id]);
+
+  function switchLead(id: number) {
+    sessionStorage.setItem(LEAD_KEY, String(id));
+    setLeadId(id);
+    navigate("/requests");
   }
+
+  if (meta.error) return <LoadError message={meta.error} retry={meta.retry} />;
+  if (users.error) return <LoadError message={users.error} retry={users.retry} />;
+  if (!meta.data || !users.data) return <p role="status" className="p-6">Loading workspace…</p>;
+  if (!current.user) {
+    return <LoadError message={`No ${current.label} account is available.`} retry={users.retry} />;
+  }
+
+  const page = { userId: current.user.user_id, today: meta.data.today };
+  const layout = (
+    <AppLayout
+      key={page.userId}
+      meta={meta.data}
+      roles={roles}
+      current={current}
+      onLeadChange={switchLead}
+    />
+  );
 
   return (
     <Routes>
-      {/* Every page renders inside the layout, in the place of its <Outlet />. */}
-      <Route element={<AppLayout role={role} onRoleChange={changeRole} />}>
-        <Route index element={<Navigate to={findRole(role).home} replace />} />
-        <Route
-          path="requests"
-          element={<PlaceholderPage title="My requests" summary="Your staffing requests, their status and how much of each is staffed." />}
-        />
-        <Route
-          path="requests/new"
-          element={<PlaceholderPage title="New request" summary="Describe the need in your own words; the app turns it into lines to check." />}
-        />
-        <Route
-          path="queue"
-          element={<PlaceholderPage title="Requests" summary="Requests to clarify, to staff and to approve, by start date." />}
-        />
-        <Route
-          path="overview"
-          element={<PlaceholderPage title="Overview" summary="Staffing KPIs as of a chosen date." />}
-        />
+      <Route element={layout}>
+        <Route index element={<Navigate to={current.home} replace />} />
+        <Route path="requests" element={<RequestsPage {...page} manager={false} />} />
+        <Route path="requests/new" element={<NewRequestPage {...page} />} />
+        <Route path="requests/:id" element={<RequestDetailPage {...page} />} />
+        <Route path="queue" element={<RequestsPage {...page} manager />} />
+        <Route path="queue/:id" element={<WorkspacePage {...page} />} />
+        <Route path="overview" element={<DashboardPage {...page} />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

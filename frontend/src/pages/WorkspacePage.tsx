@@ -1,0 +1,110 @@
+import { useApi } from "../layout/useApi";
+import { useState } from "react";
+import { Link, useParams } from "react-router";
+import { api } from "../api";
+import type { Conflict, Region, RequestDetail } from "../types";
+import { Assignments } from "./workspace/Assignments";
+import { Failure, link, messageOf } from "./workspace/common";
+import { Matching } from "./workspace/Matching";
+import { Activity, RequestHeader, RequestPanel } from "./workspace/RequestPanel";
+
+type Props = { userId: number; today: string };
+
+export default function WorkspacePage({ userId, today }: Props) {
+  const { id } = useParams();
+  if (!id || !/^\d+$/.test(id)) return <Link className={link} to="/queue">Invalid request. Back to requests</Link>;
+
+  // Never reuse a previous manager's selection, draft or remote permission.
+  return <Workspace key={`${userId}:${id}`} requestId={Number(id)} userId={userId} today={today} />;
+}
+
+function Workspace({ requestId, userId, today }: Props & { requestId: number }) {
+  const { data: request, error, retry: refresh } = useApi<RequestDetail>(userId, `/requests/${requestId}`);
+  const { data: regions } = useApi<Region[]>(userId, "/regions");
+  const [selected, setSelected] = useState<number>();
+  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  function reload() {
+    setConflict(null);
+    setSaveError("");
+    setNotice("");
+    refresh();
+  }
+
+  async function save(path: string, body: unknown, message: string) {
+    setSaving(true);
+    setSaveError("");
+    setNotice("");
+    try {
+      await api(userId, path, body);
+      // The write only returns an outcome. Re-read all lines, conflicts and events together.
+      reload();
+      setNotice(message);
+    } catch (error) {
+      setSaveError(messageOf(error));
+    } finally {
+      setSaving(false);
+      window.scrollTo(0, 0);
+    }
+  }
+
+  if (error || (request && request.request_id !== requestId)) {
+    return (
+      <div className="space-y-4">
+        <Link className={link} to="/queue">Back to requests</Link>
+        {notice && <p>{notice}</p>}
+        <Failure error={error || "Could not load this request."} retry={refresh} />
+      </div>
+    );
+  }
+  if (!request) return <p role="status">{notice} Loading request…</p>;
+
+  const events = [...request.events].sort((a, b) => b.at.localeCompare(a.at) || b.event_id - a.event_id);
+  const latestPlan = events.find((event) => event.type === "plan_changed" || event.type === "confirmed");
+  const change = latestPlan?.type === "plan_changed" && request.status !== "cancelled" ? latestPlan : undefined;
+  const line = request.lines.find((item) => item.line_id === selected) ?? request.lines[0];
+  const region = regions?.find((item) => item.region_code === line?.region_code);
+  const actions = { userId, save };
+
+  function seeCandidates(lineId: number, period: Conflict) {
+    setSelected(lineId);
+    setConflict(period);
+    requestAnimationFrame(() => document.getElementById("workspace-candidates")?.scrollIntoView());
+  }
+
+  return (
+    <fieldset disabled={saving} className="min-w-0 space-y-5 leading-[1.45] wrap-anywhere">
+      <RequestHeader request={request} today={today} change={change} refresh={reload} />
+      {saveError && <Failure error={saveError} />}
+      {saving && <p role="status">Saving…</p>}
+      {notice && <p className="rounded bg-confirmed-bg px-4 py-3 text-confirmed" role="status">{notice}</p>}
+      <Assignments {...actions} request={request} seeCandidates={seeCandidates} />
+      {line ? (
+        <div className="grid items-start gap-x-5 gap-y-3.5 xl:grid-cols-[280px_minmax(0,1fr)] xl:grid-rows-[auto_1fr]">
+          <RequestPanel
+            {...actions}
+            request={request}
+            selected={line.line_id}
+            select={(id) => { setSelected(id); setConflict(null); }}
+          />
+          <div className="min-w-0 xl:col-start-2 xl:row-span-2 xl:row-start-1">
+            <Matching
+              key={line.line_id}
+              {...actions}
+              line={line}
+              region={region?.name ?? line.region_code ?? "Region pending"}
+              awaitingInfo={request.status === "needs_info"}
+              cancelled={request.status === "cancelled"}
+              conflict={conflict}
+              clearPeriod={() => setConflict(null)}
+            />
+          </div>
+          <Activity request={request} events={events} userId={userId} />
+        </div>
+      ) : <p>No staffing lines for this request.</p>}
+    </fieldset>
+  );
+}
