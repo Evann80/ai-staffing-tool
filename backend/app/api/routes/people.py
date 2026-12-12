@@ -17,7 +17,21 @@ router = APIRouter(tags=["people"])
 def get_person(
     person_id: int, user_id: UserId, start: date | None = None, end: date | None = None
 ) -> PersonDetail:
-    """Read the selected period, including partial weeks and time off."""
+    """Read a person's profile and workload over an inclusive date range.
+
+    Args:
+        person_id: Person whose staffing history to inspect.
+        user_id: Staffing manager viewing the profile.
+        start: First day to include. Defaults to the application date.
+        end: Last day to include. Defaults to 90 days after the start.
+
+    Returns:
+        Skills, overlapping leave and active assignments, plus average confirmed
+        FTE for the selected weekdays of each week.
+
+    Raises:
+        HTTPException: If access is denied, the person is missing or the dates are invalid.
+    """
     with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         require_role(conn, user_id, "staffing_manager")
         start = start or today(conn)

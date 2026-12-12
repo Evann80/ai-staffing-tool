@@ -16,7 +16,17 @@ def record(
     text: str | None = None,
     diff: list | None = None,
 ) -> None:
-    """Save an action with its resulting status in the same transaction as the write."""
+    """Append an event with the request status after the action.
+
+    Args:
+        conn: Transaction that changed the request.
+        request_id: Request whose history and version advance.
+        user_id: Account responsible for the action.
+        event_type: Action recorded in the activity feed.
+        summary: Short description shown in the request history.
+        text: Original message, question or reply, when available.
+        diff: Field changes with the previous and new values, if any.
+    """
     changes = [x.model_dump(mode="json") if hasattr(x, "model_dump") else x for x in diff or []]
     conn.execute(
         """INSERT INTO request_events(request_id, user_id, type, status, summary, text, diff)
@@ -27,7 +37,15 @@ def record(
 
 
 def version(conn: Connection, request_id: int) -> int | None:
-    """Identify the last change observed before a potentially slow model call."""
+    """Capture the request version before preparing a proposal.
+
+    Args:
+        conn: Connection used to read the event history.
+        request_id: Request being reviewed.
+
+    Returns:
+        The latest event id, or None if the request has no history.
+    """
     return conn.execute(
         "SELECT max(event_id) FROM request_events WHERE request_id=%s", (request_id,)
     ).fetchone()[0]
@@ -36,7 +54,19 @@ def version(conn: Connection, request_id: int) -> int | None:
 def save(
     conn: Connection, request_id: int, user_id: int, kind: str, payload: dict, event_id: int | None
 ) -> int:
-    """Store a preview without reserving any capacity."""
+    """Store a pending preview without reserving capacity.
+
+    Args:
+        conn: Transaction saving the preview.
+        request_id: Request the proposal would change.
+        user_id: Account allowed to review this proposal.
+        kind: Plan change, staffing options or conflict fix.
+        payload: Exact changes or team choices to retrieve at approval.
+        event_id: Request version before drafting, used to reject stale approvals.
+
+    Returns:
+        The proposal id used to apply or reject the preview.
+    """
     return conn.execute(
         """INSERT INTO proposals(request_id,user_id,kind,payload,event_id)
            VALUES (%s,%s,%s,%s,%s) RETURNING proposal_id""",
@@ -45,7 +75,18 @@ def save(
 
 
 def lock_request(conn: Connection, request_id: int) -> str:
-    """Serialize competing actions and reject edits after cancellation."""
+    """Lock an active request for the rest of the transaction.
+
+    Args:
+        conn: Transaction that will make the change.
+        request_id: Request to lock before checking its status.
+
+    Returns:
+        The status observed after acquiring the lock.
+
+    Raises:
+        HTTPException: 409 if the request is missing or cancelled.
+    """
     row = conn.execute(
         "SELECT status FROM staffing_requests WHERE request_id=%s FOR UPDATE", (request_id,)
     ).fetchone()
@@ -59,6 +100,14 @@ def conflicts(conn: Connection, request_id: int) -> list[Conflict]:
 
     A staged line replaces its confirmed assignments at confirmation. Other requests
     still see its original commitments until that transaction succeeds.
+
+    Args:
+        conn: Connection used to read bookings and calendars.
+        request_id: Request whose proposed lines are evaluated together.
+
+    Returns:
+        Conflicts grouped by assignment, cause and consecutive customer working
+        days. An overload also identifies the largest competing booking.
     """
     days = conn.execute(
         """

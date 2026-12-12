@@ -15,7 +15,18 @@ EDITABLE = {"start_date", "end_date", "fte", "headcount", "region_code", "remote
 
 
 def manual_diff(request: s.RequestDetail, body: s.ManualPlanChange) -> list[s.FieldChange]:
-    """Build the same reviewable diff as a natural language change."""
+    """Compare a manual edit with the current values of one request line.
+
+    Args:
+        request: Current request with its lines.
+        body: Target line and replacement values entered by the account lead.
+
+    Returns:
+        Before and after values for fields that changed. Omitted fields stay intact.
+
+    Raises:
+        HTTPException: 422 if the line does not belong to this request.
+    """
     line = next((line for line in request.lines if line.line_id == body.line_id), None)
     if not line:
         raise HTTPException(422, "Choose a line on this request.")
@@ -35,7 +46,20 @@ def manual_diff(request: s.RequestDetail, body: s.ManualPlanChange) -> list[s.Fi
 def revised_lines(
     conn: Connection, request: s.RequestDetail, changes: list[s.FieldChange]
 ) -> list[tuple[s.RequestLine, s.LineIn]]:
-    """Restrict the proposed changes to editable fields of this request."""
+    """Validate all edits against the current request before writing any line.
+
+    Args:
+        conn: Connection used to check calendar dates, regions and skills.
+        request: Current request supplying the unchanged fields.
+        changes: Proposed field values grouped by line during validation.
+
+    Returns:
+        Each affected line paired with its validated replacement in request order.
+
+    Raises:
+        HTTPException: 422 for empty edits, unknown lines or invalid staffing values.
+        ValidationError: If the merged fields do not satisfy the line schema.
+    """
     edits = defaultdict(dict)
     for change in changes:
         if change.field not in EDITABLE or change.after is None:
@@ -54,7 +78,16 @@ def revised_lines(
 
 
 def stage(conn: Connection, line_id: int, team: list[s.ProposedAssignment]) -> None:
-    """Replace the draft for one line. Keep prior commitments until confirmation."""
+    """Replace one line's proposed bookings while keeping confirmed bookings in force.
+
+    Args:
+        conn: Transaction that replaces the draft.
+        line_id: Line under review.
+        team: Complete proposed schedule for this line, including any handovers.
+
+    Raises:
+        HTTPException: 409 if the proposed team is empty.
+    """
     if not team:
         raise HTTPException(409, "Choose a staffing option with available people.")
     conn.execute(
@@ -70,7 +103,16 @@ def stage(conn: Connection, line_id: int, team: list[s.ProposedAssignment]) -> N
 
 
 def shifted_team(line: s.RequestLine, new: s.LineIn) -> list[s.ProposedAssignment]:
-    """Shift handovers with the start, anchoring the last segment to the new end."""
+    """Move confirmed bookings by the change in the line's start date.
+
+    Args:
+        line: Original dates, allocation per seat and existing bookings.
+        new: Revised dates and allocation per seat.
+
+    Returns:
+        Proposed bookings clipped to the new period. Bookings that reached the
+        old end follow the new end. Partial allocations stay capped at their old FTE.
+    """
     team = []
     if not line.assignments:
         return team
@@ -96,7 +138,24 @@ def shifted_team(line: s.RequestLine, new: s.LineIn) -> list[s.ProposedAssignmen
 
 
 def change_plan(conn: Connection, request_id: int, user_id: int, payload: dict) -> str:
-    """Apply the approved demand and stage the corresponding bookings for the manager."""
+    """Update approved demand and stage revised bookings for manager review.
+
+    Fewer seats, a different region or a switch to on-site work trigger a new
+    search on staffed lines. Other edits shift the existing team.
+
+    Args:
+        conn: Transaction holding the request lock.
+        request_id: Request whose version was checked at approval.
+        user_id: Account lead approving the change.
+        payload: Saved field changes and the text to record in the activity feed.
+
+    Returns:
+        "proposed" for a previously confirmed request, otherwise "ready_to_staff".
+
+    Raises:
+        HTTPException: If a review is pending, the edits fail validation or no
+            team can be staged under the new constraints.
+    """
     request = detail(conn, request_id)
     if request.status in {"proposed", "needs_info"}:
         raise HTTPException(409, "Finish the current review before changing the plan.")
@@ -142,7 +201,19 @@ def change_plan(conn: Connection, request_id: int, user_id: int, payload: dict) 
 
 
 def propose_fix(conn: Connection, request: s.RequestDetail) -> dict:
-    """Find a qualified person for the first conflict, preserving all other bookings."""
+    """Replace only the first conflicting period in the proposed schedule.
+
+    Args:
+        conn: Connection used to check qualifications and daily availability.
+        request: Current request with its conflicts and proposed assignments.
+
+    Returns:
+        The revised team for the affected line, the two changes and a rationale.
+        A person on an adjacent booking takes precedence over a higher score.
+
+    Raises:
+        HTTPException: 409 if there is no conflict or no one can cover the whole gap.
+    """
     if not request.conflicts:
         raise HTTPException(409, "No conflicts remain.")
     gap = request.conflicts[0]

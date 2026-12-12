@@ -44,6 +44,9 @@ def list_regions(user_id: UserId) -> list[Region]:
 
     Returns:
         Regions in alphabetical order.
+
+    Raises:
+        HTTPException: If the caller has no recognized demo account or role.
     """
     with db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         access.require_role(conn, user_id, *ALL_ROLES)
@@ -60,6 +63,9 @@ def list_skills(user_id: UserId) -> list[Skill]:
 
     Returns:
         Every skill with its category.
+
+    Raises:
+        HTTPException: If the caller has no recognized demo account or role.
     """
     with db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         access.require_role(conn, user_id, *ALL_ROLES)
@@ -76,6 +82,9 @@ def list_customers(user_id: UserId) -> list[Customer]:
 
     Returns:
         Customers with country and region, sorted by name.
+
+    Raises:
+        HTTPException: If the caller has no recognized demo account or role.
     """
     with db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         role = access.require_role(conn, user_id, *ALL_ROLES)
@@ -101,6 +110,9 @@ def list_contracts(customer_id: int, user_id: UserId) -> list[Contract]:
 
     Returns:
         Contracts of the customer, most recent first.
+
+    Raises:
+        HTTPException: If the customer is missing or the caller cannot access it.
     """
     with db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         role = access.require_role(conn, user_id, *ALL_ROLES)
