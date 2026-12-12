@@ -1,13 +1,13 @@
 import { Link } from "react-router";
 import type { AiMeta, FieldChange } from "../../types";
 
-export const card = "rounded-md border border-line bg-surface";
-export const primary = "inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-2 rounded bg-action px-3.5 font-medium text-white hover:bg-action-hover disabled:cursor-default disabled:opacity-50";
-export const secondary = "inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-2 rounded border border-input bg-surface px-3.5 font-medium hover:bg-page disabled:cursor-default disabled:opacity-50";
-export const textButton = "cursor-pointer text-[13px] font-medium text-action hover:text-action-hover disabled:opacity-50";
-export const label = "flex flex-col gap-1.5 text-[13px] font-medium text-ink-soft";
-export const input = "min-h-[38px] min-w-0 rounded border border-input bg-surface px-2.5 text-ink disabled:text-muted";
-export const tableHeading = "border-b border-line-soft text-left font-mono text-[11px] tracking-[0.04em] text-muted uppercase [&_th]:px-4 [&_th]:py-[9px] [&_th]:font-medium";
+export const card = "surface";
+export const primary = "btn btn-primary";
+export const secondary = "btn btn-secondary";
+export const textButton = "text-action-link";
+export const label = "flex flex-col gap-1.5 text-sm font-medium text-ink-soft";
+export const input = "field";
+export const tableHeading = "border-b border-line-soft text-left text-[13px] text-muted [&_th]:px-4 [&_th]:py-3 [&_th]:font-medium";
 
 export function money(value: number) {
   return value.toLocaleString("en-IE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
@@ -35,15 +35,15 @@ export function LoadError({ message, retry }: { message: string; retry: () => vo
 
 export function Breadcrumb({ name }: { name: string }) {
   return (
-    <div className="mb-1.5 text-[13px] text-muted">
-      <Link to="/requests" className="hover:text-action">My requests</Link> / {name}
+    <div className="mb-4 text-sm text-muted">
+      <Link to="/requests" className="hover:text-action">← My requests</Link> / {name}
     </div>
   );
 }
 
 export function Spark({ size = 16 }: { size?: number }) {
   return (
-    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" className="shrink-0 text-action">
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" className="shrink-0">
       <path d="M8 1.8l1.5 4.2 4.2 1.5-4.2 1.5L8 13.2 6.5 9 2.3 7.5 6.5 6z" />
     </svg>
   );
@@ -54,7 +54,7 @@ export function AiBadge({ ai }: { ai: AiMeta }) {
   if (name.startsWith("mistral-small")) name = "Mistral Small";
   if (name.startsWith("mistral-large")) name = "Mistral Large";
   return (
-    <span title={ai.model} className="inline-flex items-center gap-1.5 rounded-[3px] bg-action-tint px-[9px] py-[3px] text-xs font-medium text-action">
+    <span title={ai.model} className="inline-flex items-center gap-1.5 font-mono text-[13px] font-medium text-action">
       <Spark size={12} /> Drafted by {name} · {(ai.latency_ms / 1000).toFixed(1)} s
     </span>
   );

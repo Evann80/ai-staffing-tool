@@ -26,13 +26,13 @@ function Definition({ children }: { children: string }) {
 
 function PeopleCard({ data, asOf }: { data: PeopleStaffed; asOf: string }) {
   return (
-    <section className="flex flex-col gap-2.5 rounded-md border border-line bg-surface p-5">
-      <h2 className="font-medium text-ink-soft">People staffed on customer contracts · {formatDate(asOf)}</h2>
+    <section className="flex flex-col gap-2.5 surface p-5 sm:p-6">
+      <h2 className="text-lg font-semibold tracking-[-0.02em]">People staffed on customer contracts · {formatDate(asOf)}</h2>
       <div className="flex flex-wrap items-baseline gap-2.5">
-        <span className="font-mono text-[40px] font-semibold tracking-[-0.02em]">{data.people}</span>
+        <span className="font-mono text-[36px] font-medium tracking-[-0.02em]">{data.people}</span>
         <span className="text-muted">of {countLabel(data.total_people, "person", "people")}</span>
       </div>
-      <div className="flex flex-col gap-1 font-mono text-[13px] text-ink-soft">
+      <div className="flex flex-col gap-1 text-sm text-ink-soft">
         <span>{fte.format(data.fte)} FTE allocated on {countLabel(data.contracts, "contract")}</span>
         <span className="text-muted">
           Pre-sales counted separately · {countLabel(data.presales_people, "person", "people")} · {fte.format(data.presales_fte)} FTE
@@ -49,24 +49,24 @@ function ValueCard({ data }: { data: ValuePerFte }) {
   const month = monthLabel(data.month);
   const contracts = data.unstaffed_contracts;
   return (
-    <section className="flex min-w-0 flex-col gap-2.5 rounded-md border border-line bg-surface p-5">
-      <h2 className="font-medium text-ink-soft">Contract value per staffed FTE · {month}</h2>
+    <section className="flex min-w-0 flex-col gap-2.5 surface p-5 sm:p-6">
+      <h2 className="text-lg font-semibold tracking-[-0.02em]">Contract value per staffed FTE · {month}</h2>
       <div className="flex flex-wrap items-baseline gap-2.5">
-        <span className="font-mono text-[40px] font-semibold tracking-[-0.02em] wrap-anywhere">
+        <span className="font-mono text-[36px] font-medium tracking-[-0.02em] wrap-anywhere">
           {data.eur_per_fte === null ? "—" : euros.format(data.eur_per_fte)}
         </span>
         <span className="text-muted">{data.eur_per_fte === null ? "No staffed FTE this month" : "per FTE"}</span>
       </div>
-      <p className="font-mono text-[13px] text-ink-soft">
+      <p className="text-sm text-ink-soft">
         {euros.format(data.value_eur_in_month)} of contract value in {month} · {fte.format(data.avg_fte)} FTE on average
       </p>
-      <div className="rounded border border-line-soft bg-page px-3 py-2.5 text-[13px]">
+      <div className="rounded-lg border border-line-soft bg-page px-3 py-2.5 text-[13px]">
         <h3 className="font-medium">{countLabel(contracts.length, "active contract")} with nobody staffed</h3>
-        <ul className="max-h-40 space-y-1.5 overflow-y-auto font-mono not-empty:mt-1.5">
+        <ul className="max-h-40 space-y-1.5 overflow-y-auto not-empty:mt-1.5">
           {contracts.map((contract) => (
             <li key={contract.contract_id} className="flex flex-wrap justify-between gap-x-2">
               <span className="wrap-anywhere">{contract.customer_name} · {contract.contract_name}</span>
-              <span>{euros.format(contract.value_eur)}</span>
+              <span className="font-mono">{euros.format(contract.value_eur)}</span>
             </li>
           ))}
         </ul>
@@ -82,9 +82,9 @@ function DemandCard({ data }: { data: UnfilledDemand }) {
   const regions = [...data.by_region].sort((a, b) => b.fte - a.fte);
   const maximum = regions[0]?.fte ?? 0;
   return (
-    <section className="flex flex-col gap-3.5 rounded-md border border-line bg-surface p-5">
+    <section className="flex flex-col gap-3.5 surface p-5 sm:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 className="font-medium text-ink-soft">Unfilled demand by region · {monthLabel(data.month)}</h2>
+        <h2 className="text-lg font-semibold tracking-[-0.02em]">Unfilled demand by region · {monthLabel(data.month)}</h2>
         <span className="text-[13px] text-muted">FTE still needed in the month after the “As of” date</span>
       </div>
       {regions.length === 0 && <p className="text-muted">No regional demand to display.</p>}
@@ -92,9 +92,9 @@ function DemandCard({ data }: { data: UnfilledDemand }) {
         {regions.map((region) => (
           <li key={region.region_code} className="grid grid-cols-[96px_1fr_auto] items-center gap-3 sm:grid-cols-[130px_1fr_64px]">
             <span className="font-medium">{region.name}</span>
-            <div aria-hidden="true" className="h-[18px] rounded-r bg-[#f2f1e8]">
+            <div aria-hidden="true" className="h-3 rounded-full bg-page">
               <div
-                className="h-full rounded-r-[3px] bg-brand"
+                className="h-full rounded-full bg-brand"
                 style={{ width: maximum > 0 ? `${100 * region.fte / maximum}%` : "0%" }}
               />
             </div>
@@ -129,25 +129,25 @@ export default function DashboardPage({ userId, today }: { userId: number; today
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[24px] font-semibold tracking-[-0.02em]">Staffing overview</h1>
-          <p className="mt-1 text-muted">Confirmed assignments only. Weekdays, Monday to Friday.</p>
+          <h1 className="page-title">Staffing overview</h1>
+          <p className="mt-2 text-muted">Confirmed assignments only. Weekdays, Monday to Friday.</p>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
+          <label className="flex flex-col gap-1 text-[13px] font-medium text-muted">
             As of
             <input
               type="date"
-              className="min-h-[38px] rounded border border-input bg-surface px-2.5 text-[13px] font-normal text-ink"
+              className="field font-mono"
               value={asOf}
               onChange={(event) => setAsOf(event.target.value)}
             />
           </label>
-          <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
+          <label className="flex flex-col gap-1 text-[13px] font-medium text-muted">
             Value month
             <input
               type="month"
               placeholder="YYYY-MM"
-              className="min-h-[38px] rounded border border-input bg-surface px-2.5 text-[13px] font-normal text-ink"
+              className="field font-mono"
               value={month}
               onChange={(event) => setMonth(event.target.value)}
             />

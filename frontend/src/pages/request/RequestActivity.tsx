@@ -36,7 +36,7 @@ export default function RequestActivity({ request, userId }: { request: RequestD
   return (
     <aside className="min-w-0 flex-[1_1_280px] space-y-4 wrap-anywhere">
       <section className={`${card} flex flex-col gap-3.5 p-[18px]`}>
-        <h2 className="text-[15px] font-semibold">Activity</h2>
+        <h2 className="text-lg font-semibold tracking-[-0.02em]">Activity</h2>
         {!events.length && <p className="text-muted">No activity recorded yet.</p>}
         {events.map((event) => (
           <div className="space-y-0.5" key={event.event_id}>

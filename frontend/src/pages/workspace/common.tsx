@@ -1,21 +1,19 @@
 import { useState } from "react";
+import { textButton as link } from "../request/RequestUi";
 import { api } from "../../api";
-import type { AiMeta, RequestLine, Staffing } from "../../types";
+import type { RequestLine, Staffing } from "../../types";
 
 export type Actions = {
   userId: number;
   save: (path: string, body: unknown, message: string) => void;
 };
 
-export const card = "rounded-md border border-line bg-surface";
-export const heading = "text-[15px] font-semibold";
-export const smallHeading = "text-[13px] font-semibold text-muted";
-export const link = "cursor-pointer font-medium text-action underline hover:text-action-hover disabled:opacity-50";
-const button = "min-h-9 cursor-pointer rounded px-3.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50";
-export const primary = button + " bg-action text-white hover:bg-action-hover";
-export const secondary = button + " border border-input bg-surface hover:bg-page";
+export { AiBadge, card, primary, secondary } from "../request/RequestUi";
+export { link };
+export const heading = "text-lg font-semibold tracking-[-0.02em]";
+export const smallHeading = "text-sm font-semibold text-muted";
 export const table = "w-full text-left [&_th]:px-4 [&_th]:py-2 [&_th]:font-medium [&_td]:px-4 [&_td]:py-3 [&_tr]:border-b [&_tr]:border-line-soft [&_tbody_tr:last-child]:border-0";
-export const tableHeader = "font-mono text-[11px] tracking-[0.04em] text-muted uppercase";
+export const tableHeader = "text-[13px] text-muted";
 
 export function messageOf(error: unknown) {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
@@ -45,22 +43,9 @@ export function useDraft<T>(userId: number, path: string) {
 
 export function Failure({ error, retry }: { error: string; retry?: () => void }) {
   return (
-    <div role="alert" className="rounded border border-conflict-line bg-conflict-bg p-3 text-[13px] text-conflict">
+    <div role="alert" className="rounded-xl border border-conflict-line bg-conflict-bg p-3 text-[13px] text-conflict">
       {error} {retry && <button className={link} onClick={retry}>Try again</button>}
     </div>
-  );
-}
-
-export function AiBadge({ ai }: { ai: AiMeta }) {
-  const model = ai.model.startsWith("mistral-large") ? "Mistral Large"
-    : ai.model.startsWith("mistral-small") ? "Mistral Small" : ai.model;
-  return (
-    <span title={ai.model} className="inline-flex items-center gap-1.5 rounded-[3px] bg-action-tint px-2 py-1 text-xs font-medium text-action">
-      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
-        <path d="M8 1.5Q8 8 1.5 8Q8 8 8 14.5Q8 8 14.5 8Q8 8 8 1.5Z" />
-      </svg>
-      Drafted by {model} · {(ai.latency_ms / 1000).toFixed(1)} s
-    </span>
   );
 }
 
@@ -80,7 +65,7 @@ export function day(iso: string | null, year = false) {
 export function period({ start_date, end_date }: Pick<RequestLine, "start_date" | "end_date">, year = false) {
   if (start_date && start_date === end_date) return day(start_date, year);
   const crossesYear = start_date?.slice(0, 4) !== end_date?.slice(0, 4);
-  return `${day(start_date, crossesYear)} → ${day(end_date, crossesYear || year)}`;
+  return `${day(start_date, crossesYear)} – ${day(end_date, crossesYear || year)}`;
 }
 
 export function volume(line: RequestLine) {

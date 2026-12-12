@@ -1,13 +1,13 @@
 import { useApi } from "../layout/useApi";
 import { useState } from "react";
-import { Navigate } from "react-router";
+import { Link, Navigate } from "react-router";
 import { api } from "../api";
 import type {
   Analysis, AnalyzeIn, Contract, Customer, DraftLine, NewRequestIn, Region, RequestStatusChange, Skill,
 } from "../types";
 import LineFields, { inputSkills, type LineValues } from "./request/LineFields";
 import {
-  AiBadge, Breadcrumb, card, errorMessage, input, label, LoadError, money, primary, secondary,
+  AiBadge, card, errorMessage, input, label, LoadError, money, primary, secondary,
   Spark, textButton,
 } from "./request/RequestUi";
 
@@ -117,14 +117,28 @@ function NewRequest({ userId }: { userId: number }) {
   const options = { skills: skills.data, regions: regions.data };
 
   return (
-    <form className="max-w-[1000px] wrap-anywhere" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form className="mx-auto max-w-[860px] wrap-anywhere" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <fieldset disabled={busy !== null} className="flex min-w-0 flex-col gap-5">
         <header>
-          <Breadcrumb name="New request" />
-          <h1 className="text-2xl leading-[1.45] font-semibold tracking-[-0.02em]">New request</h1>
+          <Link to="/requests" className="text-sm text-muted hover:text-action">← My requests</Link>
+          <h1 className="page-title mt-5">Who do you need?</h1>
+          <p className="mt-2 text-muted">Paste a message or describe the work in your own words. You’ll review the details before sending.</p>
         </header>
-        <section className={`${card} flex flex-col gap-3.5 p-5`}>
-          <div className="flex flex-wrap gap-3">
+        <section className={`${card} flex flex-col gap-5 p-5 sm:p-7`}>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="description" className="font-semibold">Your request</label>
+            {!text && !lines.length && (
+              <button type="button" className={textButton} onClick={() => {
+                setText("Two full-time people in France for time series analysis from March 1 to April 30, plus one person part time in France for scoping before delivery.");
+                const example = customers.data?.find((item) => item.name === "Orvane Energy");
+                if (!customerId && example) setCustomer(String(example.customer_id));
+              }}>Try an example ↗</button>
+            )}
+          </div>
+          <textarea id="description" required maxLength={4000} rows={4} value={text} onChange={(e) => setText(e.target.value)}
+            placeholder="For example, we need two people in France to forecast energy demand from March to April. We’ll also need part-time help to scope the work."
+            className="w-full resize-y rounded-md text-[17px] leading-relaxed placeholder:text-muted/80" />
+          <div className="flex flex-wrap gap-4 border-t border-line pt-5">
             <label className={`${label} min-w-0 flex-[1_1_240px]`}>
               Customer
               <select className={input} value={customerId} required
@@ -133,63 +147,51 @@ function NewRequest({ userId }: { userId: number }) {
                 {customers.data.map((item) => <option key={item.customer_id} value={item.customer_id}>{item.name}</option>)}
               </select>
             </label>
-            <fieldset>
-              <legend className="mb-1.5 text-[13px] font-medium text-ink-soft">Engagement</legend>
-              <div className="flex gap-0.5 rounded bg-line-soft p-[3px]">
-                {["Delivery", "Pre-sales"].map((name) => (
-                  <label key={name} className="flex min-h-8 cursor-pointer items-center gap-2 rounded-[3px] px-3.5 text-[13px] text-muted has-checked:bg-surface has-checked:font-medium has-checked:text-ink has-checked:shadow-sm">
-                    <input type="radio" name="engagement" checked={delivery === (name === "Delivery")}
-                      onChange={() => setDelivery(name === "Delivery")} className="accent-action" />
-                    {name}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <label className={`${label} min-w-0 flex-[1_1_240px]`}>
-              Contract <span className="font-normal text-muted">· none for pre-sales</span>
-              <select className={input} required={delivery} value={delivery ? contractId : ""}
-                disabled={!delivery || !contracts.data?.length} onChange={(e) => setContract(e.target.value)}>
+            <label className={`${label} min-w-0 flex-[1_1_145px]`}>
+              Engagement
+              <select className={input} value={delivery ? "delivery" : "pre_sales"} onChange={(e) => setDelivery(e.target.value === "delivery")}>
+                <option value="delivery">Delivery</option>
+                <option value="pre_sales">Pre-sales</option>
+              </select>
+            </label>
+            {delivery && <label className={`${label} min-w-0 flex-[1.5_1_275px]`}>
+              Contract
+              <select className={input} required value={contractId}
+                disabled={!contracts.data?.length} onChange={(e) => setContract(e.target.value)}>
                 <option value="" disabled>
-                  {!delivery ? "None" : !customerId ? "Choose a customer first" : contracts.error ? "Unavailable"
+                  {!customerId ? "Choose a customer first" : contracts.error ? "Unavailable"
                     : !contracts.data ? "Loading…" : contracts.data.length ? "Choose a contract" : "No contracts available"}
                 </option>
-                {delivery && contracts.data?.map((item) => (
+                {contracts.data?.map((item) => (
                   <option key={item.contract_id} value={item.contract_id}>{item.name} · {money(item.value_eur)}</option>
                 ))}
               </select>
-            </label>
+            </label>}
           </div>
           {contracts.error && <LoadError message={contracts.error} retry={contracts.retry} />}
-          <label className={label}>
-            What do you need?
-            <textarea required maxLength={4000} rows={3} value={text} onChange={(e) => setText(e.target.value)}
-              className={`${input} resize-y bg-white px-3 py-2.5 text-sm leading-normal`} />
-          </label>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-[13px] text-muted">Write it as you would on Slack. Check the result before submitting.</span>
-            <div className="flex flex-wrap items-center gap-4">
-              {!lines.length && (
-                <button type="button" className={textButton} disabled={!ready} onClick={() => setLines([emptyLine()])}>
-                  Enter manually
-                </button>
-              )}
-              <button type="button" className={secondary} disabled={!ready} onClick={analyze}>
-                <Spark /> {busy === "analyze" ? "Analyzing…" : lines.length || analysisError ? "Analyze again" : "Analyze"}
+            {!lines.length && (
+              <button type="button" className={textButton} disabled={!ready} onClick={() => setLines([emptyLine()])}>
+                Enter manually
               </button>
-            </div>
+            )}
+            <button type="button" className={lines.length ? secondary : primary} disabled={!ready} onClick={analyze}>
+              <Spark /> {busy === "analyze" ? "Drafting…" : lines.length || analysisError ? "Draft again" : "Draft with Mistral"}
+            </button>
           </div>
           {analysisError && (
             <p role="alert" className="text-[13px] text-conflict">
               {analysisError} {lines.length ? "You can edit your lines below." : "Try again or enter the lines manually."}
             </p>
           )}
-          {changed && <p role="status" className="text-needs-info">The request has changed since analysis. Check your lines or analyze again.</p>}
+          {changed && <p role="status" className="text-needs-info">The request has changed since analysis. Check your lines or draft again.</p>}
         </section>
 
+        {!lines.length && <p className="text-center text-sm text-muted">A rough idea is enough. You can fill in missing dates or hours later.</p>}
         {lines.length > 0 && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-[17px] font-semibold">
+              <h2 className="section-title">
                 {lines.length} {lines.length === 1 ? "need" : "needs"}
                 {analysis && lines.every((line) => line.source) && lines.length === analysis.result.lines.length && " found"}
                 <span className="font-normal text-muted"> · check and complete {lines.length === 1 ? "it" : "them"}</span>
@@ -208,7 +210,7 @@ function NewRequest({ userId }: { userId: number }) {
               }
               return (
                 <section key={index} aria-label={`Need ${index + 1}`}
-                  className={`flex flex-col gap-4 rounded-md border bg-surface p-5 ${missing ? "border-leave" : "border-line"}`}>
+                  className={`flex flex-col gap-4 rounded-[15px] border bg-surface p-5 ${missing ? "border-leave" : "border-line"}`}>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <label className="flex min-w-0 basis-full items-center gap-1 text-[15px] font-semibold sm:flex-1">
                       {index + 1} ·

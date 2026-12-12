@@ -37,7 +37,7 @@ Open [Staffstral](http://127.0.0.1:5173/requests) or the [interactive API](http:
 
 The default seed (42) at the date above gives 421 people across five regions, 42 customers, 89 contracts and 104 existing requests. The following request is created during the walkthrough.
 
-1. As **Claire**, open **New request**. Choose **Orvane Energy** and the **Load forecasting pilot** contract. Analyze this message or enter the two needs manually.
+1. As **Claire**, open **New request**. Choose **Orvane Energy** and the **Load forecasting pilot** contract. Use **Try an example** to fill in the message below. Choose **Draft with Mistral** or enter the two needs manually.
 
    > Two full-time people in France for time series analysis from March 1 to April 30, plus one person part time in France for scoping before delivery.
 

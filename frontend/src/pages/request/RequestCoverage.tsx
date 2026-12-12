@@ -52,7 +52,7 @@ function Gap({ userId, requestId }: { userId: number; requestId: number }) {
   }
 
   return (
-    <section className="flex items-start gap-3 rounded-md border border-[#ffdd73] bg-[#fffaea] px-4 py-3.5">
+    <section className="flex items-start gap-3 rounded-[15px] border border-[#ffdd73] bg-[#fffaea] px-4 py-3.5">
       <span className="text-needs-info" aria-hidden="true">ⓘ</span>
       <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
         {explanation ? (
@@ -81,7 +81,7 @@ function CoverageLine({ line, region }: { line: RequestLine; region?: string }) 
   return (
     <section className={`${card} overflow-hidden`}>
       <div className="flex flex-wrap justify-between gap-3 border-b border-line-soft px-4 py-3.5">
-        <h2 className="text-[15px] font-semibold">{line.label}</h2>
+        <h2 className="text-lg font-semibold tracking-[-0.02em]">{line.label}</h2>
         <span className="font-mono text-[13px] text-muted">
           {line.headcount ?? "—"} × {oneHour ? "1 hour" : `${allocation(line.fte)} FTE`} · {period(line.start_date, line.end_date)}
           {" · "}{region ?? line.region_code ?? "Region missing"}{line.remote_ok && " (remote OK)"}
@@ -128,7 +128,7 @@ export default function RequestCoverage({ userId, request, regions }: Props) {
   return (
     <>
       {request.conflicts.length > 0 && (
-        <section className="space-y-1 rounded-md border border-conflict-line bg-conflict-bg px-4 py-3.5 text-conflict">
+        <section className="space-y-1 rounded-[15px] border border-conflict-line bg-conflict-bg px-4 py-3.5 text-conflict">
           <h2 className="font-semibold">Staffing conflicts</h2>
           {request.conflicts.map((item, index) => (
             <p key={index}>

@@ -55,7 +55,7 @@ export function Answer({ userId, request, regions, saving, onSend }: AnswerProps
   }
 
   return (
-    <form className="rounded-md border border-[#ffdd73] bg-[#fffaea] p-5"
+    <form className="rounded-[15px] border border-[#ffdd73] bg-[#fffaea] p-5"
       onSubmit={(e) => { e.preventDefault(); send(); }}>
       <fieldset disabled={saving !== null} className="flex min-w-0 flex-col gap-4">
         <legend className="mb-2 font-semibold text-needs-info">
@@ -163,7 +163,7 @@ export function ChangePlan({ userId, request, onDone, onClose }: Props & { onDon
   }
 
   return (
-    <section className="rounded-md border-2 border-action bg-surface p-5">
+    <section className="rounded-[15px] border-2 border-action bg-surface p-5">
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold">Change plan</h2>
         {draft?.ai && <AiBadge ai={draft.ai} />}
@@ -177,7 +177,7 @@ export function ChangePlan({ userId, request, onDone, onClose }: Props & { onDon
           {!manual && (
             <div className={label}>
               What changed?
-              <p className="min-h-[63px] rounded border border-input bg-white px-3 py-2.5 text-sm whitespace-pre-wrap">{text}</p>
+              <p className="min-h-[63px] rounded-lg border border-input bg-white px-3 py-2.5 text-sm whitespace-pre-wrap">{text}</p>
             </div>
           )}
           <Review draft={draft} />

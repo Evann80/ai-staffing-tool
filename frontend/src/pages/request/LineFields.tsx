@@ -23,7 +23,7 @@ function field(empty: boolean) {
   const colour = empty
     ? "text-needs-info [&>*]:border-leave [&>*]:bg-[#fffaea]"
     : "text-muted [&>*]:border-input [&>*]:bg-white";
-  return `flex min-w-0 flex-col gap-1.5 text-xs font-medium [&>*]:min-h-10 [&>*]:min-w-0 [&>*]:rounded [&>*]:border [&>*]:px-2 [&>*]:text-[13px] [&>*]:text-ink ${colour}`;
+  return `flex min-w-0 flex-col gap-1.5 text-[13px] font-medium [&>*]:min-h-10 [&>*]:min-w-0 [&>*]:rounded-lg [&>*]:border [&>*]:px-2 [&>*]:text-[13px] [&>*]:text-ink ${colour}`;
 }
 
 /** Each form exposes only the fields its endpoint accepts. */
@@ -44,7 +44,7 @@ export default function LineFields({ line, regions = [], skills = [], matches, m
 
   return (
     <>
-      <div className={`grid gap-3 sm:grid-cols-2 ${plan ? "xl:grid-cols-4" : "xl:grid-cols-5"}`}>
+      <div className={`grid gap-3 sm:grid-cols-2 ${plan ? "xl:grid-cols-4" : "lg:grid-cols-[1fr_1.2fr_1.4fr_1.4fr_1.3fr]"}`}>
         <label className={field(line.headcount === null)}>
           People
           <input type="number" className="font-mono" min={1} placeholder="Missing" value={line.headcount ?? ""}

@@ -1,4 +1,5 @@
 import { useApi } from "../layout/useApi";
+import { StatusBadge, statusLabel } from "../layout/StatusBadge";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { api } from "../api";
@@ -9,15 +10,6 @@ import RequestCoverage, { CoverageBadge } from "./request/RequestCoverage";
 import { Breadcrumb, dateLabel, errorMessage, LoadError, money, textButton } from "./request/RequestUi";
 
 type Props = { userId: number; today: string };
-
-const statuses = {
-  submitted: ["Submitted", "bg-page text-ink-soft"],
-  needs_info: ["Needs info", "bg-needs-info-bg text-needs-info"],
-  ready_to_staff: ["Ready to staff", "bg-ready-bg text-ready"],
-  proposed: ["Proposed", "bg-proposed-bg text-proposed"],
-  confirmed: ["Confirmed", "bg-confirmed-bg text-confirmed"],
-  cancelled: ["Cancelled", "bg-cancelled-bg text-cancelled"],
-};
 
 export default function RequestDetailPage({ userId }: Props) {
   const { id } = useParams();
@@ -56,7 +48,6 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
   if (detail.error) return <LoadError message={detail.error} retry={detail.retry} />;
   if (!detail.data) return <p role="status">Loading request…</p>;
   const request = detail.data;
-  const [status, colours] = statuses[request.status];
   const active = request.status !== "cancelled";
   const needsAnswer = active && (request.status === "needs_info" || request.pending_question);
 
@@ -66,11 +57,11 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
         <div>
           <Breadcrumb name={request.customer.name} />
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl leading-[1.45] font-semibold tracking-[-0.02em]">{request.title}</h1>
-            <span className={`rounded-[3px] px-[9px] py-[3px] text-xs font-medium ${colours}`}>{status}</span>
+            <h1 className="request-title">{request.title}</h1>
+            <StatusBadge status={request.status} />
             <CoverageBadge staffing={request.staffing} />
           </div>
-          <p className="mt-1 text-muted">
+          <p className="mt-2 text-sm text-muted">
             {request.customer.name}
             {request.contract && ` · ${request.contract.name} · ${money(request.contract.value_eur)}`}
             {" · "}{request.engagement_type === "pre_sales" ? "Pre-sales" : "Delivery"}
@@ -78,7 +69,7 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
           </p>
         </div>
         {(request.status === "confirmed" || request.status === "ready_to_staff") && request.lines.length > 0 && (
-          <button className="inline-flex min-h-10 items-center gap-2 rounded bg-ink px-4 font-medium text-white enabled:cursor-pointer enabled:hover:bg-ink-soft"
+          <button className="btn bg-ink text-white enabled:hover:bg-ink-soft"
             disabled={planning || !!saving} onClick={() => { setError(""); setPlanning(true); }} aria-expanded={planning}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
               <path d="M2.5 5h9l-2.5-2.5M13.5 11h-9L7 13.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -95,7 +86,7 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
             return (
               <li key={index} aria-current={current ? "step" : undefined}
                 className={`flex-[1_1_120px] border-t-[3px] px-2.5 py-2 ${current && step.status === "confirmed" ? "border-confirmed text-confirmed" : "border-action text-ink-soft"}`}>
-                {statuses[step.status][0]} · {dateLabel(step.at, false)}
+                {statusLabel(step.status)} · <span className="font-mono">{dateLabel(step.at, false)}</span>
               </li>
             );
           })}
