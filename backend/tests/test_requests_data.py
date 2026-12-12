@@ -354,7 +354,8 @@ def test_analysis_with_wrong_model_year_uses_selected_contract(
     import json
     from unittest.mock import AsyncMock
 
-    from app.ai import client as model
+    from mistralai.client.chat import Chat
+    from mistralai.client.models import ChatCompletionResponse
 
     # A future contract more than one year away distinguishes contract lookup
     # from simply taking the next occurrence of March.
@@ -377,10 +378,19 @@ def test_analysis_with_wrong_model_year_uses_selected_contract(
         ],
     }
     del line["fte"]
-    message = {"content": json.dumps({"title": "Pilot", "lines": [line]})}
-    reply = {"choices": [{"finish_reason": "stop", "message": message}]}
+    message = {"role": "assistant", "content": json.dumps({"title": "Pilot", "lines": [line]})}
+    reply = ChatCompletionResponse.model_validate(
+        {
+            "id": "test-completion",
+            "created": 1,
+            "object": "chat.completion",
+            "model": "mistral-small-2603",
+            "usage": {},
+            "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
+        }
+    )
     monkeypatch.setenv("MISTRAL_API_KEY", "offline")
-    monkeypatch.setattr(model, "_post", AsyncMock(return_value=reply))
+    monkeypatch.setattr(Chat, "complete_async", AsyncMock(return_value=reply))
     body = {key: delivery[key] for key in ("customer_id", "contract_id", "engagement_type")}
     response = client.post("/requests/analyze", headers=CLAIRE, json={**body, "raw_text": text})
     assert response.status_code == 200
