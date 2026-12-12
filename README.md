@@ -1,86 +1,78 @@
 # Staffstral
 
-An AI-native staffing tool built with Mistral. It turns free-text staffing requests into structured needs, matches people on skills, location and dates, and reports staffing KPIs.
+Staffstral helps an AI services team staff customer work. An account lead describes a need, a staffing manager compares feasible teams and leadership tracks the impact of confirmed bookings. All customers, people, biographies and contracts are fictional.
 
-All data is fictional.
+## Run locally
 
-## Status
+You need Docker with Compose, [uv](https://docs.astral.sh/uv/), Node.js 22.12+ and [pnpm](https://pnpm.io/) 12.26.0. From a fresh checkout, start Postgres 17 on port 54329 and load the example dataset.
 
-Work in progress. What exists today: the database schema, the fictional dataset, the API contract and the shell of the front end. Every route is declared and documented; until a route is implemented, it returns hand-written example data. The screens and the model calls come next.
-
-## Run it locally
-
-Requirements: Docker and [uv](https://docs.astral.sh/uv/).
+**Use a disposable local database.** The seed command drops and recreates the application tables in `DATABASE_URL`. Run it once for setup or to reset the demo. Normal restarts preserve your changes.
 
 ```bash
 cp .env.example .env
-docker compose up -d            # Postgres 17 on localhost:54329
+docker compose up -d --wait
 cd backend
-uv run python -m app.seed       # reset the database and load the dataset
+uv sync --locked
+uv run --locked python -m app.seed --today 2026-12-11
 ```
 
-The seed command fills the application database (`staffing`), the one the app reads. It drops every table and loads the data again, so it is also how you get back to the initial state. Two options:
+For language features, put a Mistral API key in `MISTRAL_API_KEY` in the root `.env` before starting the API. Only the server reads it. Analysis, free-text plan changes and profile comparisons send the relevant fictional data to Mistral and may incur costs. Without a key, enter the lines and changes manually. The same matching, approval and reporting rules apply.
 
-- `--today 2026-12-17` builds the data as of another day (default: the current date). Dates in the dataset are relative to it, so "next month" always has something to show.
-- `--seed 7` draws another dataset (default: 42). Same seed and same day give the same rows.
-
-## Run the API
+Start each process in a separate terminal from the repository root.
 
 ```bash
 cd backend
-uv run uvicorn app.api.main:app --reload
+uv run --locked uvicorn app.api.main:app --host 127.0.0.1 --port 8000
 ```
-
-Then open http://localhost:8000/docs to read and try every route. Send the id of a user (1 is the Staffing Manager) in the `X-User-Id` header: the demo has no login, and that header is how the API knows who is calling.
-
-The contract is also committed as `backend/openapi.json`, so a change of contract shows up in the diff of a pull request. After changing a route or a schema, regenerate it:
-
-```bash
-uv run python -m app.api.export_openapi
-```
-
-## Tests
-
-```bash
-cd backend
-uv run pytest
-uv run ruff check .
-```
-
-The tests that load data use a second database on the same server (`staffing_test`), so running them never erases the application's data. They are skipped when Postgres is not running.
-
-## Frontend
-
-Requirements: Node 22.12 or later and [pnpm](https://pnpm.io/).
 
 ```bash
 cd frontend
-pnpm install
-pnpm dev                        # http://localhost:5173
-pnpm typecheck
-pnpm lint
+pnpm install --frozen-lockfile
+pnpm dev --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-The dev server forwards every `/api` call to the API on `localhost:8000`, so the browser sees one origin and the API needs no CORS settings. The front only displays data and calls the API: availability, coverage and KPIs are computed by the backend.
+Open [Staffstral](http://127.0.0.1:5173/requests) or the [interactive API](http://127.0.0.1:8000/docs). The local role switcher sets the `X-User-Id` header. The API checks roles and customer ownership. Anyone can switch identities in this demo, so keep it local.
 
-For now the front is a frame: the top bar, the demo switcher between the three roles (Account Lead, Staffing Manager, Leadership) and each role's menu. The switcher is a demo device: permissions belong to the API, not to the front.
+## Try a staffing request
 
-## The dataset
+The default seed (42) at the date above gives 421 people across five regions, 42 customers, 89 contracts and 104 existing requests. The following request is created during the walkthrough.
 
-It models an AI services team and is built in two layers (`backend/app/seed`).
+1. As **Claire**, open **New request**. Choose **Orvane Energy** and the **Load forecasting pilot** contract. Analyze this message or enter the two needs manually.
 
-Generated from a seed (`generate.py`): about 420 people in 5 regions and 11 countries, 35 skills, about 40 customers, about 90 contracts with their staffing requests and confirmed assignments, time off, and the national public holidays of each country. Running contracts are added region by region until about three people in four are staffed, which is the utilisation a services team aims for.
+   > Two full-time people in France for time series analysis from March 1 to April 30, plus one person part time in France for scoping before delivery.
 
-Written by hand on top (`scenarios.py`), so the demo has known answers:
+2. Review the extracted lines. Use **Forecasting** for delivery and **Use-case discovery** for scoping, both at experienced level. Keep both in France. Submit the incomplete request. As **Sofia**, find it under requests needing information and ask Claire for the missing details. As **Claire**, set scoping to 0.4 FTE from 1 to 26 February 2027 and send the answer.
+3. As **Marc**, set **As of** to 15 February 2027 to see March demand. France has two more open FTE than before submission. The value month is an independent control.
+4. As **Sofia**, open the request. Generate options for delivery. Compare coverage and handovers, inspect a profile and optionally choose **Compare with Mistral** to see experience excerpts. Propose **Coverage and continuity** for delivery and a full-coverage option for scoping. Confirm the team. Check the same report as Marc. France's gap has fallen by two FTE.
+5. As **Claire**, choose **Change plan** on the same request. Review the new delivery dates (15 March to 14 May) and the contract warning, then confirm the change.
 
-- a rare skill (forecasting) held by nine people, where the best specialist in the customer's region is busy for the first three weeks of the period asked for;
-- a one-hour pre-sales workshop;
-- a request with missing information;
-- a region clearly short of people next month;
-- a confirmed staffing where pushing the dates back double-books one of the two people.
+   > Please push the delivery back by two weeks, keeping the duration and leaving scoping unchanged.
 
-Effort has one unit everywhere: a fraction of a full-time person (`fte`) over a date range. One hour on one day is `fte = 0.125`.
+6. As **Sofia**, check Karim's leave from 12 to 23 April. Choose **Suggest a fix**, review the replacement, propose it and confirm. Check the activity history, coverage and unchanged scoping dates. The contract still ends on 30 April.
 
-## Design choices
+For a separate case, choose **Pre-sales** and ask for one expert in France for a one-hour workshop on retrieval-augmented generation on 19 January 2027. The workload is 0.125 FTE for one day. It contributes to pre-sales figures separately from contract staffing.
 
-**Hand-written SQL, no ORM.** The logic is mostly analytical SQL (availability per day, KPIs as views), which an ORM expresses poorly, so queries are written by hand and parameterised with `psycopg`. The cost is column names repeated in Python; a larger team would add versioned migrations.
+## How decisions work
+
+- **Intake.** Mistral Chat Completions returns typed drafts. Python checks catalog IDs, source excerpts and required fields. Relative plan changes are computed from stored dates. The user reviews a field-level diff before applying a change.
+- **Matching.** Parameterised SQL finds skills and existing commitments. Python scores eligible people on skill levels (50 points), available capacity (40) and region (10). It builds up to three distinct teams day by day, allows partial seats and merges consecutive allocations. This is a per-line heuristic. It does not optimise across every request or minimise handovers globally.
+- **Experience.** Mistral sees the brief and short biographies for the feasible teams. It can select an existing option and supply exact excerpts. The server verifies the option, membership and quotations. The manager judges relevance. There is no embedding index. The model cannot discover people outside these options. The example configuration uses `mistral-small-2603` for responsiveness. Set `MISTRAL_RECOMMEND_MODEL=mistral-large-4-0` to try the larger model.
+- **Approval.** Proposals capture the request version. A manager can approve partial coverage. Request status and covered FTE-days are independent. Previous bookings remain in force until confirmation locks the proposed people and checks conflicts again. Events record who applied each change.
+- **Reporting.** SQL views calculate staffed people, prorated contract value per staffed FTE and next month's unmet demand. Reports use weekdays and confirmed bookings. Scheduling also accounts for national holidays and individual leave. Selecting a date evaluates the current plan for that day. It does not reconstruct past versions of the plan.
+
+## Verification
+
+With Postgres running, use the following commands from the repository root. Tests recreate the separate `staffing_test` database tables and make no live model calls. Database tests are skipped if Postgres is unreachable.
+
+```bash
+(cd backend && uv run --locked ruff check . && uv run --locked pytest -q)
+(cd frontend && pnpm typecheck && pnpm lint && pnpm build)
+```
+
+Start with [the cross-role integration tests](backend/tests/test_api_contract.py), [matching examples](backend/tests/test_matching.py), [model validation tests](backend/tests/test_ai.py) and [hand-calculated metrics](backend/tests/test_reporting.py). After changing the API contract, regenerate the OpenAPI snapshot and frontend types.
+
+```bash
+cd backend
+uv run --locked python -m app.api.export_openapi
+uv run --locked python -m app.api.export_types
+```
