@@ -67,7 +67,7 @@ Review the new dates, 15 to 26 March. The original request and quotations retain
 ### How multilingual input works
 
 - Each action uses one structured Mistral call. The model interprets the original text directly, including mixed languages, and maps phrases to [typed fields](backend/app/ai/intents.py) and catalog IDs. A translation step would add latency and make it harder to trace each field back to the original message.
-- The backend checks that evidence belongs to the source, restricts IDs to the supplied catalog or request and checks numeric consistency. Each date has its own citation and an optional year. [Calendar rules](backend/app/request_dates.py) resolve missing years, including ranges across New Year. Python computes allocations and shifts from the stated units. Unquantified part time stays open.
+- The backend checks that evidence belongs to the source, restricts IDs to the supplied catalog or request and checks numeric consistency. For skills, the model cites both the term and its surrounding clause. If the model changes an inflection, the reviewer sees the longer verbatim excerpt from the same phase. Each date has its own citation and an optional year. [Calendar rules](backend/app/request_dates.py) resolve missing years, including ranges across New Year. Python computes allocations and shifts from the stated units. Unquantified part time stays open.
 - An exact quote proves where the text came from. Its meaning still depends on the model, especially for numbers in words and implicit headcounts. Review the draft before submission. An unsupported date stays empty at intake and blocks an attempted date edit.
 
 ## How decisions work

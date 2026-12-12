@@ -49,7 +49,10 @@ For a single event on one day, repeat the date. For an explicit duration from a 
 put its stated positive amount and unit in duration and leave end_date null. Quote only
 the duration including its number and unit. Otherwise duration is null.
 Map each phase to its own catalog skills by meaning across languages. For each skill,
-copy the specific words supporting it from this source_quote into matched_from.
+copy a complete supporting clause into context_quote, including the surrounding
+words. Inside that clause, copy the shortest expression naming the skill into
+matched_from. Both quotes must appear verbatim in this line's source_quote.
+Preserve attached prepositions, articles, inflections and punctuation.
 Do not transfer specialist delivery skills to preparatory discovery unless explicitly
 requested. Never infer language or industry skills from a location or the language of
 the message. A language skill requires an explicit proficiency request. Cite the
@@ -178,17 +181,27 @@ def _draft(
     seen = set()
     for match in need.skills:
         skill = skills[match.skill_id]
-        if not quoted(match.matched_from, raw_text):
-            raise ValueError("Invalid skill quote")
-        if match.matched_from not in need.source_quote:
+        # A broader quote cannot override a phrase borrowed from another phase.
+        if quoted(match.matched_from, raw_text) and match.matched_from not in need.source_quote:
             continue
+        evidence = match.evidence(need.source_quote)
+        if evidence is None:
+            raise ValueError("Invalid skill quote")
         # A location alone cannot also be evidence of language proficiency.
-        if skill.category == "language" and match.matched_from in (need.location_quote or ""):
+        if skill.category == "language" and evidence in (need.location_quote or ""):
             continue
         if match.skill_id in seen:
             raise ValueError("Duplicate skill")
         seen.add(match.skill_id)
-        matches.append(s.DraftSkill(name=skill.name, **match.model_dump()))
+        matches.append(
+            s.DraftSkill(
+                skill_id=skill.skill_id,
+                name=skill.name,
+                required=match.required,
+                min_level=match.min_level,
+                matched_from=evidence,
+            )
+        )
 
     start, end = _period(need, dates)
     region = need.region_code if quoted(need.location_quote, raw_text) else None

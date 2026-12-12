@@ -373,7 +373,12 @@ def test_analysis_with_wrong_model_year_uses_selected_contract(
         "end_date": {"quote": "30 avril", "month": 4, "day": 30, "year": 2026, "year_quote": None},
         "duration": None,
         "skills": [
-            {**delivery["lines"][0]["skills"][0], "matched_from": "prévision", "required": True}
+            {
+                **delivery["lines"][0]["skills"][0],
+                "matched_from": "prévision",
+                "context_quote": "pour la prévision",
+                "required": True,
+            }
         ],
     }
     del line["fte"]

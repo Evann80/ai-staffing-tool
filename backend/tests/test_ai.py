@@ -131,7 +131,13 @@ def sent_payload(post: AsyncMock) -> dict:
 
 
 def skill(skill_id: int, words: str) -> dict:
-    return {"skill_id": skill_id, "matched_from": words, "required": True, "min_level": 2}
+    return {
+        "skill_id": skill_id,
+        "context_quote": words,
+        "matched_from": words,
+        "required": True,
+        "min_level": 2,
+    }
 
 
 def need(**overrides) -> dict:
@@ -641,7 +647,10 @@ def test_unstated_region_and_cross_phase_skills_stay_unknown(conn, post):
         label="Scoping",
         source_quote=SCOPING,
         location_quote=None,
-        skills=[skill(19, "time series analysis"), skill(45, "scoping")],
+        skills=[
+            {**skill(19, "time series analysis"), "context_quote": SCOPING},
+            skill(45, "scoping"),
+        ],
     )
     post.return_value = reply({"title": "Scoping", "lines": [scope]})
     [line] = ai.analyze(conn, BODY, TODAY).lines
@@ -946,3 +955,25 @@ def test_bad_evidence_rejects_entire_change(conn, post, detail, unsupported, aud
         ai.plan_change(conn, detail, text, TODAY)
     assert error.value.status_code == 422
     assert audit.call_args.args[1][-1] is False
+
+
+def test_normalized_skill_requires_an_exact_supporting_clause(conn, post):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    clause = "نحتاج في فرنسا إلى شخصين يتحدثان الفرنسية للتنبؤ بالطلب"
+    text = clause + "، ثلاثة أيام أسبوعيًا."
+    match = {**skill(19, "التنبؤ بالطلب"), "context_quote": clause}
+    assert match["matched_from"] not in text
+    line = need(
+        source_quote=text,
+        location_quote="فرنسا",
+        skills=[match],
+        start_date=None,
+        end_date=None,
+        effort=None,
+    )
+    post.return_value = reply({"title": "توقعات", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    [forecast] = draft.skills
+    assert forecast.name == "Forecasting"
+    assert forecast.matched_from == clause
+    post.assert_awaited_once()

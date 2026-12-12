@@ -141,9 +141,24 @@ class SkillMatch(Output):
     """Link the requester's actual words to one catalog entry."""
 
     skill_id: int
+    context_quote: str
     matched_from: str
     required: bool
     min_level: Literal[1, 2, 3]
+
+    def evidence(self, source: str) -> str | None:
+        """Prefer the precise phrase, falling back to an exact clause after inflection.
+
+        The model can restore a dictionary form when extracting a word in isolation.
+        Only display text copied literally from this phase, never the normalized form.
+        """
+        if not self.matched_from.strip():
+            return None
+        if quoted(self.matched_from, source):
+            return self.matched_from
+        if quoted(self.context_quote, source):
+            return self.context_quote
+        return None
 
 
 class Need(Output):
