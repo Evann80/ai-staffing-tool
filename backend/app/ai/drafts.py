@@ -7,6 +7,7 @@ from typing import Literal, LiteralString
 
 from fastapi import HTTPException
 from psycopg import Connection, Error
+from pydantic import field_validator
 
 from app.ai.client import Output, completion
 from app.api import schemas as s
@@ -176,6 +177,27 @@ class Edit(Output):
     headcount_delta: int | None
     region_code: str | None
     remote_ok: bool | None
+
+    @field_validator("shift", "start_date", "end_date", mode="before")
+    @classmethod
+    def parse_iso_date(cls, value: object) -> object:
+        """Convert date strings decoded by the SDK before strict Python validation.
+
+        Args:
+            value: A date, relative offset or null from the proposed edit.
+
+        Returns:
+            A calendar date for YYYY-MM-DD strings. Other types pass through unchanged.
+
+        Raises:
+            ValueError: If a string is not a valid date in the requested format.
+        """
+        if not isinstance(value, str):
+            return value
+        parsed = date.fromisoformat(value)
+        if parsed.isoformat() != value:
+            raise ValueError("Expected YYYY-MM-DD")
+        return parsed
 
 
 class Plan(Output):

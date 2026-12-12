@@ -12,6 +12,7 @@ import psycopg
 from fastapi import HTTPException
 from mistralai.client import Mistral, errors, models
 from mistralai.client.utils.logger import NoOpLogger
+from mistralai.extra.struct_chat import ParsedAssistantMessage
 from pydantic import BaseModel, ConfigDict
 
 from app import db
@@ -40,10 +41,48 @@ async def _connect_timeout(request: httpx2.Request) -> None:
     request.extensions["timeout"]["connect"] = 3.0
 
 
+class _CallUsage:
+    """Keep usage available when parse_async rejects a draft before returning."""
+
+    reported: models.UsageInfo | None = None
+    response: httpx2.Response | None = None
+
+    async def remember(self, response: httpx2.Response) -> None:
+        """Keep a reference to the response the SDK will read.
+
+        Args:
+            response: HTTP response for this call only.
+        """
+        self.response = response
+
+    def counts(self) -> tuple[int, int]:
+        """Get token counts, reading the cached envelope only on an SDK failure.
+
+        Returns:
+            Input and output tokens, or zeroes if no usage was available.
+        """
+        usage = self.reported
+        if usage is None and self.response is not None and self.response.is_success:
+            try:
+                usage = models.UsageInfo.model_validate(self.response.json()["usage"])
+            except (httpx2.ResponseNotRead, KeyError, TypeError, ValueError):
+                return 0, 0
+        if usage is None:
+            return 0, 0
+        return usage.prompt_tokens or 0, usage.completion_tokens or 0
+
+
 async def _complete(
-    key: str, model: str, purpose: str, prompt: str, data: dict, schema: dict
+    key: str,
+    model: str,
+    purpose: str,
+    prompt: str,
+    data: dict,
+    output: type[Output],
+    schema: dict | None,
+    usage: _CallUsage,
 ) -> models.ChatCompletionResponse:
-    """Ask the SDK for one structured reply, including usage even on invalid drafts.
+    """Let the SDK parse fixed models and send per-request schemas explicitly.
 
     Args:
         key: Server-side Mistral API key.
@@ -51,12 +90,24 @@ async def _complete(
         purpose: Task name used to identify the response schema.
         prompt: Instructions specific to this task.
         data: User input and allowed reference data.
-        schema: Strict output schema, including any per-request restrictions.
+        output: Pydantic model describing the fixed fields.
+        schema: Stricter schema when the allowed values depend on the request.
+        usage: Token accounting for this call, including rejected drafts.
 
     Returns:
-        The SDK response before validation of the generated JSON.
+        The SDK response, with a parsed message for fixed schemas.
     """
     use_reasoning = purpose == "staffing_options" and not model.startswith("mistral-small-")
+    params = {
+        "model": model,
+        "reasoning_effort": "low" if use_reasoning else "none",
+        "temperature": 0,
+        "max_tokens": 2048,
+        "messages": [
+            {"role": "system", "content": SYSTEM + prompt},
+            {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
+        ],
+    }
     async with (
         asyncio.timeout(TIMEOUT_SECONDS),
         httpx2.AsyncClient(event_hooks={"request": [_connect_timeout]}) as transport,
@@ -68,15 +119,11 @@ async def _complete(
             debug_logger=NoOpLogger(),
         ) as client,
     ):
+        if schema is None:
+            transport.event_hooks["response"].append(usage.remember)
+            return await client.chat.parse_async(response_format=output, **params)
         return await client.chat.complete_async(
-            model=model,
-            reasoning_effort="low" if use_reasoning else "none",
-            temperature=0,
-            max_tokens=2048,
-            messages=[
-                {"role": "system", "content": SYSTEM + prompt},
-                {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
-            ],
+            **params,
             response_format={
                 "type": "json_schema",
                 "json_schema": {"name": purpose, "strict": True, "schema_definition": schema},
@@ -84,29 +131,34 @@ async def _complete(
         )
 
 
-def _answer(response: models.ChatCompletionResponse) -> str:
-    """Read only final text from a complete answer.
+def _answer[T: Output](response: models.ChatCompletionResponse, output: type[T]) -> T:
+    """Accept a completed SDK draft or validate the final text for a dynamic schema.
 
     Args:
         response: Chat completion, possibly including reasoning chunks.
+        output: Expected Pydantic model.
 
     Returns:
-        The JSON string to validate.
+        The validated draft.
 
     Raises:
-        ValueError: If generation stopped early or returned no usable text.
+        ValueError: If generation stopped early or returned no valid draft.
     """
     if not response.choices:
         raise ValueError("Missing completion")
     choice = response.choices[0]
     if choice.finish_reason != "stop" or not choice.message:
         raise ValueError("Incomplete response")
+    if isinstance(choice.message, ParsedAssistantMessage):
+        if not isinstance(choice.message.parsed, output):
+            raise ValueError("Missing parsed completion")
+        return choice.message.parsed
     content = choice.message.content
     if isinstance(content, list):
         content = "".join(part.text for part in content if isinstance(part, models.TextChunk))
     if not isinstance(content, str) or not content:
         raise ValueError("Missing completion text")
-    return content
+    return output.model_validate_json(content)
 
 
 @contextmanager
@@ -147,16 +199,12 @@ def completion[T: Output](
 
     started = monotonic()
     succeeded = False
-    input_tokens = output_tokens = 0
+    usage = _CallUsage()
     meta = AiMeta(model=model, latency_ms=0)
     try:
-        response = asyncio.run(
-            _complete(key, model, purpose, prompt, data, schema or output.model_json_schema())
-        )
-        input_tokens = response.usage.prompt_tokens or 0
-        output_tokens = response.usage.completion_tokens or 0
-        # SDK parse validates Python values. Strict date fields need JSON-mode validation.
-        answer = output.model_validate_json(_answer(response))
+        response = asyncio.run(_complete(key, model, purpose, prompt, data, output, schema, usage))
+        usage.reported = response.usage
+        answer = _answer(response, output)
         yield answer, meta
         succeeded = True
     except (TimeoutError, httpx2.TimeoutException):
@@ -176,6 +224,7 @@ def completion[T: Output](
         raise HTTPException(502, "Mistral returned an invalid draft. Please try again.") from None
     finally:
         meta.latency_ms = round((monotonic() - started) * 1000)
+        input_tokens, output_tokens = usage.counts()
         try:
             # A rejected draft rolls back the caller's transaction, not this audit record.
             with db.connect() as audit:

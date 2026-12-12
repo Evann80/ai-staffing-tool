@@ -5,15 +5,17 @@ import json
 import sys
 from datetime import date
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import httpx2
 import psycopg
 import pytest
 from fastapi import HTTPException
+from mistralai.client.chat import Chat
 
 from app import ai, db
 from app.ai import client
+from app.ai.drafts import Plan
 from app.ai.options import Quote
 from app.api import schemas as s
 
@@ -329,7 +331,7 @@ def test_shift_moves_both_boundaries_and_leaves_scoping_alone(conn, post, detail
     payload = sent_payload(post)
     system, user = payload["messages"]
     schema = payload["response_format"]["json_schema"]
-    assert schema["name"] == "plan_change" and schema["strict"]
+    assert schema["name"] == "Plan" and schema["strict"]
     assert "edits" in schema["schema"]["properties"]
     assert "shift" in system["content"] and "extension" in system["content"]
     assert json.loads(user["content"])["change"] == text
@@ -344,6 +346,42 @@ def test_shift_moves_both_boundaries_and_leaves_scoping_alone(conn, post, detail
         0,
         True,
     )
+
+
+def test_plan_accepts_explicit_iso_boundaries_in_final_text(conn, post, detail):
+    dates = edit(start_date="2027-03-15", end_date="2027-05-14")
+    post.return_value = reply({"edits": [dates]}, chunks=True)
+    changes, _ = ai.plan_change(conn, detail, "Set delivery to 2027-03-15 to 2027-05-14.", TODAY)
+    assert [(c.field, c.after) for c in changes] == [
+        ("start_date", "2027-03-15"),
+        ("end_date", "2027-05-14"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"edits": [',
+        {"edits": [edit(shift="2027-02-29")]},
+        {"edits": [edit(start_date="20270315")]},
+        {"edits": [edit(end_date="2027-W11-1")]},
+        {"edits": [edit(shift="2027-03-15T00:00:00")]},
+        {"edits": [edit(start_date=1805068800)]},
+        {"edits": [edit(headcount="3")]},
+    ],
+)
+def test_rejected_plan_keeps_usage_without_retry(conn, post, detail, audit, answer):
+    # As on the network, the body is unread when the response hook runs.
+    envelope = reply(answer)
+    post.return_value = httpx2.Response(
+        200, headers=envelope.headers, stream=httpx2.ByteStream(envelope.content)
+    )
+    with pytest.raises(HTTPException) as error:
+        ai.plan_change(conn, detail, "Move delivery to 2027-03-15.", TODAY)
+    assert error.value.status_code == 502
+    post.assert_awaited_once()
+    audit.assert_called_once()
+    assert audit.call_args.args[1][-4:] == (320, 92, 0, False)
 
 
 def test_extension_changes_end_only(conn, post, detail):
@@ -482,8 +520,11 @@ def test_no_profile_evidence_is_explicit(conn, detail, post, options):
 
 def test_sdk_sends_one_bounded_chat_request(conn, post, detail, audit):
     post.return_value = reply({"edits": [edit(shift=TWO_WEEKS)]})
-    ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)
+    with patch.object(Chat, "parse_async", autospec=True, side_effect=Chat.parse_async) as parse:
+        ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)
 
+    parse.assert_awaited_once()
+    assert parse.await_args.kwargs["response_format"] is Plan
     post.assert_awaited_once()
     request = post.call_args.args[0]
     assert request.method == "POST"
@@ -531,7 +572,7 @@ def test_invalid_sdk_envelope_is_not_treated_as_a_success(conn, post, detail, au
         ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)
     assert error.value.status_code == 502
     assert "invalid draft" in error.value.detail
-    assert audit.call_args.args[1][-1] is False
+    assert audit.call_args.args[1][-4:] == (0, 0, 0, False)
 
 
 def test_timeout_and_http_error_are_safe_and_audited(conn, post, detail, audit, options):
