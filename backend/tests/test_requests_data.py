@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from psycopg import Connection
 
 from app import db, flow
-from app.api.routes import reference, requests
+from app.api.routes import drafts, reference, requests
 from app.api.schemas import LineIn
 from app.request_coverage import line_coverage
 from app.requests_data import detail, missing_fields
@@ -34,6 +34,7 @@ def client(conn: Connection, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestCl
 
     monkeypatch.setattr(db, "connect", connect)
     app = FastAPI()
+    app.include_router(drafts.router)
     app.include_router(reference.router)
     app.include_router(requests.router)
     with conn.transaction(force_rollback=True), TestClient(app) as http:
@@ -332,3 +333,87 @@ def test_manager_queues_and_confirmed_coverage(conn: Connection, client: TestCli
         "SELECT DISTINCT status FROM assignments WHERE line_id = %s", (line_id,)
     ).fetchall() == [("released",)]
     assert detail(conn, rid).staffing.covered_fte_days == 0
+
+
+def test_contract_and_past_warnings_on_manual_entry(client: TestClient, delivery: dict) -> None:
+    line = delivery["lines"][0]
+    line.update(start_date="2026-03-01", end_date="2026-04-30")
+    saved = client.post("/requests", headers=CLAIRE, json=delivery).json()
+    assert "past" in saved["warning"] and "contract" in saved["warning"]
+    request = client.get(f"/requests/{saved['request_id']}", headers=CLAIRE).json()
+    assert request["lines"][0]["start_date"] == "2026-03-01"
+
+    line.update(label="Scoping", start_date="2027-02-01", end_date="2027-02-26")
+    warning = client.post("/requests", headers=CLAIRE, json=delivery).json()["warning"]
+    assert "Scoping" in warning and "contract" in warning and "past" not in warning
+
+
+def test_analysis_with_wrong_model_year_uses_selected_contract(
+    conn: Connection, client: TestClient, delivery: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    from unittest.mock import AsyncMock
+
+    from app.ai import client as model
+
+    # A future contract more than one year away distinguishes contract lookup
+    # from simply taking the next occurrence of March.
+    conn.execute(
+        "UPDATE contracts SET start_date='2028-03-01', end_date='2028-04-30' WHERE contract_id=%s",
+        (delivery["contract_id"],),
+    )
+    text = "Two full-time people in France for forecasting from March 1 to April 30."
+    line = {
+        **delivery["lines"][0],
+        "period_quote": "March 1 to April 30",
+        "source_quote": text,
+        "location_quote": "France",
+        "effort": {"amount": 1, "unit": "fte", "quote": "full-time"},
+        "start_date": "2026-03-01",
+        "end_date": "2026-04-30",
+        "duration": None,
+        "skills": [
+            {**delivery["lines"][0]["skills"][0], "matched_from": "forecasting", "required": True}
+        ],
+    }
+    del line["fte"]
+    message = {"content": json.dumps({"title": "Pilot", "lines": [line]})}
+    reply = {"choices": [{"finish_reason": "stop", "message": message}]}
+    monkeypatch.setenv("MISTRAL_API_KEY", "offline")
+    monkeypatch.setattr(model, "_post", AsyncMock(return_value=reply))
+    body = {key: delivery[key] for key in ("customer_id", "contract_id", "engagement_type")}
+    response = client.post("/requests/analyze", headers=CLAIRE, json={**body, "raw_text": text})
+    assert response.status_code == 200
+    [draft] = response.json()["lines"]
+    assert (draft["start_date"], draft["end_date"]) == ("2028-03-01", "2028-04-30")
+    assert draft["warning"] is None
+
+
+def test_default_seed_uses_live_clock_and_explicit_day_stays_fixed(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, conn: Connection
+) -> None:
+    import sys
+    from unittest.mock import Mock
+
+    from app import access
+    from app.seed import __main__ as seed
+
+    # Inspect the rows produced by the CLI without resetting the database.
+    load = Mock()
+    monkeypatch.setattr(seed, "connect", db.connect)
+    monkeypatch.setattr(seed, "reset_and_load", load)
+    monkeypatch.setattr(sys, "argv", ["app.seed"])
+    seed.main()
+    assert load.call_args.args[1].demo_clock == []
+    monkeypatch.setattr(sys, "argv", ["app.seed", "--today", "2026-12-11"])
+    seed.main()
+    assert load.call_args.args[1].demo_clock[0].today == date(2026, 12, 11)
+
+    clock = Mock()
+    monkeypatch.setattr(access, "date", clock)
+    clock.today.return_value = date(2026, 12, 31)
+    assert client.get("/meta").json()["today"] == "2026-12-11"
+    conn.execute("DELETE FROM demo_clock")
+    assert client.get("/meta").json()["today"] == "2026-12-31"
+    clock.today.return_value = date(2027, 1, 1)
+    assert client.get("/meta").json()["today"] == "2027-01-01"

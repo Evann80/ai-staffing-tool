@@ -5,8 +5,16 @@ from collections.abc import Iterable
 from fastapi import HTTPException
 from psycopg import Connection
 
-from app import flow
-from app.api.schemas import AnswerIn, LineIn, NewRequestIn, RequestStatus, RequestStatusChange
+from app import access, flow
+from app.api.schemas import (
+    AnswerIn,
+    EngagementType,
+    LineIn,
+    NewRequestIn,
+    RequestStatus,
+    RequestStatusChange,
+)
+from app.request_dates import RequestDates
 from app.requests_data import detail, missing_fields
 
 
@@ -29,6 +37,56 @@ def require_customer(conn: Connection, user_id: int, role: str, customer_id: int
         raise HTTPException(404, "Customer not found.")
     if role == "account_lead" and row[0] != user_id:
         raise HTTPException(403, "This customer belongs to another account lead.")
+
+
+def request_dates(
+    conn: Connection, customer_id: int, engagement: EngagementType, contract_id: int | None
+) -> RequestDates:
+    """Load the selected contract only after checking customer ownership.
+
+    Args:
+        conn: Open database connection.
+        customer_id: Customer already authorized by the caller.
+        engagement: Delivery or pre-sales work.
+        contract_id: Contract selected for delivery, absent for pre-sales.
+
+    Returns:
+        The same reference day and contract bounds for analysis, entry and changes.
+
+    Raises:
+        HTTPException: 422 if the contract does not match the engagement or customer.
+    """
+    today = access.today(conn)
+    if engagement == "pre_sales":
+        if contract_id is not None:
+            raise HTTPException(422, "Pre-sales work cannot have a contract.")
+        return RequestDates(today)
+
+    contract = conn.execute(
+        "SELECT start_date, end_date FROM contracts WHERE customer_id=%s AND contract_id=%s",
+        (customer_id, contract_id),
+    ).fetchone()
+    if not contract:
+        raise HTTPException(422, "Select a delivery contract for this customer.")
+    return RequestDates(today, contract)
+
+
+def date_warnings(dates: RequestDates, lines: Iterable[LineIn]) -> str | None:
+    """Collect date warnings for human review, including manually edited lines.
+
+    Args:
+        dates: Reference day and optional contract.
+        lines: Staffing needs being submitted or changed.
+
+    Returns:
+        Warnings labelled by line, or None when no dates need review.
+    """
+    notes = []
+    for line in lines:
+        warning = dates.warning(line.start_date, line.end_date)
+        if warning:
+            notes.append(f"{line.label} — {warning}")
+    return " ".join(notes) or None
 
 
 def validate_line(conn: Connection, line: LineIn) -> None:
@@ -123,14 +181,7 @@ def create(conn: Connection, user_id: int, body: NewRequestIn) -> RequestStatusC
     require_customer(conn, user_id, "account_lead", body.customer_id)
     if not body.title.strip() or not body.raw_text.strip():
         raise HTTPException(422, "Enter a request title and description.")
-    if body.engagement_type == "pre_sales":
-        if body.contract_id is not None:
-            raise HTTPException(422, "Pre-sales work cannot have a contract.")
-    elif not conn.execute(
-        "SELECT 1 FROM contracts WHERE customer_id = %s AND contract_id = %s",
-        (body.customer_id, body.contract_id),
-    ).fetchone():
-        raise HTTPException(422, "Select a delivery contract for this customer.")
+    dates = request_dates(conn, body.customer_id, body.engagement_type, body.contract_id)
 
     for line in body.lines:
         validate_line(conn, line)
@@ -173,7 +224,9 @@ def create(conn: Connection, user_id: int, body: NewRequestIn) -> RequestStatusC
         ).fetchone()[0]
         _save_skills(conn, line_id, line)
     flow.record(conn, request_id, user_id, "submitted", "Submitted the request")
-    return RequestStatusChange(request_id=request_id, status=status)
+    return RequestStatusChange(
+        request_id=request_id, status=status, warning=date_warnings(dates, body.lines)
+    )
 
 
 def answer(conn: Connection, request_id: int, user_id: int, body: AnswerIn) -> RequestStatusChange:

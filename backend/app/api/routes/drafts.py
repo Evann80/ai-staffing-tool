@@ -16,15 +16,10 @@ def analyze_request(body: s.AnalyzeIn, user_id: UserId) -> s.Analysis:
     with db.connect() as conn:
         role = access.require_role(conn, user_id, "account_lead")
         request_actions.require_customer(conn, user_id, role, body.customer_id)
-        if (
-            body.contract_id is not None
-            and not conn.execute(
-                "SELECT 1 FROM contracts WHERE customer_id=%s AND contract_id=%s",
-                (body.customer_id, body.contract_id),
-            ).fetchone()
-        ):
-            raise HTTPException(422, "Choose a contract for this customer.")
-        return ai.analyze(conn, body, access.today(conn))
+        dates = request_actions.request_dates(
+            conn, body.customer_id, body.engagement_type, body.contract_id
+        )
+        return ai.analyze(conn, body, dates.today, dates.contract)
 
 
 @router.post("/requests/{request_id}/plan-change")
@@ -38,21 +33,20 @@ def draft_plan_change(
         request = requests_data.detail(conn, request_id)
         if request.status not in {"ready_to_staff", "confirmed"}:
             raise HTTPException(409, "Finish the current review before changing the plan.")
+        dates = request_actions.request_dates(
+            conn,
+            request.customer.customer_id,
+            request.engagement_type,
+            request.contract.contract_id if request.contract else None,
+        )
         if isinstance(body, s.TextIn):
             text = body.text
-            diff, meta = ai.plan_change(conn, request, text, access.today(conn))
+            diff, meta = ai.plan_change(conn, request, text, dates.today, dates.contract)
         else:
             text = "Manual plan change"
             diff, meta = planning.manual_diff(request, body), None
         revised = planning.revised_lines(conn, request, diff)
-        warning = None
-        if request.contract:
-            end = conn.execute(
-                "SELECT end_date FROM contracts WHERE contract_id=%s",
-                (request.contract.contract_id,),
-            ).fetchone()[0]
-            if any(new.end_date and new.end_date > end for _, new in revised):
-                warning = f"Delivery extends past {end}. Review the contract separately."
+        warning = request_actions.date_warnings(dates, (new for _, new in revised))
         payload = {"text": text, "diff": [d.model_dump() for d in diff]}
         pid = flow.save(conn, request_id, user_id, "plan", payload, version)
         return s.PlanChangeDraft(proposal_id=pid, diff=diff, ai=meta, warning=warning)

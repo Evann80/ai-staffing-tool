@@ -12,7 +12,7 @@
           "reference"
         ],
         "summary": "Get Meta",
-        "description": "Give the application name and fictional date of the dataset.\n\nReturns:\n    Values shown in the header.",
+        "description": "Give the application name and current reference date.\n\nReturns:\n    Values shown in the header.",
         "operationId": "get_meta_api_meta_get",
         "responses": {
           "200": {
@@ -2315,6 +2315,18 @@
             ],
             "title": "Question",
             "description": "The question to ask for the missing fields."
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning",
+            "description": "Past or out-of-contract dates requiring review."
           }
         },
         "type": "object",
@@ -3040,7 +3052,7 @@
             "type": "string",
             "format": "date",
             "title": "Today",
-            "description": "The fictional \"today\" of the dataset, shown as \"As of\"."
+            "description": "Current date, or the explicit reference day of a pinned demo."
           }
         },
         "type": "object",
@@ -3939,6 +3951,18 @@
               "cancelled"
             ],
             "title": "Status"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning",
+            "description": "Date checks on the submitted lines."
           }
         },
         "type": "object",

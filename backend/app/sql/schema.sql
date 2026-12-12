@@ -146,7 +146,7 @@ CREATE TABLE assignments (
     CHECK (end_date >= start_date)
 );
 
--- The reference date stays stable between restarts.
+-- Empty for a live clock. An explicit --today pins a reproducible demo.
 CREATE TABLE demo_clock (today date PRIMARY KEY);
 
 CREATE TABLE request_events (
