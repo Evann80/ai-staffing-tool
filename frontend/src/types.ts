@@ -44,23 +44,6 @@ export type ApplyProposalIn = {
   option_key?: string | null;
 };
 
-export type AskIn = {
-  question: string;
-  as_of?: string | null;
-};
-
-export type AssistantAiMeta = {
-  model: string;
-  latency_ms: number;
-  tool_calls: number;
-};
-
-export type AssistantAnswer = {
-  answer: string;
-  sources: Array<string>;
-  ai: AssistantAiMeta;
-};
-
 export type AvailabilitySegment = {
   start_date: string;
   end_date: string;
@@ -157,6 +140,7 @@ export type DraftLine = {
   source_quote: string;
   missing_fields: Array<string>;
   question: string | null;
+  warning?: string | null;
 };
 
 export type DraftSkill = {
@@ -211,7 +195,7 @@ export type LastEvent = {
 
 export type LineAnswerIn = {
   line_id: number;
-  skills?: Array<LineSkillIn> | null;
+  skills?: Array<LineSkillIn>;
   headcount?: number | null;
   fte?: number | null;
   start_date?: string | null;
@@ -257,6 +241,15 @@ export type LineSummary = {
   fte: number | null;
   start_date: string | null;
   end_date: string | null;
+};
+
+export type ManualPlanChange = {
+  line_id: number;
+  start_date?: string | null;
+  end_date?: string | null;
+  headcount?: number | null;
+  fte?: number | null;
+  remote_ok?: boolean | null;
 };
 
 export type Meta = {
@@ -341,7 +334,8 @@ export type PersonSummary = {
 export type PlanChangeDraft = {
   proposal_id: number;
   diff: Array<FieldChange>;
-  ai: AiMeta;
+  ai: AiMeta | null;
+  warning?: string | null;
 };
 
 export type ProposalOutcome = {
@@ -425,6 +419,7 @@ export type RequestList = {
 export type RequestStatusChange = {
   request_id: number;
   status: "submitted" | "needs_info" | "ready_to_staff" | "proposed" | "confirmed" | "cancelled";
+  warning?: string | null;
 };
 
 export type RequestSummary = {

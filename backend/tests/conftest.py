@@ -12,6 +12,13 @@ from app.seed.generate import generate
 from app.seed.load import reset_and_load
 
 
+@pytest.fixture(autouse=True)
+def offline_models(monkeypatch: pytest.MonkeyPatch):
+    """Keep local model configuration and secrets out of the tests."""
+    for key in ("MISTRAL_RECOMMEND_MODEL", "MISTRAL_SMALL_MODEL", "MISTRAL_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+
+
 @pytest.fixture(scope="session")
 def test_url() -> str:
     """Create the test database when required and seed it once per run."""

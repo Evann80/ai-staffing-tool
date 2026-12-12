@@ -16,20 +16,26 @@ from app.seed.load import reset_and_load
 def main() -> None:
     """Read the command line, generate the dataset and load it into the database.
 
-    Options: `--today` is the day the data is built for (default: the current
-    date) and `--seed` picks the dataset (default: 42). Prints the number of rows
-    loaded in each table.
+    By default the application follows the current date. Pass --today to pin
+    a reproducible demo and --seed to select a dataset (default 42).
     """
     parser = argparse.ArgumentParser(description="Reset the database with fictional data.")
-    parser.add_argument("--today", type=date.fromisoformat, default=date.today())
+    parser.add_argument(
+        "--today", type=date.fromisoformat, help="Pin the application date (YYYY-MM-DD)."
+    )
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
-    data = generate(seed=args.seed, today=args.today)
+    reference = args.today or date.today()
+    data = generate(seed=args.seed, today=reference)
+    if args.today is None:
+        # Keep the generated rows but let the application clock advance each day.
+        data.demo_clock.clear()
     with connect() as conn:
         reset_and_load(conn, data)
 
-    print(f"Database reset with data as of {args.today} (seed {args.seed}).")
+    clock = "fixed date" if args.today else "live date"
+    print(f"Database reset with data as of {reference} (seed {args.seed}, {clock}).")
     for table in fields(data):
         print(f"  {table.name:<18} {len(getattr(data, table.name)):>6}")
 

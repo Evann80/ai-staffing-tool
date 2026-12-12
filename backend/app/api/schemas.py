@@ -74,6 +74,7 @@ class RequestStatusChange(BaseModel):
 
     request_id: int
     status: RequestStatus
+    warning: str | None = Field(default=None, description="Date checks on the submitted lines.")
 
 
 class TextIn(BaseModel):
@@ -96,7 +97,7 @@ class Meta(BaseModel):
     """What the front end needs before anything else."""
 
     app_name: str
-    today: date = Field(description='The fictional "today" of the dataset, shown as "As of".')
+    today: date = Field(description='Current date, or the explicit reference day of a pinned demo.')
 
 
 class User(BaseModel):
@@ -447,6 +448,9 @@ class DraftLine(BaseModel):
     source_quote: str = Field(description="The part of the request the line comes from.")
     missing_fields: list[str] = Field(description="Decided by code, not by the model.")
     question: str | None = Field(description="The question to ask for the missing fields.")
+    warning: str | None = Field(
+        default=None, description="Past or out-of-contract dates requiring review."
+    )
 
 
 class Analysis(BaseModel):
@@ -493,7 +497,7 @@ class LineAnswerIn(BaseModel):
     """The fields of one line that an answer fills in. Fields left out do not change."""
 
     line_id: int
-    skills: list[LineSkillIn] | None = None
+    skills: list[LineSkillIn] = Field(default_factory=list)
     headcount: int | None = Field(default=None, gt=0)
     fte: float | None = Field(default=None, gt=0, le=1)
     start_date: date | None = None
@@ -508,12 +512,24 @@ class AnswerIn(BaseModel):
     note: str | None = None
 
 
+class ManualPlanChange(BaseModel):
+    """Reviewed line edits also work without a model key."""
+
+    line_id: int
+    start_date: date | None = None
+    end_date: date | None = None
+    headcount: int | None = Field(default=None, gt=0, le=10000)
+    fte: float | None = Field(default=None, gt=0, le=1)
+    remote_ok: bool | None = None
+
+
 class PlanChangeDraft(BaseModel):
     """A change of plan read by the model, as a list of field changes to confirm."""
 
     proposal_id: int
     diff: list[FieldChange]
-    ai: AiMeta
+    ai: AiMeta | None
+    warning: str | None = None
 
 
 # Staffing Manager: candidates, options, proposals -----------------------------------------
@@ -696,27 +712,6 @@ class Kpis(BaseModel):
     people_staffed: PeopleStaffed
     value_per_fte: ValuePerFte
     unfilled_demand: UnfilledDemand
-
-
-class AskIn(BaseModel):
-    """A question about the KPIs, in plain language."""
-
-    question: str = Field(min_length=1, max_length=1000)
-    as_of: date | None = Field(default=None, description="Defaults to today.")
-
-
-class AssistantAiMeta(AiMeta):
-    """Like `AiMeta`, with the number of tool calls the model made to read the KPI views."""
-
-    tool_calls: int
-
-
-class AssistantAnswer(BaseModel):
-    """A read-only answer that names the KPI views it used."""
-
-    answer: str
-    sources: list[str]
-    ai: AssistantAiMeta
 
 
 # Audit ----------------------------------------------------------------------------------

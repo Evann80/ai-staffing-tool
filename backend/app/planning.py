@@ -1,0 +1,206 @@
+"""Simulate changes on a line and replace only the bookings under review."""
+
+from collections import defaultdict
+from datetime import timedelta
+
+from fastapi import HTTPException
+from psycopg import Connection
+
+from app import flow, matching
+from app.api import schemas as s
+from app.request_actions import validate_line
+from app.requests_data import detail
+
+EDITABLE = {"start_date", "end_date", "fte", "headcount", "region_code", "remote_ok"}
+
+
+def manual_diff(request: s.RequestDetail, body: s.ManualPlanChange) -> list[s.FieldChange]:
+    """Build the same reviewable diff as a natural language change."""
+    line = next((line for line in request.lines if line.line_id == body.line_id), None)
+    if not line:
+        raise HTTPException(422, "Choose a line on this request.")
+    return [
+        s.FieldChange(
+            line_id=line.line_id,
+            line_label=line.label,
+            field=key,
+            before=str(getattr(line, key)) if getattr(line, key) is not None else None,
+            after=str(value),
+        )
+        for key, value in body.model_dump(exclude_none=True, exclude={"line_id"}).items()
+        if value != getattr(line, key)
+    ]
+
+
+def revised_lines(
+    conn: Connection, request: s.RequestDetail, changes: list[s.FieldChange]
+) -> list[tuple[s.RequestLine, s.LineIn]]:
+    """Restrict the proposed changes to editable fields of this request."""
+    edits = defaultdict(dict)
+    for change in changes:
+        if change.field not in EDITABLE or change.after is None:
+            raise HTTPException(422, "This change needs manual review.")
+        edits[change.line_id][change.field] = change.after
+    pairs = []
+    for line in request.lines:
+        if line.line_id not in edits:
+            continue
+        revised = s.LineIn.model_validate({**line.model_dump(), **edits.pop(line.line_id)})
+        validate_line(conn, revised)
+        pairs.append((line, revised))
+    if edits or not pairs:
+        raise HTTPException(422, "Choose a line and specify what should change.")
+    return pairs
+
+
+def stage(conn: Connection, line_id: int, team: list[s.ProposedAssignment]) -> None:
+    """Replace the draft for one line. Keep prior commitments until confirmation."""
+    if not team:
+        raise HTTPException(409, "Choose a staffing option with available people.")
+    conn.execute(
+        "UPDATE assignments SET status='released' WHERE line_id=%s AND status='proposed'",
+        (line_id,),
+    )
+    with conn.cursor() as cur:
+        cur.executemany(
+            """INSERT INTO assignments(line_id,person_id,start_date,end_date,fte,status)
+               VALUES (%s,%s,%s,%s,%s,'proposed')""",
+            [(line_id, a.person_id, a.start_date, a.end_date, a.fte) for a in team],
+        )
+
+
+def shifted_team(line: s.RequestLine, new: s.LineIn) -> list[s.ProposedAssignment]:
+    """Shift handovers with the start, anchoring the last segment to the new end."""
+    team = []
+    if not line.assignments:
+        return team
+    offset = new.start_date - line.start_date
+    for a in line.assignments:
+        if a.status != "confirmed":
+            continue
+        start = a.start_date + offset
+        end = (
+            new.end_date if a.end_date == line.end_date else min(a.end_date + offset, new.end_date)
+        )
+        if start <= end:
+            team.append(
+                s.ProposedAssignment(
+                    person_id=a.person.person_id,
+                    full_name=a.person.full_name,
+                    start_date=start,
+                    end_date=end,
+                    fte=new.fte if a.fte == line.fte else min(new.fte, a.fte),
+                )
+            )
+    return team
+
+
+def change_plan(conn: Connection, request_id: int, user_id: int, payload: dict) -> str:
+    """Apply the approved demand and stage the corresponding bookings for the manager."""
+    request = detail(conn, request_id)
+    if request.status in {"proposed", "needs_info"}:
+        raise HTTPException(409, "Finish the current review before changing the plan.")
+    diff = [s.FieldChange.model_validate(d) for d in payload["diff"]]
+    for line, new in revised_lines(conn, request, diff):
+        conn.execute(
+            """UPDATE request_lines SET start_date=%s,end_date=%s,headcount=%s,fte=%s,
+               region_code=%s,remote_ok=%s WHERE line_id=%s""",
+            (
+                new.start_date,
+                new.end_date,
+                new.headcount,
+                new.fte,
+                new.region_code,
+                new.remote_ok,
+                line.line_id,
+            ),
+        )
+        team = shifted_team(line, new)
+        if line.assignments:
+            if (
+                new.headcount < line.headcount
+                or new.region_code != line.region_code
+                or (line.remote_ok and not new.remote_ok)
+            ):
+                replacements = matching.options(conn, line.line_id)
+                if not replacements:
+                    raise HTTPException(409, "No eligible team for the new constraints.")
+                team = replacements[0].assignments
+            stage(conn, line.line_id, team)
+    status = "proposed" if request.status == "confirmed" else "ready_to_staff"
+    conn.execute("UPDATE staffing_requests SET status=%s WHERE request_id=%s", (status, request_id))
+    flow.record(
+        conn,
+        request_id,
+        user_id,
+        "plan_changed",
+        "Updated the staffing plan",
+        text=payload["text"],
+        diff=diff,
+    )
+    return status
+
+
+def propose_fix(conn: Connection, request: s.RequestDetail) -> dict:
+    """Find a qualified person for the first conflict, preserving all other bookings."""
+    if not request.conflicts:
+        raise HTTPException(409, "No conflicts remain.")
+    gap = request.conflicts[0]
+    line, old = next(
+        (line, a)
+        for line in request.lines
+        for a in line.assignments
+        if a.assignment_id == gap.assignment_id
+    )
+    start, end = gap.start_date, gap.end_date
+    available = matching.replacements(conn, line.line_id, start, end, old.fte)
+    # Candidates ignore the line being replaced. Explicitly protect the other seats.
+    busy = {
+        a.person.person_id
+        for a in line.assignments
+        if a.status == "proposed" and a.start_date <= end and a.end_date >= start
+    }
+    adjacent = {
+        a.person.person_id
+        for a in line.assignments
+        if a.status == "proposed"
+        and (0 < (a.start_date - end).days <= 3 or 0 < (start - a.end_date).days <= 3)
+    }
+    eligible = [c for c in available if c.person.person_id not in busy]
+    if not eligible:
+        raise HTTPException(
+            409, "No single replacement covers this gap. Compare full-line options."
+        )
+    pick = max(eligible, key=lambda c: (c.person.person_id in adjacent, c.score))
+    replacement = s.PersonRef.model_validate(pick.person.model_dump())
+    changes = [
+        s.ConflictFixChange(
+            action=action, assignment_id=aid, person=p, start_date=start, end_date=end, fte=old.fte
+        )
+        for action, aid, p in [("end", old.assignment_id, old.person), ("add", None, replacement)]
+    ]
+    team = []
+    for a in line.assignments:
+        if a.status != "proposed":
+            continue
+        spans = [(a.person, a.start_date, a.end_date)]
+        if a.assignment_id == old.assignment_id:
+            spans = [
+                (old.person, old.start_date, start - timedelta(days=1)),
+                (replacement, start, end),
+                (old.person, end + timedelta(days=1), old.end_date),
+            ]
+        for person, first, last in spans:
+            if first <= last:
+                team.append(
+                    s.ProposedAssignment(
+                        **person.model_dump(), start_date=first, end_date=last, fte=a.fte
+                    )
+                )
+    return {
+        "line_id": line.line_id,
+        "assignments": [a.model_dump(mode="json") for a in team],
+        "changes": [c.model_dump(mode="json") for c in changes],
+        "rationale": f"{replacement.full_name} can cover the affected dates. "
+        "Other assignments stay in place.",
+    }

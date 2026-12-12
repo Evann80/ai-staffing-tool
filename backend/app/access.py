@@ -7,8 +7,16 @@ from psycopg import Connection
 
 
 def today(conn: Connection) -> date:
-    """Return the date chosen by the seed command."""
-    return conn.execute("SELECT today FROM demo_clock").fetchone()[0]
+    """Read the application date for intake, availability and reporting.
+
+    Args:
+        conn: Open connection to the current dataset.
+
+    Returns:
+        The day pinned by an explicit --today, otherwise the server's current date.
+    """
+    pinned = conn.execute("SELECT today FROM demo_clock").fetchone()
+    return pinned[0] if pinned else date.today()
 
 
 def require_role(conn: Connection, user_id: int, *roles: str) -> str:

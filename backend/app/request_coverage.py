@@ -1,0 +1,116 @@
+"""Calculate staffing from confirmed FTE on the customer's working days."""
+
+from collections import defaultdict
+from datetime import date
+from decimal import Decimal
+from itertools import groupby
+
+from psycopg import Connection
+
+from app.api.schemas import LineIn, Staffing, UncoveredPeriod
+
+type Workdays = list[tuple[date, Decimal]]
+
+
+def booked_days(conn: Connection, request_ids: list[int]) -> dict[int, Workdays]:
+    """Read the daily allocation of each line in one query, including empty days.
+
+    Args:
+        conn: Open database connection.
+        request_ids: Requests visible to the caller.
+
+    Returns:
+        Ordered working days and confirmed FTE, grouped by line.
+    """
+    rows = conn.execute(
+        """
+        SELECT l.line_id, d.day, coalesce(sum(a.fte), 0)
+        FROM request_lines l
+        JOIN staffing_requests r USING (request_id)
+        JOIN customers c USING (customer_id)
+        JOIN calendar d ON d.day BETWEEN l.start_date AND l.end_date
+        LEFT JOIN holidays h ON h.country_code = c.country_code AND h.day = d.day
+        LEFT JOIN assignments a ON a.line_id = l.line_id AND a.status = 'confirmed'
+                               AND d.day BETWEEN a.start_date AND a.end_date
+        WHERE l.request_id = ANY(%s) AND d.is_weekday AND h.day IS NULL
+        GROUP BY l.line_id, d.day
+        ORDER BY l.line_id, d.day
+        """,
+        (request_ids,),
+    )
+    days = defaultdict(list)
+    for line_id, day, fte in rows:
+        days[line_id].append((day, fte))
+    return days
+
+
+def line_coverage(line: LineIn, days: Workdays) -> tuple[Staffing, list[UncoveredPeriod]]:
+    """Cap coverage per day and merge identical gaps across consecutive working days.
+
+    Args:
+        line: Demand per seat and number of seats.
+        days: Customer working days with confirmed FTE.
+
+    Returns:
+        Coverage and the periods where demand exceeds confirmed staffing.
+    """
+    staffing = Staffing(
+        state="not_staffed",
+        seats_filled=0,
+        seats_total=line.headcount,
+        covered_fte_days=0,
+        demand_fte_days=None,
+    )
+    if None in (line.headcount, line.fte, line.start_date, line.end_date):
+        return staffing, []
+
+    per_seat = Decimal(str(line.fte))
+    daily_demand = per_seat * line.headcount
+    staffing.demand_fte_days = float(daily_demand * len(days))
+    if not days:
+        return staffing, []
+
+    # A surplus on one day cannot fill a gap on another.
+    covered = [min(daily_demand, booked) for _, booked in days]
+    staffing.covered_fte_days = float(sum(covered))
+    staffing.seats_filled = int(min(covered) // per_seat)
+    if min(covered) == daily_demand:
+        staffing.state = "fully_staffed"
+    elif any(covered):
+        staffing.state = "partially_staffed"
+
+    gaps = []
+    for missing, group in groupby(days, key=lambda row: max(daily_demand - row[1], 0)):
+        if missing:
+            period = list(group)
+            gaps.append(
+                UncoveredPeriod(start_date=period[0][0], end_date=period[-1][0], fte=missing)
+            )
+    return staffing, gaps
+
+
+def request_coverage(lines: list[Staffing]) -> Staffing:
+    """Combine line coverage without assuming an unknown volume is zero.
+
+    Args:
+        lines: One staffing result per line.
+
+    Returns:
+        Total staffing, with unknown totals preserved.
+    """
+    seats = [line.seats_total for line in lines]
+    demand = [line.demand_fte_days for line in lines]
+    state = "not_staffed"
+    if lines and all(line.state == "fully_staffed" for line in lines):
+        state = "fully_staffed"
+    elif any(line.covered_fte_days for line in lines):
+        state = "partially_staffed"
+
+    # The database stores FTE to three decimal places.
+    return Staffing(
+        state=state,
+        seats_filled=sum(line.seats_filled for line in lines),
+        seats_total=None if None in seats else sum(seats),
+        covered_fte_days=round(sum(line.covered_fte_days for line in lines), 3),
+        demand_fte_days=None if None in demand else round(sum(demand), 3),
+    )

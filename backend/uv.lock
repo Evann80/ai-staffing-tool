@@ -448,6 +448,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "holidays" },
+    { name = "httpx2" },
     { name = "psycopg", extra = ["binary"] },
     { name = "python-dotenv" },
     { name = "uvicorn" },
@@ -455,7 +456,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx2" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -464,6 +464,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.167.0" },
     { name = "holidays", specifier = ">=0.110" },
+    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "uvicorn", specifier = ">=0.56.0" },
@@ -471,7 +472,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.7" },
 ]

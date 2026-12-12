@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Staffstral API",
-    "description": "\nStaffing requests, matching and KPIs for an AI services team. All data is fictional.\n\n- Send the id of the user chosen in \"View as\" in the `X-User-Id` header.\n- Dates are ISO strings and both ends of a period are included.\n- `fte` is a fraction of a full-time person, between 0 and 1.\n- A route marked \"model call\" returns a draft. Nothing is written until a person applies it.\n- Until a route is implemented, it returns hand-written example data.\n",
+    "description": "\nStaffing requests, matching and KPIs for an AI services team. All data is fictional.\n\n- Send the id of the user chosen in \"View as\" in the `X-User-Id` header.\n- Dates are ISO strings and both ends of a period are included.\n- `fte` is a fraction of a full-time person, between 0 and 1.\n- Drafts do not reserve capacity. A manager must confirm proposed assignments.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -12,7 +12,7 @@
           "reference"
         ],
         "summary": "Get Meta",
-        "description": "Give the name of the application and the fictional \"today\" of the dataset.\n\nReturns:\n    The values the front end shows in its header.",
+        "description": "Give the application name and current reference date.\n\nReturns:\n    Values shown in the header.",
         "operationId": "get_meta_api_meta_get",
         "responses": {
           "200": {
@@ -34,7 +34,7 @@
           "reference"
         ],
         "summary": "List Users",
-        "description": "List the application accounts, for the \"View as\" selector.\n\nNeeds no `X-User-Id` header: it is how the front end learns which ids exist.\n\nReturns:\n    Every account with its role.",
+        "description": "List accounts for the demo selector without requiring a current user.\n\nReturns:\n    Every account with its id, name and role.",
         "operationId": "list_users_api_users_get",
         "responses": {
           "200": {
@@ -60,7 +60,7 @@
           "reference"
         ],
         "summary": "List Regions",
-        "description": "List the staffing regions.\n\nArgs:\n    user_id: Id of the calling user. Any role.\n\nReturns:\n    The five regions.",
+        "description": "List the staffing regions.\n\nArgs:\n    user_id: Calling user, any role.\n\nReturns:\n    Regions in alphabetical order.",
         "operationId": "list_regions_api_regions_get",
         "parameters": [
           {
@@ -114,7 +114,7 @@
           "reference"
         ],
         "summary": "List Skills",
-        "description": "List the official skills, the only ones a line can ask for.\n\nArgs:\n    user_id: Id of the calling user. Any role.\n\nReturns:\n    Every skill with its category.",
+        "description": "List the official skills a line can ask for.\n\nArgs:\n    user_id: Calling user, any role.\n\nReturns:\n    Every skill with its category.",
         "operationId": "list_skills_api_skills_get",
         "parameters": [
           {
@@ -168,7 +168,7 @@
           "reference"
         ],
         "summary": "List Customers",
-        "description": "List the customers the user can create a request for.\n\nArgs:\n    user_id: Id of the calling user. An account lead gets their own customers, the\n        other roles get all of them.\n\nReturns:\n    The customers, sorted by name.",
+        "description": "List customers visible to the caller.\n\nArgs:\n    user_id: Calling user. Account leads see only their own customers.\n\nReturns:\n    Customers with country and region, sorted by name.",
         "operationId": "list_customers_api_customers_get",
         "parameters": [
           {
@@ -222,7 +222,7 @@
           "reference"
         ],
         "summary": "List Contracts",
-        "description": "List the contracts of a customer, to tie a delivery request to one.\n\nArgs:\n    customer_id: Id of the customer.\n    user_id: Id of the calling user. Any role.\n\nReturns:\n    The contracts of the customer, most recent first.",
+        "description": "List a customer's contracts for a delivery request.\n\nArgs:\n    customer_id: Customer to look up.\n    user_id: Calling user. Account leads can only use their own customers.\n\nReturns:\n    Contracts of the customer, most recent first.",
         "operationId": "list_contracts_api_customers__customer_id__contracts_get",
         "parameters": [
           {
@@ -279,13 +279,272 @@
         }
       }
     },
+    "/api/requests/analyze": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Analyze Request",
+        "description": "Extract editable staffing needs from the account lead's original message.",
+        "operationId": "analyze_request_api_requests_analyze_post",
+        "parameters": [
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalyzeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Analysis"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests/{request_id}/plan-change": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Draft Plan Change",
+        "description": "Preview edits without changing live demand, contracts or reservations.",
+        "operationId": "draft_plan_change_api_requests__request_id__plan_change_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TextIn"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ManualPlanChange"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanChangeDraft"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests/{request_id}/gap-explanation": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Explain Gap",
+        "description": "Report exact uncovered intervals without invoking a model for arithmetic.",
+        "operationId": "explain_gap_api_requests__request_id__gap_explanation_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftText"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/requests/{request_id}/ai-calls": {
+      "get": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "List Ai Calls",
+        "description": "Show timings and usage without prompts, private biographies or model reasoning.",
+        "operationId": "list_ai_calls_api_requests__request_id__ai_calls_get",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AiCall"
+                  },
+                  "title": "Response List Ai Calls Api Requests  Request Id  Ai Calls Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/requests": {
       "get": {
         "tags": [
           "requests"
         ],
         "summary": "List Requests",
-        "description": "List the requests of one queue, with the counters of every queue.\n\nAn account lead only sees the requests of their own customers. They are sorted by\ncreation date, most recent first, for an account lead, and by start date for the\nother roles.\n\nArgs:\n    user_id: Id of the calling user. Account lead and Staffing Manager.\n    queue: Which requests to return. `open` is every request still being processed.\n\nReturns:\n    The counters and the requests.",
+        "description": "List a queue with counters for every queue visible to this user.\n\nArgs:\n    user_id: Account lead or staffing manager.\n    queue: Selected tab. Open includes every request still being processed.\n\nReturns:\n    The counters and requests, newest first for leads and by start date for managers.",
         "operationId": "list_requests_api_requests_get",
         "parameters": [
           {
@@ -353,7 +612,7 @@
           "requests"
         ],
         "summary": "Create Request",
-        "description": "Submit a request with its lines.\n\nCode decides the status: `needs_info` when a required field is missing on a line,\n`ready_to_staff` otherwise.\n\nArgs:\n    body: The request as checked by the account lead.\n    user_id: Id of the calling user. Account lead only.\n\nReturns:\n    The id of the new request and its status.",
+        "description": "Submit a request with the lines checked by its account lead.\n\nArgs:\n    body: Reviewed title, original text, customer, engagement and lines.\n    user_id: Account lead responsible for the customer.\n\nReturns:\n    New request id and status, depending on any remaining missing fields.",
         "operationId": "create_request_api_requests_post",
         "parameters": [
           {
@@ -407,73 +666,13 @@
         }
       }
     },
-    "/api/requests/analyze": {
-      "post": {
-        "tags": [
-          "requests"
-        ],
-        "summary": "Analyze Request",
-        "description": "Turn the free text of a request into structured lines (model call).\n\nThe model splits the text into lines and maps the words to the official skills. Code\nthen decides which fields are missing, and the model words the question to ask.\nNothing is saved except the audit of the model call.\n\nArgs:\n    body: The customer, the type of work and the text typed by the account lead.\n    user_id: Id of the calling user. Account lead only.\n\nReturns:\n    A title and the draft lines, to be checked before submitting.",
-        "operationId": "analyze_request_api_requests_analyze_post",
-        "parameters": [
-          {
-            "name": "x-user-id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-User-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AnalyzeIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Analysis"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/requests/{request_id}": {
       "get": {
         "tags": [
           "requests"
         ],
         "summary": "Get Request",
-        "description": "Give everything the request page shows.\n\nArgs:\n    request_id: Id of the request.\n    user_id: Id of the calling user. An account lead can only open the requests of\n        their own customers.\n\nReturns:\n    The request with its lines, assignments, uncovered periods, conflicts and events.",
+        "description": "Give everything the request page shows.\n\nArgs:\n    request_id: Request to read.\n    user_id: The customer's account lead or a staffing manager.\n\nReturns:\n    Request with its lines, assignments, uncovered periods, conflicts and events.",
         "operationId": "get_request_api_requests__request_id__get",
         "parameters": [
           {
@@ -532,7 +731,7 @@
           "requests"
         ],
         "summary": "Answer Question",
-        "description": "Answer the question of the Staffing Manager by completing lines.\n\nOne answer is one event and one transaction, even when it completes several lines.\nThe status is computed again afterwards.\n\nArgs:\n    request_id: Id of the request.\n    body: The fields completed on each line, and a note.\n    user_id: Id of the calling user. Account lead only.\n\nReturns:\n    The status of the request after the answer.",
+        "description": "Answer a question by completing one or more lines in one transaction.\n\nArgs:\n    request_id: Request awaiting information.\n    body: Fields completed on each line and an optional note.\n    user_id: The customer's account lead.\n\nReturns:\n    Status of the request after the answer.",
         "operationId": "answer_question_api_requests__request_id__answers_post",
         "parameters": [
           {
@@ -601,7 +800,7 @@
           "requests"
         ],
         "summary": "Cancel Request",
-        "description": "Cancel a request and release its assignments.\n\nArgs:\n    request_id: Id of the request.\n    user_id: Id of the calling user. Account lead and Staffing Manager.\n\nReturns:\n    The request, now `cancelled`.",
+        "description": "Cancel a request and release its assignments.\n\nArgs:\n    request_id: Request to cancel.\n    user_id: The customer's account lead or a staffing manager.\n\nReturns:\n    The request, now cancelled.",
         "operationId": "cancel_request_api_requests__request_id__cancel_post",
         "parameters": [
           {
@@ -654,204 +853,13 @@
         }
       }
     },
-    "/api/requests/{request_id}/plan-change": {
-      "post": {
-        "tags": [
-          "requests"
-        ],
-        "summary": "Draft Plan Change",
-        "description": "Read a change of plan written in plain language (model call).\n\nThe model turns the text into field changes on the lines. Nothing changes until the\naccount lead applies the proposal with `POST /proposals/{proposal_id}/apply`.\n\nArgs:\n    request_id: Id of the request.\n    body: The change of plan, as typed.\n    user_id: Id of the calling user. Account lead only.\n\nReturns:\n    A proposal with the list of field changes to confirm.",
-        "operationId": "draft_plan_change_api_requests__request_id__plan_change_post",
-        "parameters": [
-          {
-            "name": "request_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Request Id"
-            }
-          },
-          {
-            "name": "x-user-id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-User-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TextIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlanChangeDraft"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/requests/{request_id}/gap-explanation": {
-      "post": {
-        "tags": [
-          "requests"
-        ],
-        "summary": "Explain Gap",
-        "description": "Explain in one sentence what is not covered on a request (model call).\n\nThe uncovered periods are computed by code. The model only words them.\n\nArgs:\n    request_id: Id of the request.\n    user_id: Id of the calling user. Account lead and Staffing Manager.\n\nReturns:\n    The sentence shown under the staffing badge.",
-        "operationId": "explain_gap_api_requests__request_id__gap_explanation_post",
-        "parameters": [
-          {
-            "name": "request_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Request Id"
-            }
-          },
-          {
-            "name": "x-user-id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-User-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DraftText"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/requests/{request_id}/ai-calls": {
-      "get": {
-        "tags": [
-          "requests"
-        ],
-        "summary": "List Ai Calls",
-        "description": "List the model calls made for a request, for the \"What the AI did\" panel.\n\nArgs:\n    request_id: Id of the request.\n    user_id: Id of the calling user. Any role.\n\nReturns:\n    The calls, oldest first, with model, latency and token counts.",
-        "operationId": "list_ai_calls_api_requests__request_id__ai_calls_get",
-        "parameters": [
-          {
-            "name": "request_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Request Id"
-            }
-          },
-          {
-            "name": "x-user-id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-User-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AiCall"
-                  },
-                  "title": "Response List Ai Calls Api Requests  Request Id  Ai Calls Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/lines/{line_id}/candidates": {
       "get": {
         "tags": [
           "staffing"
         ],
         "summary": "List Candidates",
-        "description": "Rank the people who could staff a line. No model involved: score and dates are code.\n\nArgs:\n    line_id: Id of the line.\n    user_id: Id of the calling user. Staffing Manager only.\n    include_remote: Also list matching people from other regions.\n    start: First day to look at. Defaults to the start of the line. Used to find a\n        replacement for the part of a line that is in conflict.\n    end: Last day to look at. Defaults to the end of the line.\n\nReturns:\n    The candidates, best score first, each with an availability bar over the period.",
+        "description": "Rank profiles and show the daily capacity available for this line.",
         "operationId": "list_candidates_api_lines__line_id__candidates_get",
         "parameters": [
           {
@@ -954,7 +962,7 @@
           "staffing"
         ],
         "summary": "Draft Staffing Options",
-        "description": "Compose two or three ways to staff a line and explain each one (model call).\n\nThe model works from candidates and availability computed by code, and the coverage of\neach option is computed again by code. Nothing is written until an option is applied\nwith `POST /proposals/{proposal_id}/apply`.\n\nArgs:\n    line_id: Id of the line.\n    user_id: Id of the calling user. Staffing Manager only.\n\nReturns:\n    A proposal holding the options.",
+        "description": "Calculate feasible teams, then request an optional evidence-backed recommendation.",
         "operationId": "draft_staffing_options_api_lines__line_id__options_post",
         "parameters": [
           {
@@ -964,6 +972,26 @@
             "schema": {
               "type": "integer",
               "title": "Line Id"
+            }
+          },
+          {
+            "name": "include_remote",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Remote"
+            }
+          },
+          {
+            "name": "recommend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Recommend"
             }
           },
           {
@@ -1013,7 +1041,7 @@
           "staffing"
         ],
         "summary": "Draft Question",
-        "description": "Word the question to ask the account lead about the missing fields (model call).\n\nArgs:\n    request_id: Id of the request.\n    user_id: Id of the calling user. Staffing Manager only.\n\nReturns:\n    A question the Staffing Manager can edit before sending.",
+        "description": "Suggest a question from the fields that the backend knows are missing.",
         "operationId": "draft_question_api_requests__request_id__question_draft_post",
         "parameters": [
           {
@@ -1072,7 +1100,7 @@
           "staffing"
         ],
         "summary": "Ask Question",
-        "description": "Send a question to the account lead. The request moves to `needs_info`.\n\nArgs:\n    request_id: Id of the request.\n    body: The question, as edited by the Staffing Manager.\n    user_id: Id of the calling user. Staffing Manager only.\n\nReturns:\n    The status of the request after the question.",
+        "description": "Ask the account lead to complete the request before staffing starts.",
         "operationId": "ask_question_api_requests__request_id__questions_post",
         "parameters": [
           {
@@ -1141,7 +1169,7 @@
           "staffing"
         ],
         "summary": "Confirm Request",
-        "description": "Confirm the proposed assignments of a request, in one transaction.\n\nRefused while an assignment double-books someone.\n\nArgs:\n    request_id: Id of the request, which must be `proposed`.\n    user_id: Id of the calling user. Staffing Manager only.\n\nReturns:\n    The request, now `confirmed`.",
+        "description": "Confirm all pending lines together, unless someone has become unavailable.",
         "operationId": "confirm_request_api_requests__request_id__confirm_post",
         "parameters": [
           {
@@ -1200,7 +1228,7 @@
           "staffing"
         ],
         "summary": "Draft Conflict Fix",
-        "description": "Propose how to resolve the conflicts of a request (model call).\n\nOnly the part in conflict changes. The conflicts and the replacement candidates are\ncomputed by code.\n\nArgs:\n    request_id: Id of the request.\n    user_id: Id of the calling user. Staffing Manager only.\n\nReturns:\n    A proposal with the changes and the reason, to apply like any other proposal.",
+        "description": "Find a replacement for one conflicting period at a time.",
         "operationId": "draft_conflict_fix_api_requests__request_id__conflict_fix_post",
         "parameters": [
           {
@@ -1259,7 +1287,7 @@
           "staffing"
         ],
         "summary": "Apply Proposal",
-        "description": "Apply a proposal written by a model: the click that approves a write.\n\nIt is the only way a model output reaches the business tables. The proposal is checked\nagain, then applied in one transaction with its event:\n\n- staffing options: the chosen option becomes proposed assignments, and the request\n  moves to `proposed`;\n- change of plan: the lines change, and a confirmed request moves back to `proposed`;\n- conflict fix: the assignments change, and the request stays `proposed`.\n\nArgs:\n    proposal_id: Id of the proposal.\n    body: The option chosen, for a proposal that holds several.\n    user_id: Id of the calling user. The account lead for a change of plan, the\n        Staffing Manager for the others.\n\nReturns:\n    The outcome, and the status of the request afterwards.",
+        "description": "Apply the exact reviewed proposal once.",
         "operationId": "apply_proposal_api_proposals__proposal_id__apply_post",
         "parameters": [
           {
@@ -1328,7 +1356,7 @@
           "staffing"
         ],
         "summary": "Reject Proposal",
-        "description": "Discard a proposal. Nothing else changes.\n\nArgs:\n    proposal_id: Id of the proposal.\n    user_id: Id of the calling user. Whoever could have applied it.\n\nReturns:\n    The outcome, and the unchanged status of the request.",
+        "description": "Discard a pending proposal and keep the current plan intact.",
         "operationId": "reject_proposal_api_proposals__proposal_id__reject_post",
         "parameters": [
           {
@@ -1387,7 +1415,7 @@
           "people"
         ],
         "summary": "Get Person",
-        "description": "Give the profile of a person, with their assignments and weekly load over a period.\n\nArgs:\n    person_id: Id of the person.\n    user_id: Id of the calling user. Staffing Manager only.\n    start: First day of the period. Defaults to today.\n    end: Last day of the period. Defaults to three months after `start`.\n\nReturns:\n    The biography, skills, time off, assignments and load per week.",
+        "description": "Read the selected period, including partial weeks and time off.",
         "operationId": "get_person_api_people__person_id__get",
         "parameters": [
           {
@@ -1480,7 +1508,7 @@
           "leadership"
         ],
         "summary": "Get Kpis",
-        "description": "Give the three KPIs of the dashboard, each read from one SQL view.\n\nArgs:\n    user_id: Id of the calling user. Leadership and Staffing Manager.\n    as_of: The day the KPIs are computed for. Defaults to today.\n    month: First day of the month of the value-per-FTE KPI. Defaults to the month of\n        `as_of`. The unfilled-demand KPI always covers the month after `as_of`.\n\nReturns:\n    People staffed, contract value per staffed FTE, and unfilled demand by region.",
+        "description": "Return current headcount, one month's contract value and next month's shortfall.",
         "operationId": "get_kpis_api_kpis_get",
         "parameters": [
           {
@@ -1541,66 +1569,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Kpis"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/assistant/ask": {
-      "post": {
-        "tags": [
-          "leadership"
-        ],
-        "summary": "Ask Assistant",
-        "description": "Answer a question about the KPIs in plain language (optional feature).\n\nThe model can only read the KPI views. It writes nothing.\n\nArgs:\n    body: The question, and the day to answer for.\n    user_id: Id of the calling user. Leadership only.\n\nReturns:\n    The answer, with the names of the views it was built from.",
-        "operationId": "ask_assistant_api_assistant_ask_post",
-        "parameters": [
-          {
-            "name": "x-user-id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-User-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AskIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AssistantAnswer"
                 }
               }
             }
@@ -1832,85 +1800,6 @@
         "type": "object",
         "title": "ApplyProposalIn",
         "description": "Which option of a proposal to apply. Leave out for a proposal without options."
-      },
-      "AskIn": {
-        "properties": {
-          "question": {
-            "type": "string",
-            "maxLength": 1000,
-            "minLength": 1,
-            "title": "Question"
-          },
-          "as_of": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "As Of",
-            "description": "Defaults to today."
-          }
-        },
-        "type": "object",
-        "required": [
-          "question"
-        ],
-        "title": "AskIn",
-        "description": "A question about the KPIs, in plain language."
-      },
-      "AssistantAiMeta": {
-        "properties": {
-          "model": {
-            "type": "string",
-            "title": "Model"
-          },
-          "latency_ms": {
-            "type": "integer",
-            "title": "Latency Ms"
-          },
-          "tool_calls": {
-            "type": "integer",
-            "title": "Tool Calls"
-          }
-        },
-        "type": "object",
-        "required": [
-          "model",
-          "latency_ms",
-          "tool_calls"
-        ],
-        "title": "AssistantAiMeta",
-        "description": "Like `AiMeta`, with the number of tool calls the model made to read the KPI views."
-      },
-      "AssistantAnswer": {
-        "properties": {
-          "answer": {
-            "type": "string",
-            "title": "Answer"
-          },
-          "sources": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Sources"
-          },
-          "ai": {
-            "$ref": "#/components/schemas/AssistantAiMeta"
-          }
-        },
-        "type": "object",
-        "required": [
-          "answer",
-          "sources",
-          "ai"
-        ],
-        "title": "AssistantAnswer",
-        "description": "A read-only answer that names the KPI views it used."
       },
       "AvailabilitySegment": {
         "properties": {
@@ -2426,6 +2315,18 @@
             ],
             "title": "Question",
             "description": "The question to ask for the missing fields."
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning",
+            "description": "Past or out-of-contract dates requiring review."
           }
         },
         "type": "object",
@@ -2746,17 +2647,10 @@
             "title": "Line Id"
           },
           "skills": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/LineSkillIn"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "items": {
+              "$ref": "#/components/schemas/LineSkillIn"
+            },
+            "type": "array",
             "title": "Skills"
           },
           "headcount": {
@@ -3073,6 +2967,81 @@
         "title": "LineSummary",
         "description": "The volume of one line, enough to write \"2 x 1.0 FTE, 1 Mar to 30 Apr\"."
       },
+      "ManualPlanChange": {
+        "properties": {
+          "line_id": {
+            "type": "integer",
+            "title": "Line Id"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "headcount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headcount"
+          },
+          "fte": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fte"
+          },
+          "remote_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Ok"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line_id"
+        ],
+        "title": "ManualPlanChange",
+        "description": "Reviewed line edits also work without a model key."
+      },
       "Meta": {
         "properties": {
           "app_name": {
@@ -3083,7 +3052,7 @@
             "type": "string",
             "format": "date",
             "title": "Today",
-            "description": "The fictional \"today\" of the dataset, shown as \"As of\"."
+            "description": "Current date, or the explicit reference day of a pinned demo."
           }
         },
         "type": "object",
@@ -3480,7 +3449,25 @@
             "title": "Diff"
           },
           "ai": {
-            "$ref": "#/components/schemas/AiMeta"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
           }
         },
         "type": "object",
@@ -3964,6 +3951,18 @@
               "cancelled"
             ],
             "title": "Status"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning",
+            "description": "Date checks on the submitted lines."
           }
         },
         "type": "object",
