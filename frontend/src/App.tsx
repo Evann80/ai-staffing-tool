@@ -61,7 +61,7 @@ export default function App() {
     <Routes>
       <Route element={layout}>
         <Route index element={<Navigate to={current.home} replace />} />
-        <Route path="requests" element={<RequestsPage {...page} manager={false} />} />
+        <Route path="requests" element={<RequestsPage {...page} manager={false} firstName={current.user.full_name.split(" ")[0]} />} />
         <Route path="requests/new" element={<NewRequestPage {...page} />} />
         <Route path="requests/:id" element={<RequestDetailPage {...page} />} />
         <Route path="queue" element={<RequestsPage {...page} manager />} />

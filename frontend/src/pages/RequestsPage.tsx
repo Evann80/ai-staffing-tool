@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link, useOutletContext } from "react-router";
 import LoadError from "../layout/LoadError";
-import { NavIcon } from "../layout/icons";
-import RequestTable from "../layout/RequestTable";
+import { Sunrise } from "../layout/icons";
+import RequestTable, { LeadRequests } from "../layout/RequestTable";
 import { useApi } from "../layout/useApi";
-import type { QueueCounts, Region, RequestList, RequestSummary } from "../types";
+import type { QueueCounts, Region, RequestList } from "../types";
 
 type Props = {
   userId: number;
   today: string;
   manager: boolean;
+  firstName?: string;
 };
 
 const leadFilters = [
@@ -29,27 +30,18 @@ const managerFilters = [
 
 type Queue = Exclude<keyof QueueCounts, "conflicts">;
 
-function QuestionBanner({ request }: { request: RequestSummary }) {
-  const question = request.pending_question;
-  if (!question) return null;
-  return (
-    <Link
-      to={`/requests/${request.request_id}`}
-      className="group flex items-center gap-3.5 rounded border border-[#ffdd73] bg-[#fffaea] px-4 py-3.5 hover:border-leave"
-    >
-      <span className="hidden size-8 shrink-0 place-items-center rounded bg-needs-info-bg text-needs-info sm:grid">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-          <circle cx="8" cy="8" r="6" />
-          <path d="M8 5v3.5M8 11h.01" strokeLinecap="round" />
-        </svg>
-      </span>
-      <span className="min-w-0 flex-1 wrap-anywhere">
-        <strong className="font-semibold">{request.customer.name} needs your answer.</strong>{" "}
-        <span className="text-muted">{question.asked_by} asked “{question.text}”</span>
-      </span>
-      <span className="font-medium whitespace-nowrap text-action group-hover:text-action-hover">Answer →</span>
-    </Link>
-  );
+function overview(counts: QueueCounts, manager: boolean) {
+  if (manager) {
+    return counts.conflicts
+      ? `${counts.conflicts} ${counts.conflicts === 1 ? "request has" : "requests have"} a staffing conflict. Review before confirming.`
+      : "Find teams and review proposed assignments across all regions.";
+  }
+  if (!counts.all) return "Describe the team you need to get started.";
+  if (!counts.open) return "You have no open requests.";
+  if (counts.needs_info) return `${counts.needs_info} ${counts.needs_info === 1 ? "request needs" : "requests need"} more information.`;
+  return counts.open === 1
+    ? "One request is with the staffing team. No replies needed."
+    : `${counts.open} requests are with the staffing team. No replies needed.`;
 }
 
 type FiltersProps = {
@@ -69,10 +61,10 @@ function ManagerFilters({ counts, queue, onSelect }: FiltersProps) {
             type="button"
             aria-pressed={id === queue}
             onClick={() => onSelect(id === queue ? "open" : id)}
-            className="flex cursor-pointer flex-col gap-0.5 rounded-md border border-line bg-surface px-4 py-3.5 text-left hover:border-input aria-pressed:border-action aria-pressed:bg-action-tint"
+            className="surface flex flex-col gap-1 px-5 py-4 text-left hover:border-action aria-pressed:border-action aria-pressed:bg-action-tint"
           >
             <span className={`text-[13px] font-medium ${color}`}>{label}</span>
-            <span className="font-mono text-[26px] font-semibold">{counts[id]}</span>
+            <span className="font-mono text-2xl font-medium">{counts[id]}</span>
             {id === "to_approve" && counts.conflicts > 0 && (
               <span className="text-[12px] font-medium text-conflict">{counts.conflicts} with a conflict</span>
             )}
@@ -80,9 +72,9 @@ function ManagerFilters({ counts, queue, onSelect }: FiltersProps) {
         ))}
       </div>
       <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-[15px] font-semibold">
+        <h2 className="section-title">
           {selected?.label ?? "All open requests"}{" "}
-          <span className="font-normal text-muted">· {counts[queue]}, by start date</span>
+          <span className="text-sm font-normal text-muted">· {counts[queue]}, by start date</span>
         </h2>
         {selected && (
           <button type="button" className="cursor-pointer text-[13px] font-medium text-action hover:text-action-hover" onClick={() => onSelect("open")}>
@@ -96,23 +88,23 @@ function ManagerFilters({ counts, queue, onSelect }: FiltersProps) {
 
 function LeadFilters({ counts, queue, onSelect }: FiltersProps) {
   return (
-    <div role="group" aria-label="Filter requests" className="flex flex-wrap gap-1.5">
+    <div role="group" aria-label="Filter requests" className="flex flex-wrap gap-x-6 border-b border-line">
       {leadFilters.map(({ id, label }) => (
         <button
           key={id}
           type="button"
           aria-pressed={id === queue}
           onClick={() => onSelect(id)}
-          className="min-h-[34px] cursor-pointer rounded-[3px] border border-input bg-surface px-3 text-[13px] text-ink-soft hover:border-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-white"
+          className="filter"
         >
-          {label} · {counts[id]}
+          {label} <span className="font-mono text-xs">{counts[id]}</span>
         </button>
       ))}
     </div>
   );
 }
 
-export default function RequestsPage({ userId, today, manager }: Props) {
+export default function RequestsPage({ userId, today, manager, firstName }: Props) {
   const [queue, setQueue] = useState<Queue>(manager ? "open" : "all");
   const list = useApi<RequestList>(userId, `/requests?queue=${queue}`);
   const regions = useApi<Region[]>(userId, manager ? "/regions" : null);
@@ -126,31 +118,34 @@ export default function RequestsPage({ userId, today, manager }: Props) {
   }, [manager, counts, setOpenCount]);
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-[24px] font-semibold tracking-[-0.02em]">{manager ? "Requests" : "My requests"}</h1>
-          <p className="mt-1 text-muted">
-            {manager ? "Everything waiting on you, across all regions." : "Staffing requests for your customers."}
-          </p>
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-5 sm:mt-2">
+        <div className="flex items-center gap-4">
+          {!manager && <Sunrise />}
+          <div>
+            <h1 className="page-title">{manager ? "Staffing requests" : `Hi, ${firstName}.`}</h1>
+            {counts && <p className="mt-2 text-base text-muted">{overview(counts, manager)}</p>}
+          </div>
         </div>
         {!manager && (
-          <Link to="/requests/new" className="inline-flex min-h-10 items-center gap-2 rounded bg-action px-4 font-medium text-white hover:bg-action-hover">
-            <NavIcon name="new" /> New request
+          <Link to="/requests/new" className="btn btn-primary px-5 py-3">
+            <svg width="17" height="17" viewBox="0 0 18 18" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d="M9 2v14M2 9h14" />
+            </svg>
+            New request
           </Link>
         )}
       </div>
-      {!manager && rows?.map((row) => row.pending_question && <QuestionBanner key={row.request_id} request={row} />)}
       {counts && <Filters counts={counts} queue={queue} onSelect={setQueue} />}
       {list.loading && <p role="status" className="text-muted">Loading requests…</p>}
       {list.error && <LoadError message={list.error} retry={list.retry} />}
       {rows && (rows.length === 0 ? (
-        <p role="status" className="rounded-md border border-line bg-surface px-6 py-12 text-center text-muted">
+        <p role="status" className="surface px-6 py-12 text-center text-muted">
           {queue === "all" ? "No requests yet. Create a new request to get started." : "No requests in this view."}
         </p>
-      ) : (
+      ) : manager ? (
         <RequestTable requests={rows} manager={manager} regions={regions.data ?? []} today={today} />
-      ))}
+      ) : <LeadRequests requests={rows} today={today} />)}
     </div>
   );
 }

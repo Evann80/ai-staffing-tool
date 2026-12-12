@@ -7,41 +7,37 @@
 @import "@fontsource/dm-mono/400.css";
 @import "@fontsource/dm-mono/500.css";
 
-/*
- * Design tokens from the validated mockup, read from mistral.ai's stylesheets.
- * Each one becomes a Tailwind utility: --color-page gives bg-page, text-page, border-page.
- */
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "DM Mono", ui-monospace, monospace;
 
   /* Surfaces, borders and text */
-  --color-page: #f5f4ef;
-  --color-surface: #fbfbf8;
-  --color-line: #e4e3de;
-  --color-line-soft: #ebe9e0;
-  --color-input: #c9c9c4;
-  --color-ink: #18181b;
+  --color-page: #f8f7f2;
+  --color-surface: #fffefa;
+  --color-line: #e6e2d9;
+  --color-line-soft: #ece9e2;
+  --color-input: #d8d3c9;
+  --color-ink: #25221e;
   --color-ink-soft: #3b3931;
-  --color-muted: #545248;
+  --color-muted: #6b655d;
 
-  /* Brand: orange for marks and bars, a darker orange for buttons and links (contrast with white text 5.3:1) */
+  /* Brand: orange for marks and bars, a darker orange for buttons and links */
   --color-brand: #fa500f;
-  --color-action: #c23700;
+  --color-action: #bb390d;
   --color-action-hover: #9e2d00;
-  --color-action-tint: #fff0eb;
+  --color-action-tint: #fff5e9;
 
   /* Request statuses: background and text */
   --color-needs-info-bg: #fff4d2;
   --color-needs-info: #7b5401;
-  --color-ready-bg: #e0efff;
-  --color-ready: #044298;
-  --color-proposed-bg: #f7e7fd;
-  --color-proposed: #7a2694;
+  --color-ready-bg: #e8f0fd;
+  --color-ready: #25548b;
+  --color-proposed-bg: #f3e8fa;
+  --color-proposed: #794a86;
   --color-confirmed-bg: #ddf8ee;
-  --color-confirmed: #055737;
-  --color-cancelled-bg: #ebe9e0;
-  --color-cancelled: #545248;
+  --color-confirmed: #19664c;
+  --color-cancelled-bg: #ece9e2;
+  --color-cancelled: #6b655d;
   --color-conflict-bg: #fff1f0;
   --color-conflict: #ad0e00;
   --color-conflict-line: #ffbeb9;
@@ -56,32 +52,71 @@
 
 @layer base {
   body {
-    @apply bg-page font-sans text-sm leading-[1.45] text-ink antialiased;
+    @apply bg-page font-sans text-[15px] leading-normal text-ink antialiased tabular-nums;
   }
 
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-action;
   }
+
+  button:enabled, summary, select:enabled {
+    cursor: pointer;
+  }
+
+  button, a {
+    transition: color 140ms, background-color 140ms, border-color 140ms;
+  }
 }
 
 @layer components {
+  .page-title {
+    @apply text-[clamp(28px,3vw,39px)] leading-[1.16] font-semibold tracking-[-0.043em];
+  }
+  .request-title {
+    @apply text-[27px] leading-tight font-semibold tracking-[-0.035em] sm:text-[32px];
+  }
+  .section-title {
+    @apply text-xl font-semibold tracking-[-0.025em];
+  }
+  .surface {
+    @apply rounded-[15px] border border-line bg-surface;
+    box-shadow: 0 2px 3px #30210803, 0 6px 18px #3d2c0f03;
+  }
+  .btn {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-[9px] px-4 py-2 text-sm font-semibold;
+  }
+  .btn-primary {
+    @apply bg-action text-white shadow-sm enabled:hover:bg-action-hover;
+  }
+  a.btn-primary:hover {
+    @apply bg-action-hover;
+  }
+  .btn-secondary {
+    @apply border border-input bg-surface enabled:hover:bg-page;
+  }
+  .btn:disabled {
+    @apply bg-line-soft text-muted shadow-none;
+  }
+  .text-action-link {
+    @apply text-sm font-semibold text-action hover:text-action-hover hover:underline disabled:text-muted disabled:no-underline;
+  }
+  .field {
+    @apply min-h-[42px] min-w-0 rounded-lg border border-input bg-white px-2.5 text-sm font-normal text-ink disabled:bg-page disabled:text-muted;
+  }
+  .filter {
+    @apply flex items-center gap-2 border-b-2 border-transparent py-3 text-sm font-medium whitespace-nowrap text-muted hover:text-ink;
+    @apply aria-pressed:border-action aria-pressed:font-semibold aria-pressed:text-action;
+  }
   .request-table {
-    @apply border-separate border-spacing-0 text-left;
+    @apply w-full border-separate border-spacing-0 text-left text-sm;
   }
-
   .request-table thead th {
-    @apply border-b border-line-soft bg-page px-4 py-[11px] font-mono text-[11px] font-medium tracking-[0.04em] text-muted uppercase;
+    @apply px-5 py-3.5 text-[13px] font-medium text-muted;
   }
-
   .request-table tbody tr {
     @apply relative hover:bg-action-tint focus-within:bg-action-tint;
   }
-
   .request-table tbody :is(th, td) {
-    @apply px-4 py-[13px] align-middle font-normal wrap-anywhere;
-  }
-
-  .request-table tbody tr:not(:last-child) :is(th, td) {
-    @apply border-b border-line-soft;
+    @apply border-t border-line-soft px-5 py-3.5 align-middle font-normal wrap-anywhere;
   }
 }

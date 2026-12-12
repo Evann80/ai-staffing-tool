@@ -2,18 +2,12 @@ import type { User } from "./types";
 
 export type Role = User["role"];
 
-export type NavItem = {
-  label: string;
-  path: string;
-  icon: "requests" | "new" | "queue" | "overview";
-};
-
 type RoleConfig = {
   id: Role;
   label: string;
   defaultName: string;
   home: string;
-  nav: NavItem[];
+  section: string;
 };
 
 export type DemoRole = RoleConfig & { accounts: User[]; user?: User };
@@ -24,24 +18,21 @@ export const ROLES: RoleConfig[] = [
     label: "Account Lead",
     defaultName: "Claire Vasseur",
     home: "/requests",
-    nav: [
-      { label: "My requests", path: "/requests", icon: "requests" },
-      { label: "New request", path: "/requests/new", icon: "new" },
-    ],
+    section: "My requests",
   },
   {
     id: "staffing_manager",
     label: "Staffing Manager",
     defaultName: "Sofia Lindqvist",
     home: "/queue",
-    nav: [{ label: "Requests", path: "/queue", icon: "queue" }],
+    section: "Requests",
   },
   {
     id: "leadership",
     label: "Leadership",
     defaultName: "Marc Aubry",
     home: "/overview",
-    nav: [{ label: "Overview", path: "/overview", icon: "overview" }],
+    section: "Overview",
   },
 ];
 
