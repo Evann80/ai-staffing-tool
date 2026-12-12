@@ -256,14 +256,14 @@ def write_bio(
         skills: Level of the person in each skill, by skill name.
 
     Returns:
-        Two sentences giving the role, the city and the two strongest skills.
+        Role, location, strongest skills and a concrete example of previous work.
     """
     best = sorted(skills, key=lambda name: -skills[name])[:2]
     low, high = ref.YEARS_OF_EXPERIENCE[seniority]
     return (
         f"{seniority.capitalize()} {job_title} based in {city}, "
         f"{rng.randint(low, high)} years of experience. "
-        f"Strongest in {best[0]} and {best[1]}."
+        f"Strongest in {best[0]} and {best[1]}. {ref.EXPERIENCE[best[0]]}"
     )
 
 

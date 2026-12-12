@@ -135,7 +135,7 @@ SKILLS = [
     (
         "Use-case discovery",
         "consulting",
-        "Workshops with business teams to find and prioritise AI use cases.",
+        "Scoping projects, gathering requirements and prioritising use cases in workshops.",
     ),
     (
         "Solution architecture",
@@ -517,4 +517,40 @@ ACCOUNT_LEADS = {
     "DACH": ("Katrin Vogel", "Matthias Engel"),
     "NA": ("Rachel Stein", "Andre Coleman"),
     "APAC": ("Mei Lin Chua", "Kenji Arai"),
+}
+
+# Fictional work predating the calendar. Give the profile reviewer evidence
+# beyond skill labels without drawing more random numbers and moving bookings.
+EXPERIENCE = {
+    "Retrieval-augmented generation": "Linked support answers to passages in product manuals.",
+    "Agent design": "Connected a service assistant to order tracking and escalation tools.",
+    "LLM fine-tuning": "Adapted a small model to classify replies in a contact centre.",
+    "LLM evaluation": "Built a bilingual test set for customer service with human reviewers.",
+    "Prompt engineering": "Made a claims assistant return validated fields for each case.",
+    "Classical machine learning": "Modelled customer churn from subscription histories.",
+    "Computer vision": "Detected surface defects in images from an assembly line.",
+    "Document AI": "Extracted line items and totals from scanned supplier invoices.",
+    "Speech and audio": "Transcribed multilingual calls and separated speakers for review.",
+    "Code generation": "Built a code search tool for a team migrating legacy services.",
+    "Python backend": "Built an asynchronous API for long-running document processing jobs.",
+    "Data engineering": "Reconciled store transactions with daily inventory snapshots.",
+    "MLOps": "Set up canary releases and drift monitoring for a pricing model.",
+    "On-premise deployment": "Deployed a language model in an offline customer data centre.",
+    "Cloud infrastructure": "Set up isolated cloud environments for model evaluation.",
+    "GPU inference optimisation": "Tuned batching to cut latency during peak chat traffic.",
+    "Vector search": "Combined keyword and semantic search for a parts catalogue.",
+    "Frontend engineering": "Built a review interface for low-confidence invoice fields.",
+    "Security and compliance": "Mapped document access rights to internal search results.",
+    "Use-case discovery": "Ran workshops to prioritise automation opportunities in operations.",
+    "Solution architecture": "Designed the integration of a knowledge assistant with a CRM.",
+    "Technical pre-sales": "Prototyped document search for a prospective customer.",
+    "Executive communication": "Presented a pilot business case to a steering committee.",
+    "Project management": "Coordinated a staged rollout across three business units.",
+    "Training and enablement": "Taught support teams to review and improve model answers.",
+    "Financial services": "Worked with insurance adjusters on claims intake.",
+    "Energy and utilities": "Worked with grid operators on daily metering reports.",
+    "Manufacturing": "Helped factory planners identify production bottlenecks.",
+    "Retail and consumer goods": "Helped buyers review stock levels across stores.",
+    "Public sector and defence": "Worked with municipal teams on public service enquiries.",
+    "Healthcare and life sciences": "Helped hospital administrators organise referrals.",
 }
