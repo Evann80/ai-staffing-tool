@@ -1,22 +1,16 @@
-"""Staffing requests: lists, the request page, and what the account lead can do."""
+"""Staffing request queues, request pages and account lead actions."""
 
 from fastapi import APIRouter
 
-from app.api import examples
+from app import access, db, request_actions, requests_data
 from app.api.identity import UserId
 from app.api.schemas import (
-    AiCall,
-    Analysis,
-    AnalyzeIn,
     AnswerIn,
-    DraftText,
     NewRequestIn,
-    PlanChangeDraft,
     Queue,
     RequestDetail,
     RequestList,
     RequestStatusChange,
-    TextIn,
 )
 
 router = APIRouter(tags=["requests"])
@@ -24,55 +18,35 @@ router = APIRouter(tags=["requests"])
 
 @router.get("/requests")
 def list_requests(user_id: UserId, queue: Queue = "open") -> RequestList:
-    """List the requests of one queue, with the counters of every queue.
-
-    An account lead only sees the requests of their own customers. They are sorted by
-    creation date, most recent first, for an account lead, and by start date for the
-    other roles.
+    """List a queue with counters for every queue visible to this user.
 
     Args:
-        user_id: Id of the calling user. Account lead and Staffing Manager.
-        queue: Which requests to return. `open` is every request still being processed.
+        user_id: Account lead or staffing manager.
+        queue: Selected tab. Open includes every request still being processed.
 
     Returns:
-        The counters and the requests.
+        The counters and requests, newest first for leads and by start date for managers.
     """
-    return examples.REQUEST_LIST
-
-
-@router.post("/requests/analyze")
-def analyze_request(body: AnalyzeIn, user_id: UserId) -> Analysis:
-    """Turn the free text of a request into structured lines (model call).
-
-    The model splits the text into lines and maps the words to the official skills. Code
-    then decides which fields are missing, and the model words the question to ask.
-    Nothing is saved except the audit of the model call.
-
-    Args:
-        body: The customer, the type of work and the text typed by the account lead.
-        user_id: Id of the calling user. Account lead only.
-
-    Returns:
-        A title and the draft lines, to be checked before submitting.
-    """
-    return examples.ANALYSIS
+    with db.connect() as conn:
+        role = access.require_role(conn, user_id, "account_lead", "staffing_manager")
+        owner_id = user_id if role == "account_lead" else None
+        return requests_data.list_requests(conn, owner_id, queue)
 
 
 @router.post("/requests", status_code=201)
 def create_request(body: NewRequestIn, user_id: UserId) -> RequestStatusChange:
-    """Submit a request with its lines.
-
-    Code decides the status: `needs_info` when a required field is missing on a line,
-    `ready_to_staff` otherwise.
+    """Submit a request with the lines checked by its account lead.
 
     Args:
-        body: The request as checked by the account lead.
-        user_id: Id of the calling user. Account lead only.
+        body: Reviewed title, original text, customer, engagement and lines.
+        user_id: Account lead responsible for the customer.
 
     Returns:
-        The id of the new request and its status.
+        New request id and status, depending on any remaining missing fields.
     """
-    return RequestStatusChange(request_id=105, status="needs_info")
+    with db.connect() as conn:
+        access.require_role(conn, user_id, "account_lead")
+        return request_actions.create(conn, user_id, body)
 
 
 @router.get("/requests/{request_id}")
@@ -80,34 +54,32 @@ def get_request(request_id: int, user_id: UserId) -> RequestDetail:
     """Give everything the request page shows.
 
     Args:
-        request_id: Id of the request.
-        user_id: Id of the calling user. An account lead can only open the requests of
-            their own customers.
+        request_id: Request to read.
+        user_id: The customer's account lead or a staffing manager.
 
     Returns:
-        The request with its lines, assignments, uncovered periods, conflicts and events.
+        Request with its lines, assignments, uncovered periods, conflicts and events.
     """
-    if request_id == examples.CORWEN_REQUEST_ID:
-        return examples.CORWEN_DETAIL
-    return examples.ORVANE_DETAIL
+    with db.connect() as conn:
+        access.request_role(conn, user_id, request_id, "account_lead", "staffing_manager")
+        return requests_data.detail(conn, request_id)
 
 
 @router.post("/requests/{request_id}/answers")
 def answer_question(request_id: int, body: AnswerIn, user_id: UserId) -> RequestStatusChange:
-    """Answer the question of the Staffing Manager by completing lines.
-
-    One answer is one event and one transaction, even when it completes several lines.
-    The status is computed again afterwards.
+    """Answer a question by completing one or more lines in one transaction.
 
     Args:
-        request_id: Id of the request.
-        body: The fields completed on each line, and a note.
-        user_id: Id of the calling user. Account lead only.
+        request_id: Request awaiting information.
+        body: Fields completed on each line and an optional note.
+        user_id: The customer's account lead.
 
     Returns:
-        The status of the request after the answer.
+        Status of the request after the answer.
     """
-    return RequestStatusChange(request_id=request_id, status="ready_to_staff")
+    with db.connect() as conn:
+        access.request_role(conn, user_id, request_id, "account_lead")
+        return request_actions.answer(conn, request_id, user_id, body)
 
 
 @router.post("/requests/{request_id}/cancel")
@@ -115,58 +87,12 @@ def cancel_request(request_id: int, user_id: UserId) -> RequestStatusChange:
     """Cancel a request and release its assignments.
 
     Args:
-        request_id: Id of the request.
-        user_id: Id of the calling user. Account lead and Staffing Manager.
+        request_id: Request to cancel.
+        user_id: The customer's account lead or a staffing manager.
 
     Returns:
-        The request, now `cancelled`.
+        The request, now cancelled.
     """
-    return RequestStatusChange(request_id=request_id, status="cancelled")
-
-
-@router.post("/requests/{request_id}/plan-change")
-def draft_plan_change(request_id: int, body: TextIn, user_id: UserId) -> PlanChangeDraft:
-    """Read a change of plan written in plain language (model call).
-
-    The model turns the text into field changes on the lines. Nothing changes until the
-    account lead applies the proposal with `POST /proposals/{proposal_id}/apply`.
-
-    Args:
-        request_id: Id of the request.
-        body: The change of plan, as typed.
-        user_id: Id of the calling user. Account lead only.
-
-    Returns:
-        A proposal with the list of field changes to confirm.
-    """
-    return examples.PLAN_CHANGE_DRAFT
-
-
-@router.post("/requests/{request_id}/gap-explanation")
-def explain_gap(request_id: int, user_id: UserId) -> DraftText:
-    """Explain in one sentence what is not covered on a request (model call).
-
-    The uncovered periods are computed by code. The model only words them.
-
-    Args:
-        request_id: Id of the request.
-        user_id: Id of the calling user. Account lead and Staffing Manager.
-
-    Returns:
-        The sentence shown under the staffing badge.
-    """
-    return examples.GAP_EXPLANATION
-
-
-@router.get("/requests/{request_id}/ai-calls")
-def list_ai_calls(request_id: int, user_id: UserId) -> list[AiCall]:
-    """List the model calls made for a request, for the "What the AI did" panel.
-
-    Args:
-        request_id: Id of the request.
-        user_id: Id of the calling user. Any role.
-
-    Returns:
-        The calls, oldest first, with model, latency and token counts.
-    """
-    return examples.AI_CALLS
+    with db.connect() as conn:
+        access.request_role(conn, user_id, request_id, "account_lead", "staffing_manager")
+        return request_actions.cancel(conn, request_id, user_id)

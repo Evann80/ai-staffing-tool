@@ -1,149 +1,234 @@
-"""Exercise the API payload contract and its generated frontend types."""
+"""Contract checks and end-to-end flows against the isolated Postgres test database."""
 
+from datetime import date
+
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api.export_openapi import OPENAPI_FILE, contract_as_json
 from app.api.export_types import TYPES_FILE, contract_as_types
 from app.api.main import app
+from app.seed.generate import generate
+from app.seed.load import reset_and_load
 
-client = TestClient(app, headers={"X-User-Id": "1"})
-
-NEW_REQUEST = {
-    "customer_id": 43,
-    "contract_id": 91,
-    "engagement_type": "delivery",
-    "title": "Orvane Energy: Load forecasting pilot",
-    "raw_text": "Two people who know time series analysis, from 1 March to 30 April.",
-    "lines": [
-        {
-            "label": "Time series delivery",
-            "headcount": 2,
-            "fte": 1.0,
-            "start_date": "2027-03-01",
-            "end_date": "2027-04-30",
-            "region_code": "FR",
-            "skills": [{"skill_id": 4, "required": True, "min_level": 2}],
-        },
-        # A line can be submitted with unknown fields: the request then needs information.
-        {"label": "Scoping", "headcount": 1, "skills": [{"skill_id": 19}]},
-    ],
-}
-ANALYZE = {
-    "customer_id": 43,
-    "contract_id": None,
-    "engagement_type": "delivery",
-    "raw_text": "Two people who know time series analysis, from 1 March to 30 April.",
-}
-ANSWER = {"lines": [{"line_id": 268, "fte": 0.5, "start_date": "2027-02-15"}], "note": "Half time."}
-
-# One call per route of the contract: (method, route) -> (URL to call, JSON body).
-CALLS = {
-    ("GET", "/api/meta"): ("/api/meta", None),
-    ("GET", "/api/users"): ("/api/users", None),
-    ("GET", "/api/regions"): ("/api/regions", None),
-    ("GET", "/api/skills"): ("/api/skills", None),
-    ("GET", "/api/customers"): ("/api/customers", None),
-    ("GET", "/api/customers/{customer_id}/contracts"): ("/api/customers/43/contracts", None),
-    ("GET", "/api/requests"): ("/api/requests?queue=open_seats", None),
-    ("POST", "/api/requests"): ("/api/requests", NEW_REQUEST),
-    ("POST", "/api/requests/analyze"): ("/api/requests/analyze", ANALYZE),
-    ("GET", "/api/requests/{request_id}"): ("/api/requests/105", None),
-    ("GET", "/api/requests/{request_id}/ai-calls"): ("/api/requests/105/ai-calls", None),
-    ("POST", "/api/requests/{request_id}/answers"): ("/api/requests/105/answers", ANSWER),
-    ("POST", "/api/requests/{request_id}/cancel"): ("/api/requests/105/cancel", None),
-    ("POST", "/api/requests/{request_id}/plan-change"): (
-        "/api/requests/102/plan-change",
-        {"text": "The customer wants to extend the pilot by two weeks."},
-    ),
-    ("POST", "/api/requests/{request_id}/gap-explanation"): (
-        "/api/requests/105/gap-explanation",
-        None,
-    ),
-    ("GET", "/api/lines/{line_id}/candidates"): (
-        "/api/lines/267/candidates?include_remote=true&start=2027-03-01&end=2027-03-19",
-        None,
-    ),
-    ("POST", "/api/lines/{line_id}/options"): ("/api/lines/267/options", None),
-    ("POST", "/api/requests/{request_id}/question-draft"): (
-        "/api/requests/100/question-draft",
-        None,
-    ),
-    ("POST", "/api/requests/{request_id}/questions"): (
-        "/api/requests/100/questions",
-        {"text": "How many people do you need, and until when?"},
-    ),
-    ("POST", "/api/requests/{request_id}/confirm"): ("/api/requests/105/confirm", None),
-    ("POST", "/api/requests/{request_id}/conflict-fix"): ("/api/requests/102/conflict-fix", None),
-    ("POST", "/api/proposals/{proposal_id}/apply"): (
-        "/api/proposals/11/apply",
-        {"option_key": "A"},
-    ),
-    ("POST", "/api/proposals/{proposal_id}/reject"): ("/api/proposals/11/reject", None),
-    ("GET", "/api/people/{person_id}"): ("/api/people/409?start=2027-03-01&end=2027-05-31", None),
-    ("GET", "/api/kpis"): ("/api/kpis?as_of=2026-12-11&month=2026-12-01", None),
-}
+manager = TestClient(app, headers={"X-User-Id": "1"})
+lead = TestClient(app, headers={"X-User-Id": "3"})
+leadership = TestClient(app, headers={"X-User-Id": "2"})
 
 
-def routes_of_the_contract() -> set[tuple[str, str]]:
-    """List the routes the application declares.
-
-    Returns:
-        One (method, path) pair per route, for example ("GET", "/api/kpis").
-    """
-    paths = app.openapi()["paths"]
-    return {(method.upper(), path) for path, methods in paths.items() for method in methods}
-
-
-def test_every_route_is_exercised_below() -> None:
-    assert set(CALLS) == routes_of_the_contract()
+@pytest.fixture
+def database(test_url, monkeypatch):
+    """Use real commits across HTTP calls, restoring the fixture afterwards."""
+    monkeypatch.setenv("DATABASE_URL", test_url)
+    monkeypatch.setenv("MISTRAL_API_KEY", "")
+    with psycopg.connect(test_url, autocommit=True) as db:
+        try:
+            yield db
+        finally:
+            reset_and_load(db, generate(42, date(2026, 12, 11)))
 
 
-@pytest.mark.parametrize("method, route", sorted(CALLS))
-def test_route_answers_with_its_documented_shape(conn, method: str, route: str) -> None:
-    url, body = CALLS[(method, route)]
-    response = client.request(method, url, json=body)
-    # FastAPI checks every answer against the schema of the route before sending it.
-    assert response.status_code in (200, 201), response.text
-    assert response.json() is not None
+def test_contract_files_are_current():
+    assert OPENAPI_FILE.read_text() == contract_as_json()
+    assert TYPES_FILE.read_text() == contract_as_types()
 
 
-def test_a_call_without_user_is_refused() -> None:
-    response = TestClient(app).get("/api/requests")
-    assert response.status_code == 401
-    assert response.json() == {"detail": "Send the X-User-Id header."}
-
-
-def test_the_user_list_needs_no_user() -> None:
-    assert TestClient(app).get("/api/users").status_code == 200
-
-
-def test_an_empty_request_text_is_refused() -> None:
-    response = client.post("/api/requests/analyze", json={**ANALYZE, "raw_text": ""})
-    assert response.status_code == 422
-
-
-def test_an_fte_above_one_is_refused() -> None:
-    line = {**NEW_REQUEST["lines"][0], "fte": 1.5}
-    response = client.post("/api/requests", json={**NEW_REQUEST, "lines": [line]})
-    assert response.status_code == 422
-
-
-def test_an_unknown_queue_is_refused() -> None:
-    assert client.get("/api/requests?queue=everything").status_code == 422
-
-
-def test_the_example_with_a_conflict_is_reachable() -> None:
-    request = client.get("/api/requests/102").json()
-    assert request["status"] == "proposed"
-    assert request["conflicts"][0]["person"]["full_name"] == "Oliver Whitfield"
-
-
-def test_the_committed_contract_is_up_to_date() -> None:
-    assert OPENAPI_FILE.read_text() == contract_as_json(), (
-        "Run: uv run python -m app.api.export_openapi"
+def test_authentication_and_validation():
+    assert TestClient(app).get("/api/requests").status_code == 401
+    assert lead.get("/api/requests?queue=unknown").status_code == 422
+    body = {"customer_id": 1, "contract_id": None, "engagement_type": "pre_sales", "raw_text": ""}
+    assert lead.post("/api/requests/analyze", json=body).status_code == 422
+    assert (
+        lead.post(
+            "/api/requests",
+            json={**body, "title": "Test", "lines": [{"label": "test", "fte": 1.5, "skills": []}]},
+        ).status_code
+        == 422
     )
 
 
-def test_types_are_current() -> None:
-    assert TYPES_FILE.read_text() == contract_as_types()
+def post(client, path, body=None):
+    """Check a successful action before inspecting its payload."""
+    res = client.post("/api" + path, json=body or {})
+    assert res.status_code in (200, 201), res.text
+    return res.json()
+
+
+def new_request():
+    """Use the same reference choices as the new request form."""
+    customers = lead.get("/api/customers").json()
+    cid = next(c["customer_id"] for c in customers if c["name"] == "Orvane Energy")
+    [contract] = lead.get(f"/api/customers/{cid}/contracts").json()
+    skills = {s["name"]: s["skill_id"] for s in lead.get("/api/skills").json()}
+    return {
+        "customer_id": cid,
+        "contract_id": contract["contract_id"],
+        "engagement_type": "delivery",
+        "title": "Grid load pilot",
+        "raw_text": "Two people for forecasting, then scoping.",
+        "lines": [
+            {
+                "label": "Delivery",
+                "start_date": "2027-03-01",
+                "end_date": "2027-04-30",
+                "headcount": 2,
+                "fte": 1,
+                "region_code": "FR",
+                "skills": [{"skill_id": skills["Forecasting"], "min_level": 2}],
+            },
+            {
+                "label": "Scoping",
+                "headcount": 1,
+                "region_code": "FR",
+                "skills": [{"skill_id": skills["Use-case discovery"], "min_level": 2}],
+            },
+        ],
+    }
+
+
+def france():
+    """Get the regional KPI for March using February as the reference month."""
+    kpis = leadership.get("/api/kpis?as_of=2027-02-15").json()
+    return next(r["fte"] for r in kpis["unfilled_demand"]["by_region"] if r["region_code"] == "FR")
+
+
+def test_request_clarification_staffing_change_and_repair(database):
+    initial = france()
+    created = post(lead, "/requests", new_request())
+    assert created["status"] == "needs_info"
+    path = f"/requests/{created['request_id']}"
+    assert france() == pytest.approx(initial + 2)
+    assert leadership.get("/api" + path).status_code == 403
+    assert lead.get("/api" + path, headers={"X-User-Id": "6"}).status_code == 404
+    question = post(manager, path + "/question-draft")
+    post(manager, path + "/questions", {"text": question["text"]})
+    request = lead.get("/api" + path).json()
+    assert request["pending_question"]["text"] == question["text"]
+    delivery, scoping = request["lines"]
+    answer = post(
+        lead,
+        path + "/answers",
+        {
+            "lines": [
+                {
+                    "line_id": scoping["line_id"],
+                    "fte": 0.4,
+                    "start_date": "2027-02-01",
+                    "end_date": "2027-02-26",
+                }
+            ]
+        },
+    )
+    assert answer["status"] == "ready_to_staff"
+    for line in (delivery, scoping):
+        line_path = f"/lines/{line['line_id']}"
+        assert manager.get("/api" + line_path + "/candidates").json()["candidates"]
+        choices = post(manager, line_path + "/options")
+        assert choices["ai"] is None
+        option = next(o for o in choices["options"] if o["coverage_pct"] == 100)
+        apply = f"/proposals/{choices['proposal_id']}/apply"
+        assert lead.post("/api" + apply, json={}).status_code == 404
+        post(manager, apply, {"option_key": option["key"]})
+        assert manager.post("/api" + apply, json={}).status_code == 409
+    assert france() == pytest.approx(initial + 2)
+    post(manager, path + "/confirm")
+    assert france() == pytest.approx(initial)
+    assert lead.get("/api" + path).json()["staffing"]["state"] == "fully_staffed"
+    draft = post(
+        lead,
+        path + "/plan-change",
+        {"line_id": delivery["line_id"], "start_date": "2027-03-15", "end_date": "2027-05-14"},
+    )
+    assert draft["warning"]
+    assert lead.get("/api" + path).json()["lines"][0]["start_date"] == "2027-03-01"
+    post(lead, f"/proposals/{draft['proposal_id']}/apply")
+    request = manager.get("/api" + path).json()
+    assert request["status"] == "proposed"
+    assert request["conflicts"][0]["person"]["full_name"] == "Karim Haddad"
+    assert manager.post("/api" + path + "/confirm").status_code == 409
+    fix = post(manager, path + "/conflict-fix")
+    post(manager, f"/proposals/{fix['proposal_id']}/apply")
+    post(manager, path + "/confirm")
+    result = lead.get("/api" + path).json()
+    assert result["staffing"]["state"] == "fully_staffed"
+    assert not result["conflicts"]
+    assert result["lines"][1]["start_date"] == "2027-02-01"
+    assert post(lead, path + "/cancel")["status"] == "cancelled"
+    assert france() == pytest.approx(initial)
+
+
+def test_extension_and_stale_proposal(database):
+    tom = TestClient(app, headers={"X-User-Id": "6"})
+    rid = database.execute(
+        "SELECT request_id FROM staffing_requests WHERE title LIKE 'Corwen%'"
+    ).fetchone()[0]
+    path = f"/requests/{rid}"
+    line = tom.get("/api" + path).json()["lines"][0]
+    change = {"line_id": line["line_id"], "end_date": "2027-02-05"}
+    first = post(tom, path + "/plan-change", change)
+    stale = post(tom, path + "/plan-change", change)
+    post(tom, f"/proposals/{first['proposal_id']}/apply")
+    assert tom.post(f"/api/proposals/{stale['proposal_id']}/apply", json={}).status_code == 409
+    fix = post(manager, path + "/conflict-fix")
+    assert fix["changes"][0]["person"]["full_name"] == "Oliver Whitfield"
+    post(manager, f"/proposals/{fix['proposal_id']}/apply")
+    assert post(manager, path + "/confirm")["status"] == "confirmed"
+
+
+def test_recheck_capacity_before_confirmation(database):
+    body = new_request()
+    body["lines"] = body["lines"][:1]
+    rid = post(lead, "/requests", body)["request_id"]
+    path = f"/requests/{rid}"
+    line = lead.get("/api" + path).json()["lines"][0]
+    choices = post(manager, f"/lines/{line['line_id']}/options")
+    option = choices["options"][0]
+    post(manager, f"/proposals/{choices['proposal_id']}/apply", {"option_key": option["key"]})
+    a = option["assignments"][0]
+    database.execute(
+        "INSERT INTO time_off(person_id,start_date,end_date) VALUES (%s,%s,%s)",
+        (a["person_id"], a["start_date"], a["end_date"]),
+    )
+    assert manager.post("/api" + path + "/confirm").status_code == 409
+    result = lead.get("/api" + path).json()
+    assert result["status"] == "proposed" and result["staffing"]["state"] == "not_staffed"
+
+
+def test_one_hour_workshop_changes_presales_only_without_an_api_key(database):
+    day = "2027-01-19"
+    kpi_path = f"/api/kpis?as_of={day}&month={day}"
+    before = leadership.get(kpi_path).json()
+    skills = lead.get("/api/skills").json()
+    rag = next(s for s in skills if s["name"] == "Retrieval-augmented generation")
+    body = {
+        "customer_id": new_request()["customer_id"],
+        "contract_id": None,
+        "engagement_type": "pre_sales",
+        "raw_text": "Could we get a one-hour workshop on document retrieval?",
+    }
+    assert lead.post("/api/requests/analyze", json=body).status_code == 503
+    line = {
+        "label": "Workshop",
+        "headcount": 1,
+        "fte": 0.125,
+        "region_code": "FR",
+        "start_date": day,
+        "end_date": day,
+        "skills": [{"skill_id": rag["skill_id"], "min_level": 2}],
+    }
+    created = post(lead, "/requests", {**body, "title": "RAG workshop", "lines": [line]})
+    path = f"/requests/{created['request_id']}"
+    [saved] = manager.get("/api" + path).json()["lines"]
+    options = post(manager, f"/lines/{saved['line_id']}/options")
+    assert options["ai"] is None
+    post(manager, f"/proposals/{options['proposal_id']}/apply", {"option_key": "A"})
+    assert leadership.get(kpi_path).json() == before
+    post(manager, path + "/confirm")
+    after = leadership.get(kpi_path).json()
+    first, last = before["people_staffed"], after["people_staffed"]
+    assert last["presales_fte"] == pytest.approx(first["presales_fte"] + 0.125)
+    for field in ("people", "contracts", "fte"):
+        assert last[field] == first[field]
+    assert after["value_per_fte"] == before["value_per_fte"]
+    assert lead.get("/api" + path).json()["staffing"]["state"] == "fully_staffed"

@@ -1,34 +1,38 @@
-"""Reference data: what the front end needs to fill its selectors."""
+"""Reference data for the demo identity switcher and request selectors."""
 
 from fastapi import APIRouter
+from psycopg.rows import dict_row
 
-from app.api import examples
+from app import access, db
 from app.api.identity import UserId
 from app.api.schemas import Contract, Customer, Meta, Region, Skill, User
+from app.request_actions import require_customer
 
 router = APIRouter(tags=["reference"])
+ALL_ROLES = ("account_lead", "staffing_manager", "leadership")
 
 
 @router.get("/meta")
 def get_meta() -> Meta:
-    """Give the name of the application and the fictional "today" of the dataset.
+    """Give the application name and fictional date of the dataset.
 
     Returns:
-        The values the front end shows in its header.
+        Values shown in the header.
     """
-    return examples.META
+    with db.connect() as conn:
+        return Meta(app_name="Staffstral", today=access.today(conn))
 
 
 @router.get("/users")
 def list_users() -> list[User]:
-    """List the application accounts, for the "View as" selector.
-
-    Needs no `X-User-Id` header: it is how the front end learns which ids exist.
+    """List accounts for the demo selector without requiring a current user.
 
     Returns:
-        Every account with its role.
+        Every account with its id, name and role.
     """
-    return examples.USERS
+    with db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT user_id, full_name, role FROM users ORDER BY user_id")
+        return [User(**row) for row in cur]
 
 
 @router.get("/regions")
@@ -36,50 +40,77 @@ def list_regions(user_id: UserId) -> list[Region]:
     """List the staffing regions.
 
     Args:
-        user_id: Id of the calling user. Any role.
+        user_id: Calling user, any role.
 
     Returns:
-        The five regions.
+        Regions in alphabetical order.
     """
-    return examples.REGIONS
+    with db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        access.require_role(conn, user_id, *ALL_ROLES)
+        cur.execute("SELECT region_code, name FROM regions ORDER BY name")
+        return [Region(**row) for row in cur]
 
 
 @router.get("/skills")
 def list_skills(user_id: UserId) -> list[Skill]:
-    """List the official skills, the only ones a line can ask for.
+    """List the official skills a line can ask for.
 
     Args:
-        user_id: Id of the calling user. Any role.
+        user_id: Calling user, any role.
 
     Returns:
         Every skill with its category.
     """
-    return examples.SKILLS
+    with db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        access.require_role(conn, user_id, *ALL_ROLES)
+        cur.execute("SELECT skill_id, name, category FROM skills ORDER BY name")
+        return [Skill(**row) for row in cur]
 
 
 @router.get("/customers")
 def list_customers(user_id: UserId) -> list[Customer]:
-    """List the customers the user can create a request for.
+    """List customers visible to the caller.
 
     Args:
-        user_id: Id of the calling user. An account lead gets their own customers, the
-            other roles get all of them.
+        user_id: Calling user. Account leads see only their own customers.
 
     Returns:
-        The customers, sorted by name.
+        Customers with country and region, sorted by name.
     """
-    return examples.CUSTOMERS
+    with db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        role = access.require_role(conn, user_id, *ALL_ROLES)
+        cur.execute(
+            """
+            SELECT c.customer_id, c.name, c.industry, c.country_code, country.region_code
+            FROM customers c JOIN countries country USING (country_code)
+            WHERE %s <> 'account_lead' OR c.account_lead_id = %s
+            ORDER BY c.name
+            """,
+            (role, user_id),
+        )
+        return [Customer(**row) for row in cur]
 
 
 @router.get("/customers/{customer_id}/contracts")
 def list_contracts(customer_id: int, user_id: UserId) -> list[Contract]:
-    """List the contracts of a customer, to tie a delivery request to one.
+    """List a customer's contracts for a delivery request.
 
     Args:
-        customer_id: Id of the customer.
-        user_id: Id of the calling user. Any role.
+        customer_id: Customer to look up.
+        user_id: Calling user. Account leads can only use their own customers.
 
     Returns:
-        The contracts of the customer, most recent first.
+        Contracts of the customer, most recent first.
     """
-    return examples.CONTRACTS
+    with db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        role = access.require_role(conn, user_id, *ALL_ROLES)
+        require_customer(conn, user_id, role, customer_id)
+        cur.execute(
+            """
+            SELECT contract_id, name, value_eur, start_date, end_date
+            FROM contracts WHERE customer_id = %s
+            ORDER BY start_date DESC, contract_id DESC
+            """,
+            (customer_id,),
+        )
+        return [Contract(**row) for row in cur]

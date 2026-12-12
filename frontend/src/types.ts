@@ -194,7 +194,7 @@ export type LastEvent = {
 
 export type LineAnswerIn = {
   line_id: number;
-  skills?: Array<LineSkillIn> | null;
+  skills?: Array<LineSkillIn>;
   headcount?: number | null;
   fte?: number | null;
   start_date?: string | null;
@@ -240,6 +240,15 @@ export type LineSummary = {
   fte: number | null;
   start_date: string | null;
   end_date: string | null;
+};
+
+export type ManualPlanChange = {
+  line_id: number;
+  start_date?: string | null;
+  end_date?: string | null;
+  headcount?: number | null;
+  fte?: number | null;
+  remote_ok?: boolean | null;
 };
 
 export type Meta = {
@@ -324,7 +333,8 @@ export type PersonSummary = {
 export type PlanChangeDraft = {
   proposal_id: number;
   diff: Array<FieldChange>;
-  ai: AiMeta;
+  ai: AiMeta | null;
+  warning?: string | null;
 };
 
 export type ProposalOutcome = {
