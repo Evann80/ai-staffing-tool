@@ -363,18 +363,17 @@ def test_analysis_with_wrong_model_year_uses_selected_contract(
         "UPDATE contracts SET start_date='2028-03-01', end_date='2028-04-30' WHERE contract_id=%s",
         (delivery["contract_id"],),
     )
-    text = "Two full-time people in France for forecasting from March 1 to April 30."
+    text = "Deux personnes à temps plein en France pour la prévision du 1er mars au 30 avril."
     line = {
         **delivery["lines"][0],
-        "period_quote": "March 1 to April 30",
         "source_quote": text,
         "location_quote": "France",
-        "effort": {"amount": 1, "unit": "fte", "quote": "full-time"},
-        "start_date": "2026-03-01",
-        "end_date": "2026-04-30",
+        "effort": {"amount": None, "unit": "full_time", "quote": "temps plein"},
+        "start_date": {"quote": "1er mars", "month": 3, "day": 1, "year": 2026, "year_quote": None},
+        "end_date": {"quote": "30 avril", "month": 4, "day": 30, "year": 2026, "year_quote": None},
         "duration": None,
         "skills": [
-            {**delivery["lines"][0]["skills"][0], "matched_from": "forecasting", "required": True}
+            {**delivery["lines"][0]["skills"][0], "matched_from": "prévision", "required": True}
         ],
     }
     del line["fte"]
@@ -397,6 +396,10 @@ def test_analysis_with_wrong_model_year_uses_selected_contract(
     [draft] = response.json()["lines"]
     assert (draft["start_date"], draft["end_date"]) == ("2028-03-01", "2028-04-30")
     assert draft["warning"] is None
+    assert draft["source_quote"] == text
+    assert draft["fte"] == 1
+    assert draft["skills"][0]["matched_from"] == "prévision"
+    assert draft["skills"][0]["name"] == "Forecasting"
 
 
 def test_default_seed_uses_live_clock_and_explicit_day_stays_fixed(

@@ -52,6 +52,24 @@ The default seed (42) at the date above gives 421 people across five regions, 42
 
 For a separate case, choose **Pre-sales** and ask for one expert in France for a one-hour workshop on retrieval-augmented generation on 19 January 2027. The workload is 0.125 FTE for one day. It contributes to pre-sales figures separately from contract staffing.
 
+## Try the same request in another language
+
+Use the Orvane contract above. Paste this into **New request** and choose **Draft with Mistral**.
+
+> Il nous faut deux personnes francophones en France pour la prévision de la demande, chacune trois jours par semaine pendant deux semaines à partir du 1er mars.
+
+Check for two people at **0.6 FTE each** in France, with **Forecasting** and **French**, from 1 to 12 March 2027. Once submitted and ready for staffing, try **Change plan** in a different language.
+
+> Retrasa el proyecto dos semanas sin cambiar la duración.
+
+Review the new dates, 15 to 26 March. The original request and quotations retain their script. Titles, line labels and model explanations follow the brief's language. The interface, catalog, missing-field questions and warnings remain in English.
+
+### How multilingual input works
+
+- Each action uses one structured Mistral call. The model interprets the original text directly, including mixed languages, and maps phrases to [typed fields](backend/app/ai/intents.py) and catalog IDs. A translation step would add latency and make it harder to trace each field back to the original message.
+- The backend checks that evidence belongs to the source, restricts IDs to the supplied catalog or request and checks numeric consistency. Each date has its own citation and an optional year. [Calendar rules](backend/app/request_dates.py) resolve missing years, including ranges across New Year. Python computes allocations and shifts from the stated units. Unquantified part time stays open.
+- An exact quote proves where the text came from. Its meaning still depends on the model, especially for numbers in words and implicit headcounts. Review the draft before submission. An unsupported date stays empty at intake and blocks an attempted date edit.
+
 ## How decisions work
 
 - **Intake.** Mistral Chat Completions returns typed drafts. Python checks catalog IDs, source excerpts and required fields. Relative plan changes are computed from stored dates. The user reviews a field-level diff before applying a change.
@@ -67,6 +85,12 @@ With Postgres running, use the following commands from the repository root. Test
 ```bash
 (cd backend && uv run --locked ruff check . && uv run --locked pytest -q)
 (cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build)
+```
+
+For an optional live check, run the following command against the seeded demo database with a configured key. It makes **four billable calls** and records their audit metadata. It compares headcount, workload, dates, region and required skills for equivalent English, French, Japanese and Arabic messages. It creates no staffing requests.
+
+```bash
+(cd backend && uv run --locked pytest -q evals/multilingual.py)
 ```
 
 Start with [the cross-role integration tests](backend/tests/test_api_contract.py), [matching examples](backend/tests/test_matching.py), [model validation tests](backend/tests/test_ai.py) and [hand-calculated metrics](backend/tests/test_reporting.py). After changing the API contract, regenerate the OpenAPI snapshot and frontend types.
