@@ -74,6 +74,7 @@ class RequestStatusChange(BaseModel):
 
     request_id: int
     status: RequestStatus
+    warning: str | None = Field(default=None, description="Date checks on the submitted lines.")
 
 
 class TextIn(BaseModel):
@@ -96,7 +97,7 @@ class Meta(BaseModel):
     """What the front end needs before anything else."""
 
     app_name: str
-    today: date = Field(description='The fictional "today" of the dataset, shown as "As of".')
+    today: date = Field(description='Current date, or the explicit reference day of a pinned demo.')
 
 
 class User(BaseModel):
@@ -447,6 +448,9 @@ class DraftLine(BaseModel):
     source_quote: str = Field(description="The part of the request the line comes from.")
     missing_fields: list[str] = Field(description="Decided by code, not by the model.")
     question: str | None = Field(description="The question to ask for the missing fields.")
+    warning: str | None = Field(
+        default=None, description="Past or out-of-contract dates requiring review."
+    )
 
 
 class Analysis(BaseModel):

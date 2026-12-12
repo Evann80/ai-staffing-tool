@@ -14,7 +14,7 @@ ALL_ROLES = ("account_lead", "staffing_manager", "leadership")
 
 @router.get("/meta")
 def get_meta() -> Meta:
-    """Give the application name and fictional date of the dataset.
+    """Give the application name and current reference date.
 
     Returns:
         Values shown in the header.

@@ -508,3 +508,92 @@ def test_unstated_region_and_cross_phase_skills_stay_unknown(conn, post):
     assert line.region_code is None
     assert [s.name for s in line.skills] == ["Use-case discovery"]
     assert "Region" in line.missing_fields
+
+
+@pytest.mark.parametrize("model_year", [2026, 2027, 2031])
+def test_analysis_resolves_omitted_year_in_python(conn, post, model_year):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    delivery = need(start_date=f"{model_year}-03-01", end_date=f"{model_year}-04-30")
+    post.return_value = reply({"title": "Forecast", "lines": [delivery]})
+    [line] = ai.analyze(conn, BODY, TODAY).lines
+    assert (line.start_date, line.end_date) == (date(2027, 3, 1), date(2027, 4, 30))
+    assert line.warning is None
+
+
+@pytest.mark.parametrize(
+    ("phrase", "start", "end", "expected_start", "expected_end"),
+    [
+        ("December 12 to December 20", "2025-12-12", "2025-12-20", "2026-12-12", "2026-12-20"),
+        ("20 Dec to 5 Jan", "2026-12-20", "2026-01-05", "2026-12-20", "2027-01-05"),
+        ("20 Dec to 5 Jan 2028", "2026-12-20", "2026-01-05", "2027-12-20", "2028-01-05"),
+        ("20 Dec 2027 to 5 Jan", "2027-12-20", "2027-01-05", "2027-12-20", "2028-01-05"),
+        ("March 1 to April 30, 2026", "2027-03-01", "2027-04-30", "2026-03-01", "2026-04-30"),
+        ("2026-03-01 to 2026-04-30", "2026-03-01", "2026-04-30", "2026-03-01", "2026-04-30"),
+        ("2027-03-01 to 2028-03-01", "2027-03-01", "2028-03-01", "2027-03-01", "2028-03-01"),
+        ("29 February", "2024-02-29", "2024-02-29", "2028-02-29", "2028-02-29"),
+        ("March 1", "2026-03-01", None, "2027-03-01", None),
+        ("until April 30", None, "2026-04-30", None, "2027-04-30"),
+    ],
+)
+def test_presales_dates_follow_the_text_and_calendar(
+    conn, post, phrase, start, end, expected_start, expected_end
+):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    text = DELIVERY.replace("1 March to 30 April", phrase)
+    body = BODY.model_copy(
+        update={"raw_text": text, "engagement_type": "pre_sales", "contract_id": None}
+    )
+    line = need(source_quote=text, period_quote=phrase, start_date=start, end_date=end)
+    post.return_value = reply({"title": "Workshop", "lines": [line]})
+    [draft] = ai.analyze(conn, body, TODAY).lines
+    assert draft.model_dump(mode="json")["start_date"] == expected_start
+    assert draft.model_dump(mode="json")["end_date"] == expected_end
+    if expected_start and expected_start < TODAY.isoformat():
+        assert "past" in draft.warning
+    else:
+        assert draft.warning is None
+
+
+def test_contract_dates_select_the_year_but_never_fill_missing_days(conn, post):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    contract = date(2028, 3, 1), date(2028, 4, 30)
+    scope = need(source_quote=SCOPING, skills=[], label="Scoping", period_quote=None)
+    post.return_value = reply({"title": "Pilot", "lines": [need(), scope]})
+    delivery, scoping = ai.analyze(conn, BODY, TODAY, contract).lines
+    assert (delivery.start_date, delivery.end_date) == contract
+    assert delivery.warning is None
+    assert scoping.start_date is scoping.end_date is scoping.warning is None
+    assert "start date" in scoping.question
+    data = json.loads(post.call_args.kwargs["json"]["messages"][1]["content"])
+    assert data["contract_period"] == ["2028-03-01", "2028-04-30"]
+
+
+def test_year_just_outside_quote_wins_over_contract_and_model(conn, post):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    text = DELIVERY.replace("30 April", "30 April 2026")
+    draft = need(source_quote=text)
+    post.return_value = reply({"title": "Pilot", "lines": [draft]})
+    contract = date(2027, 3, 1), date(2027, 4, 30)
+    [line] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY, contract).lines
+    assert (line.start_date, line.end_date) == (date(2026, 3, 1), date(2026, 4, 30))
+    assert "past" in line.warning and "contract" in line.warning
+
+
+def test_ambiguous_numeric_dates_require_clarification(conn, post):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    phrase = "03/04 to 05/06"
+    text = DELIVERY.replace("1 March to 30 April", phrase)
+    draft = need(source_quote=text, period_quote=phrase)
+    post.return_value = reply({"title": "Pilot", "lines": [draft]})
+    [line] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert line.start_date is line.end_date is None
+    assert line.missing_fields == ["Start date", "End date"]
+
+
+def test_absolute_plan_change_ignores_model_year_and_keeps_duration(conn, post, detail):
+    post.return_value = reply({"edits": [edit(shift="2026-03-15")]})
+    changes, _ = ai.plan_change(conn, detail, "Move delivery to March 15.", TODAY)
+    assert [(c.field, c.after) for c in changes] == [
+        ("start_date", "2027-03-15"),
+        ("end_date", "2027-05-14"),
+    ]

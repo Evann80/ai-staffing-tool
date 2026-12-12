@@ -140,6 +140,7 @@ export type DraftLine = {
   source_quote: string;
   missing_fields: Array<string>;
   question: string | null;
+  warning?: string | null;
 };
 
 export type DraftSkill = {
@@ -418,6 +419,7 @@ export type RequestList = {
 export type RequestStatusChange = {
   request_id: number;
   status: "submitted" | "needs_info" | "ready_to_staff" | "proposed" | "confirmed" | "cancelled";
+  warning?: string | null;
 };
 
 export type RequestSummary = {

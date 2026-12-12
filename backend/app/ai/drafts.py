@@ -10,6 +10,7 @@ from psycopg import Connection, Error
 
 from app.ai.client import Output, completion
 from app.api import schemas as s
+from app.request_dates import ContractPeriod, RequestDates
 
 EFFORT = """
 Give effort per person in the stated unit. Use 1 fte for full time, 0.5 fte for half time,
@@ -17,7 +18,9 @@ and null for unquantified part time. Part time alone never implies half time.
 For each non-null effort copy the exact allocation phrase into quote, including the amount.
 Keep original units: 60% means 60 percent, three days a week means 3 days_per_week,
 and a one-hour workshop means amount 1 with unit hours.
-Use ISO dates. Resolve omitted years relative to today and the supplied dates.
+Use ISO dates. Copy any explicit year into the date and keep it in the source quote.
+For month/day alone use a valid placeholder year. The server resolves omitted years.
+Never fill missing dates from the contract or today.
 Use only listed region codes. Remote means other staffing regions are explicitly acceptable.
 """
 
@@ -223,32 +226,13 @@ def _question(label: str, missing: list[str]) -> str | None:
     return f"Could you confirm the {subject} for {label}?"
 
 
-def _stated_date(value: date | None, quote: str) -> date | None:
-    """Keep only calendar dates that occur in the supporting phrase.
-
-    Args:
-        value: Candidate date with its year resolved.
-        quote: Literal text about this line's schedule.
-
-    Returns:
-        The date if supported by an English day/month pair or ISO date.
-    """
-    if value is None:
-        return None
-    day = rf"0?{value.day}(?:st|nd|rd|th)?"
-    month = rf"(?:{value:%B}|{value:%b}\.?)"
-    written = rf"(?:{day}\s+{month}|{month}\s+{day})"
-    match = re.search(rf"\b{written}\b(?:,?\s+(\d{{4}})\b)?", quote, re.I)
-    if value.isoformat() in quote or (match and match[1] in (None, str(value.year))):
-        return value
-    return None
-
-
-def _period(need: Need) -> tuple[date | None, date | None]:
+def _period(need: Need, dates: RequestDates, raw_text: str) -> tuple[date | None, date | None]:
     """Ground both boundaries and any duration in the same line's source.
 
     Args:
         need: One phase, with the model's proposed dates and source quotes.
+        dates: Reference day and optional delivery contract boundaries.
+        raw_text: Original request, including any year just beyond the quoted text.
 
     Returns:
         Supported boundaries only. Unscheduled work stays undated.
@@ -256,8 +240,12 @@ def _period(need: Need) -> tuple[date | None, date | None]:
     quote = need.period_quote
     if not quote or quote not in need.source_quote:
         return None, None
-    start = _stated_date(need.start_date, quote)
-    end = _stated_date(need.end_date, quote)
+    # A model may stop its quote at the day just before a shared trailing year.
+    offset = raw_text.index(need.source_quote) + need.source_quote.index(quote) + len(quote)
+    trailing_year = re.match(r",?\s+\d{4}\b", raw_text[offset:])
+    if trailing_year:
+        quote += trailing_year[0]
+    start, end = dates.resolve(need.start_date, need.end_date, quote)
     duration = need.duration
     if not start or end or not duration or duration.amount <= 0:
         return start, end
@@ -277,7 +265,11 @@ def _period(need: Need) -> tuple[date | None, date | None]:
 
 
 def _draft(
-    need: Need, raw_text: str, skills: dict[int, s.Skill], regions: dict[str, str]
+    need: Need,
+    raw_text: str,
+    skills: dict[int, s.Skill],
+    regions: dict[str, str],
+    dates: RequestDates,
 ) -> s.DraftLine:
     """Check quotes and catalog references, then run the same checks as submission.
 
@@ -286,6 +278,7 @@ def _draft(
         raw_text: Source of the quotes.
         skills: Official catalog entries by database id.
         regions: Allowed staffing regions.
+        dates: Calendar for resolving and checking the proposed period.
 
     Returns:
         An editable line, including a question only when information is missing.
@@ -312,7 +305,7 @@ def _draft(
         seen.add(match.skill_id)
         matches.append(s.DraftSkill(name=skill.name, **match.model_dump()))
 
-    start, end = _period(need)
+    start, end = _period(need, dates, raw_text)
     location = need.location_quote
     region = need.region_code if location and location.strip() and location in raw_text else None
     headcount = need.headcount
@@ -336,16 +329,20 @@ def _draft(
         source_quote=need.source_quote,
         missing_fields=missing,
         question=_question(line.label, missing),
+        warning=dates.warning(start, end),
     )
 
 
-def analyze(conn: Connection, body: s.AnalyzeIn, today: date) -> s.Analysis:
+def analyze(
+    conn: Connection, body: s.AnalyzeIn, today: date, contract: ContractPeriod | None = None
+) -> s.Analysis:
     """Extract editable staffing needs without creating a request.
 
     Args:
         conn: Read connection for the skill and region catalogs.
         body: Authorized request text and engagement context.
-        today: Reference date of the dataset.
+        today: Reference date shown in the application.
+        contract: Inclusive bounds of the selected contract, absent for pre-sales.
 
     Returns:
         The title, grounded draft lines and model attribution.
@@ -366,6 +363,7 @@ def analyze(conn: Connection, body: s.AnalyzeIn, today: date) -> s.Analysis:
         schema["$defs"]["SkillMatch"]["properties"]["skill_id"]["enum"] = list(skills)
     data = {
         "today": today.isoformat(),
+        "contract_period": [day.isoformat() for day in contract] if contract else None,
         "engagement_type": body.engagement_type,
         "raw_text": body.raw_text,
         "regions": regions,
@@ -377,7 +375,8 @@ def analyze(conn: Connection, body: s.AnalyzeIn, today: date) -> s.Analysis:
     ):
         if not draft.lines or not draft.title.strip():
             raise HTTPException(422, "Describe the staffing need and try again.")
-        lines = [_draft(need, body.raw_text, skills, regions) for need in draft.lines]
+        dates = RequestDates(today, contract)
+        lines = [_draft(need, body.raw_text, skills, regions, dates) for need in draft.lines]
         return s.Analysis(title=draft.title.strip(), lines=lines, ai=ai)
 
 
@@ -404,7 +403,7 @@ def _move(current: date | None, change: Offset | date | None) -> date | None:
 
 
 def _diff(
-    line: s.RequestLine, edit: Edit, regions: dict[str, str], text: str
+    line: s.RequestLine, edit: Edit, regions: dict[str, str], text: str, dates: RequestDates
 ) -> list[s.FieldChange]:
     """Compute one line's changes from the current values, never from model-supplied totals.
 
@@ -412,7 +411,8 @@ def _diff(
         line: Current request line.
         edit: Requested operations on that line.
         regions: Allowed staffing regions.
-        text: Source of the allocation if changed.
+        text: User instructions supporting the proposed changes.
+        dates: Calendar for absolute dates in the change request.
 
     Returns:
         The changed fields only, with ISO dates and lowercase booleans.
@@ -420,16 +420,26 @@ def _diff(
     Raises:
         HTTPException: If the change is ambiguous or infeasible.
     """
+    first = edit.shift if edit.shift is not None else edit.start_date
+    last = edit.end_date
+    absolute_start = first if isinstance(first, date) else None
+    absolute_end = last if isinstance(last, date) else None
+    if absolute_start or absolute_end:
+        start, end = dates.resolve(absolute_start, absolute_end, text)
+        if (absolute_start and not start) or (absolute_end and not end):
+            raise HTTPException(422, "Give the exact dates for the change or enter them manually.")
+        first, last = start or first, end or last
+
     if edit.shift is not None:
         if edit.start_date is not None or edit.end_date is not None:
             raise HTTPException(422, "Clarify whether to move the period or change its dates.")
         if line.start_date is None or line.end_date is None:
             raise HTTPException(422, "Set both dates before shifting a period.")
-        start = _move(line.start_date, edit.shift)
+        start = _move(line.start_date, first)
         end = start + (line.end_date - line.start_date)
     else:
-        start = _move(line.start_date, edit.start_date)
-        end = _move(line.end_date, edit.end_date)
+        start = _move(line.start_date, first)
+        end = _move(line.end_date, last)
 
     count = edit.headcount if edit.headcount is not None else line.headcount
     if edit.headcount_delta is not None:
@@ -478,7 +488,11 @@ def _display(value: date | float | int | str | None) -> str | None:
 
 
 def plan_change(
-    conn: Connection, detail: s.RequestDetail, text: str, today: date
+    conn: Connection,
+    detail: s.RequestDetail,
+    text: str,
+    today: date,
+    contract: ContractPeriod | None = None,
 ) -> tuple[list[s.FieldChange], s.AiMeta]:
     """Propose changes to the current request without touching assignments.
 
@@ -486,7 +500,8 @@ def plan_change(
         conn: Read connection for valid region codes.
         detail: Current authorized request, including any previous edits.
         text: Change requested by the account lead.
-        today: Reference date of the dataset.
+        today: Reference date shown in the application.
+        contract: Inclusive bounds of the selected contract, absent for pre-sales.
 
     Returns:
         A reviewable set of changes and its model attribution.
@@ -498,6 +513,7 @@ def plan_change(
     lines = {line.line_id: line for line in detail.lines}
     data = {
         "today": today.isoformat(),
+        "contract_period": [day.isoformat() for day in contract] if contract else None,
         "change": text,
         "title": detail.title,
         "regions": regions,
@@ -507,11 +523,12 @@ def plan_change(
         ],
     }
     with completion("plan_change", detail.request_id, CHANGE, data, Plan) as (plan, ai):
+        dates = RequestDates(today, contract)
         changes = []
         for edit in plan.edits:
             # Popping also rejects two incompatible edits to the same line.
             line = lines.pop(edit.line_id)
-            changes.extend(_diff(line, edit, regions, text))
+            changes.extend(_diff(line, edit, regions, text, dates))
         if not changes:
             raise HTTPException(422, "Specify which line should change and give its new values.")
         return changes, ai
