@@ -41,7 +41,7 @@ The default seed (42) at the date above gives 421 people across five regions, 42
 
    > Two full-time people in France for time series analysis from March 1 to April 30, plus one person part time in France for scoping before delivery.
 
-2. Review the extracted lines. Use **Forecasting** for delivery and **Use-case discovery** for scoping, both at experienced level. Keep both in France. Submit the incomplete request. As **Sofia**, find it under requests needing information and ask Claire for the missing details. As **Claire**, set scoping to 0.4 FTE from 1 to 26 February 2027 and send the answer.
+2. Review the extracted lines. Use **Forecasting** for delivery and **Use-case discovery** for scoping, both at **advanced** level (2 of 3). Keep both in France. Submit the incomplete request. As **Sofia**, find it under requests needing information and ask Claire for the missing details. As **Claire**, set scoping to 0.4 FTE from 1 to 26 February 2027 and send the answer.
 3. As **Marc**, set **As of** to 15 February 2027 to see March demand. France has two more open FTE than before submission. The value month is an independent control.
 4. As **Sofia**, open the request. Generate options for delivery. Compare coverage and handovers, inspect a profile and optionally choose **Compare with Mistral** to see experience excerpts. Propose **Coverage and continuity** for delivery and a full-coverage option for scoping. Confirm the team. Check the same report as Marc. France's gap has fallen by two FTE.
 5. As **Claire**, choose **Change plan** on the same request. Review the new delivery dates (15 March to 14 May) and the contract warning, then confirm the change.
