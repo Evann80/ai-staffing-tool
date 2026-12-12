@@ -5,6 +5,8 @@ from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
+from pydantic import Field
+
 from app.ai.client import Output
 from app.request_dates import CalendarDay
 
@@ -141,8 +143,10 @@ class SkillMatch(Output):
     """Link the requester's actual words to one catalog entry."""
 
     skill_id: int
-    context_quote: str
-    matched_from: str
+    context_quote: str = Field(
+        description="Copy the full original clause including words before and after the skill."
+    )
+    matched_from: str = Field(description="Exact short phrase from context_quote, untranslated.")
     required: bool
     min_level: Literal[1, 2, 3]
 
@@ -165,7 +169,7 @@ class Need(Output):
     """Information present or missing in one part of the original request."""
 
     source_quote: str
-    label: str
+    label: str = Field(description="Short English description of the work for this line.")
     headcount: int | None
     effort: Effort | None
     location_quote: str | None
@@ -180,7 +184,7 @@ class Need(Output):
 class Extraction(Output):
     """All staffing needs found in a single message."""
 
-    title: str
+    title: str = Field(description="Short project title in English.")
     lines: list[Need]
 
 

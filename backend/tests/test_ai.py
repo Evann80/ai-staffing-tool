@@ -507,6 +507,8 @@ def test_large_uses_only_final_text_and_preserves_every_option(
     assert schema["strict"] and schema["schema"]["properties"]["key"]["enum"] == ["A", "B"]
     system, user = payload["messages"]
     assert "exact contiguous quote" in system["content"]
+    assert "Always write generated text in English" in system["content"]
+    assert "English" in schema["schema"]["properties"]["rationale"]["description"]
     inputs = json.loads(user["content"])
     assert inputs["raw_text"] == detail.raw_text and inputs["line"]["line_id"] == 10
     assert inputs["profiles"][1]["bio"] == "Forecast grid load in winter."
@@ -831,14 +833,13 @@ def test_absolute_plan_change_ignores_model_year_and_keeps_duration(conn, post, 
 
 
 @pytest.mark.parametrize(
-    ("text", "label", "region", "language", "effort", "start", "duration"),
+    ("text", "region", "language", "effort", "start", "duration"),
     [
         (
             (
                 "Deux personnes francophones en France trois jours par semaine "
                 "dès le 1er mars pendant deux semaines."
             ),
-            "Atelier",
             "France",
             "francophones",
             "trois jours par semaine",
@@ -847,7 +848,6 @@ def test_absolute_plan_change_ignores_model_year_and_keeps_duration(conn, post, 
         ),
         (
             "フランスでフランス語を話せる人が2名、3月1日から2週間、週3日必要です。",
-            "研修",
             "フランス",
             "フランス語",
             "週3日",
@@ -856,7 +856,6 @@ def test_absolute_plan_change_ignores_model_year_and_keeps_duration(conn, post, 
         ),
         (
             "نحتاج إلى شخصين يتحدثان الفرنسية في فرنسا ثلاثة أيام أسبوعيًا من ١ مارس لمدة أسبوعين.",
-            "ورشة",
             "فرنسا",
             "الفرنسية",
             "ثلاثة أيام أسبوعيًا",
@@ -866,11 +865,11 @@ def test_absolute_plan_change_ignores_model_year_and_keeps_duration(conn, post, 
     ],
 )
 def test_equivalent_multilingual_drafts(
-    conn, post, text, label, region, language, effort, start, duration
+    conn, post, text, region, language, effort, start, duration
 ):
     conn.execute.side_effect = [REGIONS, SKILLS]
     line = need(
-        label=label,
+        label="French-speaking team",
         source_quote=text,
         location_quote=region,
         skills=[skill(26, language)],
@@ -879,24 +878,32 @@ def test_equivalent_multilingual_drafts(
         end_date=None,
         duration={**TWO_WEEKS, "quote": duration},
     )
-    post.return_value = reply({"title": label, "lines": [line]})
+    post.return_value = reply({"title": "Staffing in France", "lines": [line]})
     draft = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY)
     [result] = draft.lines
-    assert draft.title == result.label == label
+    assert draft.title == "Staffing in France"
+    assert result.label == "French-speaking team"
     assert result.source_quote == text
     assert (result.headcount, result.fte, result.region_code) == (2, 0.6, "FR")
     assert (result.start_date, result.end_date) == (date(2027, 3, 1), date(2027, 3, 12))
     assert [(s.name, s.matched_from) for s in result.skills] == [("French", language)]
     assert not result.missing_fields
     post.assert_awaited_once()
-    assert json.loads(sent_payload(post)["messages"][1]["content"])["raw_text"] == text
+    payload = sent_payload(post)
+    system, user = payload["messages"]
+    assert "Always write generated text in English" in system["content"]
+    assert "Never translate evidence" in system["content"]
+    assert json.loads(user["content"])["raw_text"] == text
+    schema = payload["response_format"]["json_schema"]["schema"]
+    assert "English" in schema["properties"]["title"]["description"]
+    assert "English" in schema["$defs"]["Need"]["properties"]["label"]["description"]
 
 
 def test_unknowns_stay_unknown_in_mixed_language_text(conn, post):
     conn.execute.side_effect = [REGIONS, SKILLS]
     text = "Pour le scoping en France, à temps partiel avant le delivery."
     line = need(
-        label="Cadrage",
+        label="Scoping",
         source_quote=text,
         headcount=None,
         skills=[skill(45, "scoping"), skill(26, "France")],
@@ -904,9 +911,12 @@ def test_unknowns_stay_unknown_in_mixed_language_text(conn, post):
         start_date=None,
         end_date=None,
     )
-    post.return_value = reply({"title": "Cadrage", "lines": [line]})
+    post.return_value = reply({"title": "Scoping", "lines": [line]})
     [result] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
     assert result.missing_fields == ["Headcount", "Allocation", "Start date", "End date"]
+    assert result.question == (
+        "Could you confirm the number of people, allocation, start date and end date for Scoping?"
+    )
     assert [s.name for s in result.skills] == ["Use-case discovery"]
 
 
@@ -971,7 +981,7 @@ def test_normalized_skill_requires_an_exact_supporting_clause(conn, post):
         end_date=None,
         effort=None,
     )
-    post.return_value = reply({"title": "توقعات", "lines": [line]})
+    post.return_value = reply({"title": "Forecasting", "lines": [line]})
     [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
     [forecast] = draft.skills
     assert forecast.name == "Forecasting"

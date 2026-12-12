@@ -37,8 +37,8 @@ Use only listed region codes. Remote means other staffing regions are explicitly
 
 ANALYZE = (
     """Extract a short project title and one line per distinct staffing need, in order.
-Write the title and line labels in the language of raw_text. Return no lines if there
-is no staffing need. Separate phases with different dates or staffing.
+Summarize the project and each line in English. Return no lines if there is no
+staffing need. Separate phases with different dates or staffing.
 A request for a single person, including a singular indefinite pronoun, has headcount 1.
 Leave genuinely unspecified headcounts null.
 Carry a shared project region across phases unless another is stated. Copy the exact
@@ -49,10 +49,14 @@ For a single event on one day, repeat the date. For an explicit duration from a 
 put its stated positive amount and unit in duration and leave end_date null. Quote only
 the duration including its number and unit. Otherwise duration is null.
 Map each phase to its own catalog skills by meaning across languages. For each skill,
-copy a complete supporting clause into context_quote, including the surrounding
-words. Inside that clause, copy the shortest expression naming the skill into
-matched_from. Both quotes must appear verbatim in this line's source_quote.
-Preserve attached prepositions, articles, inflections and punctuation.
+first copy the entire supporting clause verbatim from source_quote into context_quote.
+Include the words leading into the skill and the words that follow it. Then select
+a shorter substring of this clause for matched_from. Keep attached prepositions,
+articles, inflections and punctuation. Never translate or rephrase either excerpt.
+Example for "Necesitamos dos personas para impartir formación en Madrid.":
+label="Training delivery",
+context_quote="Necesitamos dos personas para impartir formación en Madrid.",
+matched_from="impartir formación".
 Do not transfer specialist delivery skills to preparatory discovery unless explicitly
 requested. Never infer language or industry skills from a location or the language of
 the message. A language skill requires an explicit proficiency request. Cite the

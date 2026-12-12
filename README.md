@@ -62,7 +62,7 @@ Check for two people at **0.6 FTE each** in France, with **Forecasting** and **F
 
 > Retrasa el proyecto dos semanas sin cambiar la duración.
 
-Review the new dates, 15 to 26 March. The original request and quotations retain their script. Titles, line labels and model explanations follow the brief's language. The interface, catalog, missing-field questions and warnings remain in English.
+Review the new dates, 15 to 26 March. Staffstral accepts multilingual briefs and changes. The model writes project titles, line labels and recommendation rationales in English so that colleagues can review the same plan. The interface, catalog, clarification prompts and warnings also use English. Original messages, user edits and verbatim excerpts retain their language.
 
 ### How multilingual input works
 
@@ -87,10 +87,12 @@ With Postgres running, use the following commands from the repository root. Test
 (cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build)
 ```
 
-For an optional live check, run the following command against the seeded demo database with a configured key. It makes **seven billable calls** and records their audit metadata. It compares headcount, workload, dates, region and required skills for equivalent messages in English, French, Japanese, Arabic, Spanish, Brazilian Portuguese and Simplified Chinese. It creates no staffing requests.
+For an optional live check, run the following command against the seeded demo database with a configured key. It makes **14 billable calls** and records their audit metadata without creating staffing requests. Each of seven languages (English, French, Japanese, Arabic, Spanish, Brazilian Portuguese and Simplified Chinese) has one intake case and one recommendation case with French profile excerpts.
+
+The tests compare staffing facts and check that citations appear verbatim in the source. The optional `eval` group includes Lingua to check the language of each generated title, line label and rationale independently. Use `-s` to inspect the text, especially short phrases that are hard to classify. The application uses prompt and schema instructions for English output. Language detection runs only in the evaluation suite.
 
 ```bash
-(cd backend && uv run --locked pytest -q evals/multilingual.py)
+(cd backend && uv run --locked --group eval pytest -v -s evals/multilingual.py)
 ```
 
 Start with [the cross-role integration tests](backend/tests/test_api_contract.py), [matching examples](backend/tests/test_matching.py), [model validation tests](backend/tests/test_ai.py) and [hand-calculated metrics](backend/tests/test_reporting.py). After changing the API contract, regenerate the OpenAPI snapshot and frontend types.
