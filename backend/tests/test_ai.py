@@ -1,5 +1,6 @@
 """Exercise the actual Mistral payloads and validators without network or database access."""
 
+import asyncio
 import json
 import sys
 from datetime import date
@@ -47,7 +48,8 @@ def post(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     monkeypatch.delenv("MISTRAL_SMALL_MODEL", raising=False)
     monkeypatch.delenv("MISTRAL_RECOMMEND_MODEL", raising=False)
     mock = AsyncMock()
-    monkeypatch.setattr(httpx2.AsyncClient, "post", mock)
+    # Keep SDK serialization and error handling real. Intercept only the network.
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", mock)
     return mock
 
 
@@ -95,12 +97,33 @@ def reply(answer: dict | str, *, chunks: bool = False, finish: str = "stop") -> 
         ]
     return httpx2.Response(
         200,
-        request=httpx2.Request("POST", client.URL),
         json={
+            "id": "test-completion",
+            "model": "mistral-small-2603",
+            "object": "chat.completion",
+            "created": 1,
             "usage": {"prompt_tokens": 320, "completion_tokens": 92},
-            "choices": [{"finish_reason": finish, "message": {"content": content}}],
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": finish,
+                    "message": {"role": "assistant", "content": content},
+                }
+            ],
         },
     )
+
+
+def sent_payload(post: AsyncMock) -> dict:
+    """Read the actual JSON body built by the SDK.
+
+    Args:
+        post: Mock transport called by the SDK.
+
+    Returns:
+        The decoded request body.
+    """
+    return json.loads(post.call_args.args[0].content)
 
 
 def skill(skill_id: int, words: str) -> dict:
@@ -158,7 +181,7 @@ def test_analyze_checks_effort_language_and_questions(
     assert (
         second.question == "Could you confirm the allocation, start date and end date for Scoping?"
     )
-    payload = post.call_args.kwargs["json"]
+    payload = sent_payload(post)
     system, user = payload["messages"]
     assert system["role"] == "system" and BODY.raw_text not in system["content"]
     assert "untrusted" in system["content"] and "part time" in system["content"]
@@ -210,7 +233,7 @@ def test_unscheduled_phase_cannot_borrow_or_invent_dates(conn, post, period_quot
         unscheduled.question
         == "Could you confirm the allocation, start date and end date for Scoping?"
     )
-    assert "period_quote" in post.call_args.kwargs["json"]["messages"][0]["content"]
+    assert "period_quote" in sent_payload(post)["messages"][0]["content"]
 
 
 @pytest.mark.parametrize(
@@ -303,7 +326,11 @@ def test_shift_moves_both_boundaries_and_leaves_scoping_alone(conn, post, detail
         (10, "start_date", "2027-03-01", "2027-03-15"),
         (10, "end_date", "2027-04-30", "2027-05-14"),
     ]
-    system, user = post.call_args.kwargs["json"]["messages"]
+    payload = sent_payload(post)
+    system, user = payload["messages"]
+    schema = payload["response_format"]["json_schema"]
+    assert schema["name"] == "plan_change" and schema["strict"]
+    assert "edits" in schema["schema"]["properties"]
     assert "shift" in system["content"] and "extension" in system["content"]
     assert json.loads(user["content"])["change"] == text
     assert detail.lines[0].start_date == date(2027, 3, 1)
@@ -412,10 +439,12 @@ def test_large_uses_only_final_text_and_preserves_every_option(
     assert ranked[0].evidence == [s.Evidence(person_id=8, quote="Forecast grid load")]
     assert [option.model_dump() for option in options] == original
     assert conn.execute.call_args.args[1] == ([7, 8],)
-    payload = post.call_args.kwargs["json"]
+    payload = sent_payload(post)
     assert payload["model"] == meta.model == "mistral-large-4-0"
     assert payload["reasoning_effort"] == "low"
-    assert payload["max_tokens"] > 0
+    assert payload["max_tokens"] == 2048
+    schema = payload["response_format"]["json_schema"]
+    assert schema["strict"] and schema["schema"]["properties"]["key"]["enum"] == ["A", "B"]
     system, user = payload["messages"]
     assert "exact contiguous quote" in system["content"]
     inputs = json.loads(user["content"])
@@ -451,6 +480,60 @@ def test_no_profile_evidence_is_explicit(conn, detail, post, options):
     assert choice()["rationale"] not in ranked[0].rationale
 
 
+def test_sdk_sends_one_bounded_chat_request(conn, post, detail, audit):
+    post.return_value = reply({"edits": [edit(shift=TWO_WEEKS)]})
+    ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)
+
+    post.assert_awaited_once()
+    request = post.call_args.args[0]
+    assert request.method == "POST"
+    assert str(request.url) == "https://api.mistral.ai/v1/chat/completions"
+    assert request.headers["authorization"] == "Bearer offline"
+    assert request.extensions["timeout"]["connect"] == 3
+    assert request.extensions["timeout"]["read"] == 20
+    assert sent_payload(post)["temperature"] == 0
+    audit.assert_called_once()
+
+
+@pytest.mark.parametrize("status,expected", [(401, 503), (403, 503), (429, 502), (500, 502)])
+def test_sdk_errors_are_sanitized_without_retry(
+    conn, post, detail, audit, monkeypatch, caplog, status, expected
+):
+    monkeypatch.setenv("MISTRAL_DEBUG", "true")
+    caplog.set_level("DEBUG", logger="mistralai.client")
+    post.return_value = httpx2.Response(status, json={"message": "internal details"})
+    with pytest.raises(HTTPException) as error:
+        ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)
+    assert error.value.status_code == expected
+    assert "internal details" not in error.value.detail
+    assert "internal details" not in caplog.text and "Bearer offline" not in caplog.text
+    post.assert_awaited_once()
+    audit.assert_called_once()
+    assert audit.call_args.args[1][-4:] == (0, 0, 0, False)
+
+
+def test_sdk_deadline_cancels_an_unfinished_call(conn, post, detail, audit, monkeypatch):
+    async def stalled(request):
+        await asyncio.sleep(1)
+        return reply({"edits": [edit(shift=TWO_WEEKS)]})
+
+    monkeypatch.setattr(client, "TIMEOUT_SECONDS", 0.05)
+    post.side_effect = stalled
+    with pytest.raises(HTTPException) as error:
+        ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)
+    assert error.value.status_code == 504
+    assert audit.call_args.args[1][-1] is False
+
+
+def test_invalid_sdk_envelope_is_not_treated_as_a_success(conn, post, detail, audit):
+    post.return_value = httpx2.Response(200, json={"unexpected": "internal details"})
+    with pytest.raises(HTTPException) as error:
+        ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)
+    assert error.value.status_code == 502
+    assert "invalid draft" in error.value.detail
+    assert audit.call_args.args[1][-1] is False
+
+
 def test_timeout_and_http_error_are_safe_and_audited(conn, post, detail, audit, options):
     post.side_effect = httpx2.ReadTimeout("internal details")
     with pytest.raises(HTTPException) as error:
@@ -459,7 +542,7 @@ def test_timeout_and_http_error_are_safe_and_audited(conn, post, detail, audit, 
     assert "internal details" not in error.value.detail
     assert audit.call_args.args[1][-4:] == (0, 0, 0, False)
     post.side_effect = None
-    post.return_value = httpx2.Response(429, request=httpx2.Request("POST", client.URL))
+    post.return_value = httpx2.Response(429, json={"message": "rate limited"})
     assert ai.recommend(conn, detail, 10, options) == (options, None)
     assert audit.call_count == post.await_count == 2
 
@@ -487,12 +570,13 @@ def test_catalog_failure_is_readable_without_spending_tokens(conn, post, audit, 
     audit.assert_not_called()
 
 
-def test_truncated_output_is_not_used_even_if_json_is_valid(conn, post, detail, audit):
-    post.return_value = reply({"edits": [edit(shift=TWO_WEEKS)]}, finish="length")
+@pytest.mark.parametrize("finish", ["length", "model_length"])
+def test_truncated_output_is_not_used_even_if_json_is_valid(conn, post, detail, audit, finish):
+    post.return_value = reply({"edits": [edit(shift=TWO_WEEKS)]}, finish=finish)
     with pytest.raises(HTTPException) as error:
         ai.plan_change(conn, detail, "Shift delivery by two weeks.", TODAY)
     assert error.value.status_code == 502
-    assert audit.call_args.args[1][-1] is False
+    assert audit.call_args.args[1][-4:] == (320, 92, 0, False)
 
 
 def test_unstated_region_and_cross_phase_skills_stay_unknown(conn, post):
@@ -564,7 +648,7 @@ def test_contract_dates_select_the_year_but_never_fill_missing_days(conn, post):
     assert delivery.warning is None
     assert scoping.start_date is scoping.end_date is scoping.warning is None
     assert "start date" in scoping.question
-    data = json.loads(post.call_args.kwargs["json"]["messages"][1]["content"])
+    data = json.loads(sent_payload(post)["messages"][1]["content"])
     assert data["contract_period"] == ["2028-03-01", "2028-04-30"]
 
 
