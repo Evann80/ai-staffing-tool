@@ -86,7 +86,7 @@ class DraftText(BaseModel):
     """A text written by a model, which the user can edit before using it."""
 
     text: str
-    ai: AiMeta
+    ai: AiMeta | None
 
 
 # Reference data -------------------------------------------------------------------------
@@ -344,13 +344,13 @@ class RequestLine(BaseModel):
 
 
 class Conflict(BaseModel):
-    """An assignment of the request that double-books a person with another request."""
+    """A capacity, leave or holiday conflict. Only project overlaps have a request id."""
 
     assignment_id: int
     person: PersonRef
     start_date: date = Field(description="First day of the overlap.")
     end_date: date = Field(description="Last day of the overlap.")
-    conflicting_request_id: int
+    conflicting_request_id: int | None
     conflicting_request_title: str
     conflicting_line_label: str
 
@@ -493,6 +493,7 @@ class LineAnswerIn(BaseModel):
     """The fields of one line that an answer fills in. Fields left out do not change."""
 
     line_id: int
+    skills: list[LineSkillIn] | None = None
     headcount: int | None = Field(default=None, gt=0)
     fte: float | None = Field(default=None, gt=0, le=1)
     start_date: date | None = None
@@ -574,8 +575,15 @@ class ProposedAssignment(BaseModel):
     fte: float
 
 
+class Evidence(BaseModel):
+    """Verbatim excerpt from a recommended person's profile."""
+
+    person_id: int
+    quote: str
+
+
 class StaffingOption(BaseModel):
-    """One way to staff a line, composed and explained by the model.
+    """One way to staff a line, calculated by code and optionally explained by Mistral.
 
     The figures (`coverage_pct`, `short_days`) are recomputed by code from the assignments.
     """
@@ -586,6 +594,7 @@ class StaffingOption(BaseModel):
     coverage_pct: int
     short_days: float = Field(description="FTE-days of the line that stay uncovered.")
     assignments: list[ProposedAssignment]
+    evidence: list[Evidence] = Field(default_factory=list)
 
 
 class StaffingOptions(BaseModel):
@@ -593,7 +602,7 @@ class StaffingOptions(BaseModel):
 
     proposal_id: int
     options: list[StaffingOption]
-    ai: AiMeta
+    ai: AiMeta | None
 
 
 class ApplyProposalIn(BaseModel):
@@ -628,7 +637,7 @@ class ConflictFixDraft(BaseModel):
     proposal_id: int
     changes: list[ConflictFixChange]
     rationale: str
-    ai: AiMeta
+    ai: AiMeta | None
 
 
 # Leadership -----------------------------------------------------------------------------

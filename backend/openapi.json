@@ -2071,7 +2071,14 @@
             "description": "Last day of the overlap."
           },
           "conflicting_request_id": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Conflicting Request Id"
           },
           "conflicting_request_title": {
@@ -2094,7 +2101,7 @@
           "conflicting_line_label"
         ],
         "title": "Conflict",
-        "description": "An assignment of the request that double-books a person with another request."
+        "description": "A capacity, leave or holiday conflict. Only project overlaps have a request id."
       },
       "ConflictFixChange": {
         "properties": {
@@ -2167,7 +2174,14 @@
             "title": "Rationale"
           },
           "ai": {
-            "$ref": "#/components/schemas/AiMeta"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -2473,7 +2487,14 @@
             "title": "Text"
           },
           "ai": {
-            "$ref": "#/components/schemas/AiMeta"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -2556,6 +2577,25 @@
         ],
         "title": "Event",
         "description": "One entry of the activity feed of a request."
+      },
+      "Evidence": {
+        "properties": {
+          "person_id": {
+            "type": "integer",
+            "title": "Person Id"
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id",
+          "quote"
+        ],
+        "title": "Evidence",
+        "description": "Verbatim excerpt from a recommended person's profile."
       },
       "FieldChange": {
         "properties": {
@@ -2704,6 +2744,20 @@
           "line_id": {
             "type": "integer",
             "title": "Line Id"
+          },
+          "skills": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LineSkillIn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skills"
           },
           "headcount": {
             "anyOf": [
@@ -4219,6 +4273,13 @@
             },
             "type": "array",
             "title": "Assignments"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "type": "array",
+            "title": "Evidence"
           }
         },
         "type": "object",
@@ -4231,7 +4292,7 @@
           "assignments"
         ],
         "title": "StaffingOption",
-        "description": "One way to staff a line, composed and explained by the model.\n\nThe figures (`coverage_pct`, `short_days`) are recomputed by code from the assignments."
+        "description": "One way to staff a line, calculated by code and optionally explained by Mistral.\n\nThe figures (`coverage_pct`, `short_days`) are recomputed by code from the assignments."
       },
       "StaffingOptions": {
         "properties": {
@@ -4247,7 +4308,14 @@
             "title": "Options"
           },
           "ai": {
-            "$ref": "#/components/schemas/AiMeta"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

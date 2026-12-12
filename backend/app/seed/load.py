@@ -31,6 +31,12 @@ def reset_and_load(conn: psycopg.Connection, data: Dataset) -> None:
         for table in fields(data):
             insert_rows(conn, table.name, getattr(data, table.name))
         reset_id_sequences(conn)
+        conn.execute(
+            """INSERT INTO request_events(request_id, user_id, type, status, summary, created_at)
+               SELECT request_id, requested_by, 'submitted', status,
+                      'Imported from the initial staffing plan', created_at
+               FROM staffing_requests"""
+        )
 
 
 def insert_rows(conn: psycopg.Connection, table: str, rows: list) -> None:
@@ -69,7 +75,9 @@ def reset_id_sequences(conn: psycopg.Connection) -> None:
     ).fetchall()
     for table, column in id_columns:
         conn.execute(
-            sql.SQL("SELECT setval(pg_get_serial_sequence({}, {}), max({})) FROM {}").format(
+            sql.SQL(
+                "SELECT setval(pg_get_serial_sequence({}, {}), max({})) FROM {} HAVING count(*) > 0"
+            ).format(
                 sql.Literal(table),
                 sql.Literal(column),
                 sql.Identifier(column),
