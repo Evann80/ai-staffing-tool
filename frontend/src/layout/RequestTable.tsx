@@ -93,7 +93,7 @@ function LastUpdate({ request, today }: { request: RequestSummary; today: string
   return (
     <span className="text-[13px] text-muted">
       {event.type !== "submitted" && <span>{event.summary} · </span>}
-      <time dateTime={event.at} title={event.summary}>{activityDate(event.at, today)}</time>
+      <time dateTime={event.at} title={event.summary} className="font-mono">{activityDate(event.at, today)}</time>
     </span>
   );
 }
@@ -187,32 +187,30 @@ export default function RequestTable({ requests, manager = false, regions = [], 
           </tr>
         </thead>
         <tbody>
-          {requests.map((row) => {
-            return (
-              <tr key={row.request_id} className={manager && row.conflict_count ? "bg-[#fff8f7]" : undefined}>
-                <th scope="row">
-                  <Link
-                    to={`${base}/${row.request_id}`}
-                    title={row.title}
-                    className="font-semibold after:absolute after:inset-0 hover:text-action"
-                  >
-                    {requestTitle(row)}
-                  </Link>
-                  <Project request={row} />
-                  {!manager && row.line_count > 1 && <span className="text-xs text-muted">{need(row, false)}</span>}
-                </th>
-                {manager && <td>{row.regions.map((code) => names.get(code) ?? code).join(", ") || "—"}</td>}
-                {manager && <td className="text-ink-soft">{need(row, true)}</td>}
-                <td className="font-mono text-[13px] whitespace-nowrap">
-                  {row.start_date ? formatDate(row.start_date) : <span className="text-needs-info">Missing</span>}
-                </td>
-                {manager && <td><Attention request={row} /></td>}
-                <td><StatusBadge status={row.status} compact /></td>
-                <td>{row.status === "cancelled" ? "—" : <StaffingBadge staffing={row.staffing} />}</td>
-                {!manager && <td><LastUpdate request={row} today={today} /></td>}
-              </tr>
-            );
-          })}
+          {requests.map((row) => (
+            <tr key={row.request_id} className={manager && row.conflict_count ? "bg-[#fff8f7]" : undefined}>
+              <th scope="row">
+                <Link
+                  to={`${base}/${row.request_id}`}
+                  title={row.title}
+                  className="font-semibold after:absolute after:inset-0 hover:text-action"
+                >
+                  {requestTitle(row)}
+                </Link>
+                <Project request={row} />
+                {!manager && row.line_count > 1 && <span className="text-xs text-muted">{need(row, false)}</span>}
+              </th>
+              {manager && <td>{row.regions.map((code) => names.get(code) ?? code).join(", ") || "—"}</td>}
+              {manager && <td className="text-ink-soft">{need(row, true)}</td>}
+              <td className="font-mono text-[13px] whitespace-nowrap">
+                {row.start_date ? formatDate(row.start_date) : <span className="text-needs-info">Missing</span>}
+              </td>
+              {manager && <td><Attention request={row} /></td>}
+              <td><StatusBadge status={row.status} compact /></td>
+              <td>{row.status === "cancelled" ? "—" : <StaffingBadge staffing={row.staffing} />}</td>
+              {!manager && <td><LastUpdate request={row} today={today} /></td>}
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>

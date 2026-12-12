@@ -12,7 +12,7 @@ export function BrandMark() {
 
 export function Sunrise() {
   return (
-    <svg className="hidden h-[70px] w-24 shrink-0 lg:block" viewBox="0 0 96 70" fill="none" aria-hidden="true">
+    <svg className="w-14 shrink-0 sm:w-20 lg:w-24" viewBox="0 0 96 70" fill="none" aria-hidden="true">
       <path d="M11 53H83M7 60H50M61 60H72" stroke="#e2bb8a" strokeWidth="2" />
       <path d="M18 48V38H76V48Z" fill="#fa500f" />
       <path d="M21 36V28H73V36Z" fill="#ff8205" />

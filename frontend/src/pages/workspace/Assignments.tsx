@@ -1,3 +1,4 @@
+import { Avatar } from "../../layout/icons";
 import type { Conflict, ConflictFixDraft, LineAssignment, RequestDetail } from "../../types";
 import {
   type Actions, AiBadge, card, Failure, heading, label, link, period,
@@ -15,23 +16,40 @@ function SuggestedFix({ userId, request, save }: Omit<Props, "seeCandidates">) {
     userId, `/requests/${request.request_id}/conflict-fix`,
   );
 
+  // The replacement endpoint addresses only the first outstanding conflict.
+  const conflict = request.conflicts[0];
+  const reason = conflict.conflicting_request_title === "Time off" && conflict.conflicting_request_id == null
+    ? "is on leave" : conflict.conflicting_request_id == null ? "is unavailable" : "is double-booked";
+  const replacement = data?.changes.find((change) => change.action === "add");
+
   return (
-    <section className="space-y-3 rounded-md border border-[#ffdccf] bg-surface p-[18px]">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className={heading}>Suggested fix</h2>
-        {data?.ai && <AiBadge ai={data.ai} />}
+    <section className="space-y-4 rounded-[15px] border border-conflict-line bg-conflict-bg p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-[-0.02em] text-conflict">
+            {conflict.person.full_name} {reason} · <span className="font-mono text-base">{period(conflict, true)}</span>
+          </h2>
+          <p className="mt-1 text-sm">
+            Cover these dates before confirming the revised plan.
+            {request.conflicts.length > 1 && ` ${request.conflicts.length - 1} more to review below.`}
+          </p>
+        </div>
         <button className={data ? link : primary} disabled={loading} onClick={generate}>
           {loading ? "Checking replacements…" : data ? "Refresh fix" : "Suggest a fix"}
         </button>
       </div>
       {error && <Failure error={error} />}
       {data && (
-        <>
-          <ul className="space-y-1.5 font-mono">
+        <div className="surface space-y-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {replacement && <h3 className="font-semibold">{replacement.person.full_name} can cover {period(replacement, true)}</h3>}
+            {data.ai && <AiBadge ai={data.ai} />}
+          </div>
+          <ul className="space-y-1.5 text-sm">
             {data.changes.map((change, index) => (
               <li key={index}>
                 {label(change.action)} <Person userId={userId} person={change.person} /> · {change.person.city}
-                {" · "}{period(change, true)} · {change.fte} FTE
+                {" · "}<span className="font-mono">{period(change, true)} · {change.fte} FTE</span>
               </li>
             ))}
           </ul>
@@ -52,7 +70,7 @@ function SuggestedFix({ userId, request, save }: Omit<Props, "seeCandidates">) {
               Dismiss
             </button>
           </div>
-        </>
+        </div>
       )}
     </section>
   );
@@ -107,9 +125,10 @@ export function Assignments({ request, userId, save, seeCandidates }: Props) {
 
   return (
     <>
+      {blocked && request.status !== "cancelled" && <SuggestedFix userId={userId} request={request} save={save} />}
       <section className={card + " overflow-hidden"}>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft px-4 py-3.5">
-          <h2 className={heading}>Assignments across all lines</h2>
+          <h2 className={heading}>Review assignments</h2>
           {proposed && (
             <button
               className={primary}
@@ -125,7 +144,7 @@ export function Assignments({ request, userId, save, seeCandidates }: Props) {
             <table className={table + " min-w-[700px]"}>
               <thead className={tableHeader}>
                 <tr>
-                  <th className="w-1/4">Person · line</th>
+                  <th className="w-[32%]">Person · line</th>
                   <th className="w-[30%]">Confirmed</th>
                   <th>Proposed</th>
                 </tr>
@@ -134,12 +153,19 @@ export function Assignments({ request, userId, save, seeCandidates }: Props) {
                 {rows.map(({ line, person, items, conflicts }) => (
                   <tr key={`${line.line_id}-${person.person_id}`} className={conflicts.length ? "bg-conflict-bg" : ""}>
                     <td>
-                      <div className="font-semibold"><Person person={person} userId={userId} /></div>
-                      <p className="text-[13px] text-muted">{person.city} · {line.label}</p>
+                      <div className="flex items-center gap-3">
+                        <Avatar name={person.full_name} tone={conflicts.length ? "peach" : "blue"} />
+                        <div>
+                          <div className="font-semibold"><Person person={person} userId={userId} /></div>
+                          <p className="text-[13px] text-muted">{person.city} · {line.label}</p>
+                        </div>
+                      </div>
                     </td>
                     <td><Dates items={items.filter((item) => item.status === "confirmed")} /></td>
                     <td>
-                      <Dates items={items.filter((item) => item.status === "proposed")} />
+                      {proposed && !line.assignments.some((item) => item.status === "proposed")
+                        ? <span className="text-sm text-muted">Unchanged</span>
+                        : <Dates items={items.filter((item) => item.status === "proposed")} />}
                       {conflicts.map((conflict, index) => (
                         <div key={index} className="mt-1 text-[13px]">
                           <ConflictReason conflict={conflict} />
@@ -171,7 +197,6 @@ export function Assignments({ request, userId, save, seeCandidates }: Props) {
           </p>
         )}
       </section>
-      {blocked && request.status !== "cancelled" && <SuggestedFix userId={userId} request={request} save={save} />}
     </>
   );
 }

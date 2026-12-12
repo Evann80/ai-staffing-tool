@@ -1,3 +1,4 @@
+import { Avatar } from "../../layout/icons";
 import { useApi } from "../../layout/useApi";
 import { useState } from "react";
 import type { AvailabilitySegment, Candidate, CandidateList, Conflict, RequestLine } from "../../types";
@@ -59,7 +60,7 @@ function Ranking({ data, userId }: { data: CandidateList; userId: number }) {
               <th className="w-[27%]">Person</th>
               <th className="w-[20%]">Skill levels</th>
               <th className="w-[33%]">
-                <div className="flex justify-between">
+                <div className="flex justify-between font-mono">
                   <span>{day(data.start_date)}</span>
                   {data.start_date !== data.end_date && <span>{day(data.end_date)}</span>}
                 </div>
@@ -72,10 +73,15 @@ function Ranking({ data, userId }: { data: CandidateList; userId: number }) {
               <tr key={candidate.person.person_id}>
                 <td className="text-right font-mono font-semibold">{candidate.score}</td>
                 <td>
-                  <div className="font-semibold"><Person person={candidate.person} userId={userId} /></div>
-                  <p className="text-[13px] text-muted">
-                    {label(candidate.person.seniority)} · {candidate.person.job_title} · {candidate.person.city}
-                  </p>
+                  <div className="flex items-center gap-3">
+                    <Avatar name={candidate.person.full_name} tone="blue" />
+                    <div>
+                      <div className="font-semibold"><Person person={candidate.person} userId={userId} /></div>
+                      <p className="text-[13px] text-muted">
+                        {label(candidate.person.seniority)} · {candidate.person.job_title} · {candidate.person.city}
+                      </p>
+                    </div>
+                  </div>
                 </td>
                 <td className="text-[13px]">
                   {candidate.skill_matches.map((skill) => (

@@ -9,7 +9,7 @@ function period(start: string | null, end: string | null, showYear = true) {
   return [
     start ? dateLabel(start, !sameYear) : "Start missing",
     end ? dateLabel(end, showYear || !sameYear) : "End missing",
-  ].join(" → ");
+  ].join(" – ");
 }
 
 function allocation(fte: number | null) {
@@ -133,7 +133,7 @@ export default function RequestCoverage({ userId, request, regions }: Props) {
           {request.conflicts.map((item, index) => (
             <p key={index}>
               {item.person.full_name} · {period(item.start_date, item.end_date)} · {item.conflicting_request_title}
-              {item.conflicting_line_label && ` · ${item.conflicting_line_label}`}
+              {item.conflicting_line_label && item.conflicting_line_label !== item.conflicting_request_title && ` · ${item.conflicting_line_label}`}
             </p>
           ))}
         </section>

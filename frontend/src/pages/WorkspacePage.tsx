@@ -80,28 +80,26 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
       <RequestHeader request={request} today={today} change={change} refresh={reload} />
       {saveError && <Failure error={saveError} />}
       {saving && <p role="status">Saving…</p>}
-      {notice && <p className="rounded bg-confirmed-bg px-4 py-3 text-confirmed" role="status">{notice}</p>}
+      {notice && <p className="rounded-xl bg-confirmed-bg px-4 py-3 text-confirmed" role="status">{notice}</p>}
       <Assignments {...actions} request={request} seeCandidates={seeCandidates} />
       {line ? (
-        <div className="grid items-start gap-x-5 gap-y-3.5 xl:grid-cols-[280px_minmax(0,1fr)] xl:grid-rows-[auto_1fr]">
+        <div className="flex min-w-0 flex-col gap-5">
           <RequestPanel
             {...actions}
             request={request}
             selected={line.line_id}
             select={(id) => { setSelected(id); setConflict(null); }}
           />
-          <div className="min-w-0 xl:col-start-2 xl:row-span-2 xl:row-start-1">
-            <Matching
-              key={line.line_id}
-              {...actions}
-              line={line}
-              region={region?.name ?? line.region_code ?? "Region pending"}
-              awaitingInfo={request.status === "needs_info"}
-              cancelled={request.status === "cancelled"}
-              conflict={conflict}
-              clearPeriod={() => setConflict(null)}
-            />
-          </div>
+          <Matching
+            key={line.line_id}
+            {...actions}
+            line={line}
+            region={region?.name ?? line.region_code ?? "Region pending"}
+            awaitingInfo={request.status === "needs_info"}
+            cancelled={request.status === "cancelled"}
+            conflict={conflict}
+            clearPeriod={() => setConflict(null)}
+          />
           <Activity request={request} events={events} userId={userId} />
         </div>
       ) : <p>No staffing lines for this request.</p>}

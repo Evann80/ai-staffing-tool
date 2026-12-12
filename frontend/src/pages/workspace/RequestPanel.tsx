@@ -1,20 +1,12 @@
 import { useApi } from "../../layout/useApi";
+import { StatusBadge } from "../../layout/StatusBadge";
 import { useState } from "react";
 import { Link } from "react-router";
 import type { AiCall, DraftText, Event, FieldChange, RequestDetail } from "../../types";
 import {
   type Actions, AiBadge, card, coverage, day, Failure, label, link, period,
-  primary, secondary, smallHeading, useDraft, volume,
+  primary, smallHeading, useDraft, volume,
 } from "./common";
-
-const badges = {
-  submitted: "bg-line-soft text-ink-soft",
-  needs_info: "bg-needs-info-bg text-needs-info",
-  ready_to_staff: "bg-ready-bg text-ready",
-  proposed: "bg-proposed-bg text-proposed",
-  confirmed: "bg-confirmed-bg text-confirmed",
-  cancelled: "bg-cancelled-bg text-cancelled",
-};
 
 function fieldValue(value: string | null) {
   if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) return day(value, true);
@@ -23,9 +15,9 @@ function fieldValue(value: string | null) {
 
 function Diff({ changes }: { changes: FieldChange[] }) {
   return changes.map((change, index) => (
-    <p key={index} className="mt-2 font-mono text-[13px] text-muted">
+    <p key={index} className="mt-1 text-sm text-muted">
       {change.line_label && `${change.line_label} · `}{change.field.replaceAll("_", " ")}{" "}
-      <del>{fieldValue(change.before)}</del> → <strong className="font-medium text-action">{fieldValue(change.after)}</strong>
+      <del className="font-mono">{fieldValue(change.before)}</del> → <strong className="font-mono font-medium text-action">{fieldValue(change.after)}</strong>
     </p>
   ));
 }
@@ -43,38 +35,39 @@ export function RequestHeader({ request, today, change, refresh }: HeaderProps) 
   return (
     <>
       <header>
-        <div className="flex flex-wrap justify-between gap-2 text-[13px] text-muted">
-          <span><Link to="/queue" className="hover:text-action">Requests</Link> / {request.customer.name}</span>
-          <button className="cursor-pointer hover:text-action hover:underline" onClick={refresh}>Refresh request</button>
+        <div className="mb-4 flex flex-wrap justify-between gap-2 text-sm text-muted">
+          <Link to="/queue" className="hover:text-action">← Requests</Link>
+          <button className="hover:text-action hover:underline" onClick={refresh}>Refresh request</button>
         </div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
-          <h1 className="text-2xl font-semibold tracking-[-0.02em]">{request.title}</h1>
-          <span className={badges[request.status] + " rounded-[3px] px-[9px] py-[3px] text-xs font-medium"}>
-            {label(request.status)}
-          </span>
-          <span className="inline-flex items-center gap-2 text-xs text-ink-soft">
-            <progress
-              aria-label="Confirmed coverage"
-              className="h-1.5 w-8 appearance-none overflow-hidden rounded-xs bg-line-soft [&::-webkit-progress-bar]:bg-line-soft [&::-webkit-progress-value]:bg-brand [&::-moz-progress-bar]:bg-brand"
-              value={staffing.covered_fte_days} max={staffing.demand_fte_days || 1}
-            />
-            <span>{label(staffing.state)} · <span className="font-mono">{coverage(staffing)}</span></span>
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <span className="font-semibold text-action">{request.customer.name} · {contract ? "Delivery" : "Pre-sales"}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <StatusBadge status={request.status} />
+            <span className="text-[13px] text-muted">
+              {label(staffing.state)} · <span className="font-mono">{coverage(staffing)}</span>
+            </span>
+          </div>
         </div>
-        <p className="mt-1 text-muted">
-          {request.customer.name} · {contract ? <span title={contract.name}>Contract {amount}</span> : "Pre-sales"}
-          {" · "}Requested by {request.requested_by.full_name} on {day(request.created_at)}
+        <h1 className="request-title mt-1.5">{request.title}</h1>
+        <p className="mt-2 text-sm text-muted">
+          Requested by {request.requested_by.full_name} on <span className="font-mono">{day(request.created_at, true)}</span>
+          {contract && <> · {contract.name} · <span className="font-mono">{amount}</span></>}
         </p>
       </header>
       {change && (
-        <section className="flex gap-3 rounded-md border border-[#ffdd73] bg-[#fffaea] px-[18px] py-4">
-          <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded bg-needs-info-bg text-needs-info">⇄</span>
+        <section className="flex gap-3 rounded-[15px] border border-line bg-surface px-[18px] py-4">
+          <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-action-tint text-action">⇄</span>
           <div>
             <h2 className="font-semibold">
               Plan changed{change.actor && ` by ${change.actor.full_name}`} · {change.at.slice(0, 10) === today ? "today" : day(change.at, true)} {change.at.slice(11, 16)}
             </h2>
-            <p className="mt-1 text-ink-soft">{change.text || change.summary}</p>
             <Diff changes={change.diff} />
+            {change.text ? (
+              <details className="mt-2 text-sm">
+                <summary className={link}>Read the change request</summary>
+                <p className="mt-2 whitespace-pre-line">{change.text}</p>
+              </details>
+            ) : <p className="mt-1 text-ink-soft">{change.summary}</p>}
           </div>
         </section>
       )}
@@ -93,7 +86,7 @@ function Question({ request, userId, save }: PanelProps) {
   const question = text ?? draft.data?.text ?? "";
   if (!editing) {
     return (
-      <button className={secondary + " mt-1.5"} onClick={() => { setEditing(true); setText(undefined); void draft.generate(); }}>
+      <button className={link} onClick={() => { setEditing(true); setText(undefined); void draft.generate(); }}>
         Ask account lead
       </button>
     );
@@ -108,12 +101,12 @@ function Question({ request, userId, save }: PanelProps) {
         <textarea
           maxLength={4000} rows={5} value={question} onChange={(event) => setText(event.target.value)}
           disabled={draft.loading} placeholder="Write your question…"
-          className="mt-1 w-full rounded border border-input bg-white p-2 text-sm font-normal"
+          className="field mt-2 w-full py-3"
         />
       </label>
       <button
         disabled={draft.loading || !question.trim()}
-        className={primary + " w-full"}
+        className={primary + " mr-4"}
         onClick={() => save(path + "/questions", { text: question.trim() }, "Question sent to the account lead.")}
       >
         Send question
@@ -128,48 +121,40 @@ type LinesProps = PanelProps & { selected: number; select: (lineId: number) => v
 export function RequestPanel({ selected, select, ...props }: LinesProps) {
   const { lines, status, pending_question } = props.request;
   const incomplete = lines.filter((line) => line.missing_fields.length);
-  const section = card + " flex flex-col gap-2 p-3.5";
-  const completeLabel = status === "ready_to_staff" ? "Ready to staff" : "Request details";
+  const canAsk = status === "ready_to_staff" || status === "needs_info";
+  if (!canAsk && !pending_question && !incomplete.length && lines.length === 1) return null;
 
   return (
-    <div className="flex flex-col gap-3.5">
-      <section className={section}>
-        <h2 className={smallHeading + " mb-1"}>Lines</h2>
-        {lines.map((line) => (
-          <button
-            key={line.line_id}
-            aria-pressed={selected === line.line_id}
-            onClick={() => select(line.line_id)}
-            className="flex cursor-pointer flex-col gap-0.5 rounded border border-line p-3 text-left hover:border-action aria-pressed:border-action aria-pressed:bg-[#fff7f3] aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-action"
-          >
-            <span className="font-semibold">{line.label}</span>
-            <span className="font-mono text-[13px] text-muted">
-              {volume(line)} · <span className="inline-block">{period(line)}</span>
-            </span>
-            <span className="text-xs text-muted">{coverage(line.staffing)}{line.staffing.seats_total != null && " covered"}</span>
-            {line.assignments.some((a) => a.status === "proposed") && <span className="text-xs text-proposed">Proposed</span>}
-          </button>
-        ))}
-      </section>
-      <section className={section}>
-        <h2 className={smallHeading + " mb-1"}>{incomplete.length ? "Missing information" : completeLabel}</h2>
-        {incomplete.length ? incomplete.map((line) => (
-          <p key={line.line_id} className="text-[13px] text-needs-info">
-            <strong>{line.label}</strong> · {line.missing_fields.join(", ")}
-          </p>
-        )) : ["People and FTE", "Start and end dates", "Region", "Skills from the list"].map((item) => (
-          <div key={item} className="flex items-center gap-2">
-            <span aria-hidden="true" className="font-semibold text-confirmed">✓</span>{item}
-          </div>
-        ))}
-        {pending_question && (
-          <div className="rounded bg-needs-info-bg p-2 text-[13px] text-needs-info">
-            <p className="font-semibold">Awaiting an answer · {day(pending_question.asked_at)}</p>
-            <p className="mt-1 whitespace-pre-line">{pending_question.text}</p>
-          </div>
-        )}
-        {(status === "ready_to_staff" || status === "needs_info") && <Question {...props} />}
-      </section>
+    <div className="space-y-4">
+      {(canAsk || pending_question || incomplete.length > 0) && (
+        <div className={incomplete.length || pending_question ? "space-y-2 rounded-xl bg-needs-info-bg p-4 text-sm text-needs-info" : "text-sm"}>
+          {incomplete.length > 0 && <h2 className="font-semibold">Missing information</h2>}
+          {incomplete.map((line) => (
+            <p key={line.line_id}>{line.label} · {line.missing_fields.join(", ").replaceAll("_", " ")}</p>
+          ))}
+          {pending_question && (
+            <div>
+              <p className="font-semibold">Awaiting an answer · {day(pending_question.asked_at)}</p>
+              <p className="mt-1 whitespace-pre-line">{pending_question.text}</p>
+            </div>
+          )}
+          {canAsk && <Question {...props} />}
+        </div>
+      )}
+      {lines.length > 1 && (
+        <div role="group" aria-label="Staffing needs" className="flex flex-wrap gap-x-6 border-b border-line">
+          {lines.map((line) => (
+            <button key={line.line_id} aria-pressed={selected === line.line_id} onClick={() => select(line.line_id)}
+              className="filter flex-col items-start gap-1 text-left whitespace-normal" title={volume(line) + " · " + period(line, true)}>
+              <span>{line.label}</span>
+              <span className="text-xs font-normal text-muted">
+                {coverage(line.staffing)}
+                {line.assignments.some((a) => a.status === "proposed") && <span className="text-proposed"> · Proposed</span>}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -196,12 +181,12 @@ function Audit({ userId, requestId }: { userId: number; requestId: number }) {
 export function Activity({ request, events, userId }: { request: RequestDetail; events: Event[]; userId: number }) {
   const [auditOpen, setAuditOpen] = useState(false);
   return (
-    <section className={card + " space-y-2.5 p-3.5 text-[13px]"}>
+    <section className={card + " space-y-3 p-5 text-sm"}>
       <h2 className={smallHeading}>Activity</h2>
       {!events.length && <p className="text-muted">No activity recorded yet.</p>}
       {events.map((event) => (
         <div key={event.event_id}>
-          <span className="text-muted" title={event.at}>{day(event.at)} · </span>
+          <span className="font-mono text-[13px] text-muted" title={event.at}>{day(event.at)} · </span>
           {event.summary}
           {event.text && <p className="mt-1 whitespace-pre-line text-muted">{event.text}</p>}
           {event.diff.length > 0 && (

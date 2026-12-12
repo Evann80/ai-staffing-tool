@@ -66,7 +66,7 @@ With Postgres running, use the following commands from the repository root. Test
 
 ```bash
 (cd backend && uv run --locked ruff check . && uv run --locked pytest -q)
-(cd frontend && pnpm typecheck && pnpm lint && pnpm build)
+(cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build)
 ```
 
 Start with [the cross-role integration tests](backend/tests/test_api_contract.py), [matching examples](backend/tests/test_matching.py), [model validation tests](backend/tests/test_ai.py) and [hand-calculated metrics](backend/tests/test_reporting.py). After changing the API contract, regenerate the OpenAPI snapshot and frontend types.
