@@ -1,16 +1,21 @@
-import { NavLink } from "react-router";
+import { NavLink, useMatch } from "react-router";
 import type { NavItem } from "../roles";
 import { NavIcon } from "./icons";
 
-/** Left menu: the entries of the current role. NavLink highlights the page being shown. */
-export default function Sidebar({ items }: { items: NavItem[] }) {
+type Props = {
+  items: NavItem[];
+  openCount?: number;
+};
+
+export default function Sidebar({ items, openCount }: Props) {
+  const creating = useMatch("/requests/new");
   return (
-    <nav aria-label="Main" className="flex w-full flex-col gap-0.5 px-3 py-5 md:w-58 md:flex-none">
+    <nav aria-label="Main" className="flex flex-wrap gap-0.5 px-3 py-3 md:w-48 md:flex-none md:flex-col md:py-5 xl:w-[225px]">
       {items.map((item) => (
         <NavLink
           key={item.path}
           to={item.path}
-          end
+          end={Boolean(creating)}
           className={({ isActive }) =>
             isActive
               ? "flex items-center gap-2.5 rounded px-3 py-[9px] font-medium text-action bg-action-tint"
@@ -19,6 +24,9 @@ export default function Sidebar({ items }: { items: NavItem[] }) {
         >
           <NavIcon name={item.icon} />
           {item.label}
+          {item.icon === "queue" && openCount !== undefined && (
+            <span className="ml-auto font-mono text-xs">{openCount}</span>
+          )}
         </NavLink>
       ))}
     </nav>

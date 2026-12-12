@@ -56,10 +56,32 @@
 
 @layer base {
   body {
-    @apply bg-page font-sans text-sm leading-normal text-ink antialiased;
+    @apply bg-page font-sans text-sm leading-[1.45] text-ink antialiased;
   }
 
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-action;
+  }
+}
+
+@layer components {
+  .request-table {
+    @apply border-separate border-spacing-0 text-left;
+  }
+
+  .request-table thead th {
+    @apply border-b border-line-soft bg-page px-4 py-[11px] font-mono text-[11px] font-medium tracking-[0.04em] text-muted uppercase;
+  }
+
+  .request-table tbody tr {
+    @apply relative hover:bg-action-tint focus-within:bg-action-tint;
+  }
+
+  .request-table tbody :is(th, td) {
+    @apply px-4 py-[13px] align-middle font-normal wrap-anywhere;
+  }
+
+  .request-table tbody tr:not(:last-child) :is(th, td) {
+    @apply border-b border-line-soft;
   }
 }
