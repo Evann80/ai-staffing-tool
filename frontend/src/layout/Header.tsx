@@ -1,47 +1,68 @@
-import { ROLES, type Role } from "../roles";
-import { BrandMark } from "./icons";
+import { Link } from "react-router";
+import type { DemoRole } from "../roles";
+import type { Meta } from "../types";
+import { formatDate } from "./format";
+import { Avatar, BrandMark } from "./icons";
 
-type Props = {
-  role: Role;
-  onRoleChange: (role: Role) => void;
+export type HeaderProps = {
+  meta: Meta;
+  roles: DemoRole[];
+  current: DemoRole;
+  onLeadChange: (id: number) => void;
+  openCount?: number;
 };
 
-/** Top bar: the app's name and the demo switcher between the three roles. */
-export default function Header({ role, onRoleChange }: Props) {
-  return (
-    <header className="flex flex-wrap items-center gap-x-5 gap-y-2.5 border-b border-line bg-surface px-6 py-2.5">
-      <div className="flex items-center gap-2.5">
-        <BrandMark />
-        <span className="text-[15px] font-semibold tracking-tight">Staffstral</span>
-      </div>
+const tones = { account_lead: "peach", staffing_manager: "lilac", leadership: "green" } as const;
 
-      <div className="ml-auto flex flex-wrap items-center gap-2">
-        <span id="view-as" className="text-xs text-muted">
-          View as
-        </span>
-        <div role="group" aria-labelledby="view-as" className="flex flex-wrap gap-0.5 rounded bg-line-soft p-[3px]">
-          {ROLES.map((option) => {
-            const selected = option.id === role;
-            return (
-              <button
-                key={option.id}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => onRoleChange(option.id)}
-                className={
-                  selected
-                    ? "rounded-[3px] bg-surface px-3 py-[7px] text-[13px] font-medium text-ink shadow-sm"
-                    : "rounded-[3px] px-3 py-[7px] text-[13px] text-muted hover:text-ink"
-                }
-              >
-                {option.label}
-              </button>
-            );
-          })}
-        </div>
-        <span className="rounded bg-needs-info-bg px-1.5 py-0.5 text-[11px] font-semibold tracking-wide text-needs-info">
+export default function Header({ meta, roles, current, onLeadChange, openCount }: HeaderProps) {
+  return (
+    <header className="border-b border-line bg-surface">
+      <div className="mx-auto flex w-[92%] max-w-[1280px] flex-wrap items-center gap-x-4 gap-y-3 py-3">
+        <Link to={current.home} className="flex items-center gap-2.5 text-[19px] font-bold tracking-[-0.045em]">
+          <BrandMark /> {meta.app_name}
+        </Link>
+        <Link to={current.home} className="border-l border-line pl-4 text-sm text-muted hover:text-action sm:pl-5">
+          {current.section}
+          {current.id === "staffing_manager" && openCount !== undefined && <span className="ml-2 font-mono text-xs">{openCount}</span>}
+        </Link>
+        <time dateTime={meta.today} className="ml-auto font-mono text-xs whitespace-nowrap text-muted max-sm:hidden">
+          <span className="sr-only">As of </span>{formatDate(meta.today)}
+        </time>
+        <span className="rounded-md bg-[#fbf0d7] px-2 py-1 font-mono text-[11px] font-medium tracking-[0.07em] text-needs-info max-sm:ml-auto">
           DEMO
         </span>
+        <nav aria-label="View as" className="grid w-full grid-cols-3 gap-1 text-[13px] sm:flex sm:gap-3 lg:w-auto">
+          {roles.map(({ id, label, user, accounts, home }) => {
+            if (!user) return null;
+            const selected = id === current.id;
+            return (
+              <div key={id} className={`flex min-w-0 items-center rounded-lg max-sm:justify-center ${selected ? "font-semibold max-sm:bg-action-tint" : "text-muted hover:text-action"}`}>
+                <Link to={home} title={user.full_name} aria-current={selected ? "true" : undefined}
+                  className="flex min-h-9 min-w-0 items-center gap-2 max-sm:text-center">
+                  {selected && <span className="hidden sm:block"><Avatar small name={user.full_name} tone={tones[id]} /></span>}
+                  <span className="wrap-anywhere">
+                    {user.full_name.split(" ")[0]}<span className="max-sm:hidden"> · </span>
+                    <span className="max-sm:block max-sm:text-[11px]">{label}</span>
+                  </span>
+                </Link>
+                {id === "account_lead" && accounts.length > 1 && (
+                  <label className="relative grid size-6 shrink-0 place-items-center rounded-md hover:bg-action-tint focus-within:outline-2 focus-within:outline-action">
+                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                      <path d="m2 4 4 4 4-4" />
+                    </svg>
+                    <select aria-label="Switch account lead" title="Switch account lead"
+                      className="absolute inset-0 w-full opacity-0" value={user.user_id}
+                      onChange={(event) => onLeadChange(Number(event.target.value))}>
+                      {accounts.map((account) => (
+                        <option key={account.user_id} value={account.user_id}>{account.full_name}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+            );
+          })}
+        </nav>
       </div>
     </header>
   );

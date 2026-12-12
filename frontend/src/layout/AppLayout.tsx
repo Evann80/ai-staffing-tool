@@ -1,32 +1,21 @@
-import { Outlet, useNavigate } from "react-router";
-import { findRole, type Role } from "../roles";
-import Header from "./Header";
-import Sidebar from "./Sidebar";
+import { useEffect, useState } from "react";
+import { Outlet, useLocation } from "react-router";
+import Header, { type HeaderProps } from "./Header";
 
-type Props = {
-  role: Role;
-  onRoleChange: (role: Role) => void;
-};
+export default function AppLayout(props: HeaderProps) {
+  const { pathname } = useLocation();
+  const [openCount, setOpenCount] = useState<number>();
 
-/** Frame shared by every page: top bar, role menu, and the page itself in <Outlet />. */
-export default function AppLayout({ role, onRoleChange }: Props) {
-  const navigate = useNavigate();
-
-  // Switching role also opens that role's home page, as a new user would see it.
-  function switchRole(next: Role) {
-    onRoleChange(next);
-    navigate(findRole(next).home);
-  }
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
 
   return (
     <div className="min-h-screen">
-      <Header role={role} onRoleChange={switchRole} />
-      <div className="flex flex-col md:flex-row">
-        <Sidebar items={findRole(role).nav} />
-        <main className="min-w-0 max-w-[1180px] flex-1 px-8 pt-7 pb-12">
-          <Outlet />
-        </main>
-      </div>
+      <Header {...props} openCount={openCount} />
+      <main className="mx-auto w-[92%] max-w-[1140px] pt-7 pb-14 sm:w-[90%] sm:pt-10">
+        <Outlet context={setOpenCount} />
+      </main>
     </div>
   );
 }

@@ -1,0 +1,226 @@
+import { useState } from "react";
+import type { Conflict, RequestLine, StaffingOption, StaffingOptions } from "../../types";
+import { Candidates } from "./Candidates";
+import {
+  type Actions, AiBadge, card, coverage, Failure, heading, levels, link, period,
+  primary, secondary, useDraft, volume,
+} from "./common";
+import { Person } from "./Person";
+import { timeline } from "./timeline";
+
+const barColours = ["bg-[#deeafc] text-[#244b77]", "bg-[#fce8cb] text-[#774419]", "bg-[#dcefe4] text-[#215f46]", "bg-[#eee6fa] text-[#68467f]"];
+
+function TeamTimeline({ option, line, colours }: {
+  option: StaffingOption; line: RequestLine; colours: Map<number, string>;
+}) {
+  const rows = timeline(line, option.assignments);
+  return (
+    <span className="flex min-w-0 flex-col gap-1.5 max-md:col-span-2 max-md:row-start-2">
+      {rows.map((row, i) => (
+        <span key={i} className="relative block h-7 rounded-md bg-line-soft">
+          {row.map(({ assignment, left, width }, j) => (
+            <span key={j} title={`${assignment.full_name} · ${period(assignment, true)} · ${assignment.fte} FTE`}
+              className={`absolute inset-y-0 min-w-px truncate rounded-md border-r border-surface text-[13px] leading-7 ${colours.get(assignment.person_id)}`}
+              style={{ left: `${left}%`, width: `${width}%` }}>
+              <span className="pl-2.5 font-medium">{assignment.full_name}</span>
+              <span className="font-mono text-xs"> · {period(assignment)}{assignment.fte !== 1 && ` · ${assignment.fte} FTE`}</span>
+            </span>
+          ))}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+type ComparisonProps = Actions & { line: RequestLine; data: StaffingOptions; busy: boolean };
+
+function Comparison({ userId, line, data, busy, save }: ComparisonProps) {
+  const [selected, setSelected] = useState(data.options[0].key);
+  const option = data.options.find((item) => item.key === selected) ?? data.options[0];
+  const recommended = !!data.ai && option === data.options[0];
+
+  // Make each person easy to follow across alternatives, even after re-ranking.
+  const colours = new Map<number, string>();
+  for (const team of [...data.options].sort((a, b) => a.key.localeCompare(b.key))) {
+    for (const { person_id } of team.assignments) {
+      if (!colours.has(person_id)) colours.set(person_id, barColours[colours.size % barColours.length]);
+    }
+  }
+
+  return (
+    <>
+      <div role="group" aria-label="Team options" className="surface divide-y divide-line overflow-hidden">
+        {data.options.map((item, index) => (
+          <button key={item.key} aria-pressed={option === item} onClick={() => setSelected(item.key)}
+            className="grid w-full grid-cols-[1fr_auto] items-center gap-3 border-l-4 border-transparent p-4 text-left hover:bg-page focus-visible:-outline-offset-2 aria-pressed:border-action aria-pressed:bg-action-tint md:grid-cols-[200px_minmax(0,1fr)_130px] md:gap-5 md:px-5">
+            <span className="flex items-start gap-3">
+              <span className={`grid size-7 shrink-0 place-items-center rounded-lg font-mono text-sm font-medium ${option === item ? "bg-action text-white" : "bg-line-soft"}`}>
+                {item.key}
+              </span>
+              <span className="self-center text-sm font-semibold">
+                {item.title}
+                {data.ai && index === 0 && <span className="mt-1 block text-[13px] font-medium text-action">✧ Mistral’s pick</span>}
+              </span>
+            </span>
+            <TeamTimeline line={line} option={item} colours={colours} />
+            <span className={`text-right text-xs ${item.short_days ? "text-needs-info" : "text-confirmed"}`}>
+              <span className="block font-mono text-lg font-medium">{item.coverage_pct}%</span>
+              {item.short_days ? `${item.short_days} FTE-days short` : "Full coverage"}
+            </span>
+          </button>
+        ))}
+      </div>
+      <article key={option.key} className="surface space-y-3 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="font-semibold">{recommended ? `Why Mistral recommends ${option.key}` : `Option ${option.key} · ${option.title}`}</h4>
+          {recommended && data.ai && <AiBadge ai={data.ai} />}
+        </div>
+        <p className="text-sm leading-relaxed text-ink-soft">{option.rationale}</p>
+        <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          {option.assignments.map((item, index) => (
+            <li key={index}>
+              <Person userId={userId} person={item} />
+              <span className="font-mono text-[13px] text-muted"> · {period(item)} · {item.fte} FTE</span>
+            </li>
+          ))}
+        </ul>
+        {!!option.evidence?.length && (
+          <details className="space-y-2">
+            <summary className={link}>Read profile excerpts ({option.evidence.length})</summary>
+            {option.evidence.map((evidence, index) => {
+              const person = option.assignments.find((item) => item.person_id === evidence.person_id);
+              return (
+                <blockquote key={index} className="border-l-2 border-brand pl-3 text-sm text-muted">
+                  <span className="font-medium">{person?.full_name ?? "Profile"} · </span>
+                  “{evidence.quote}”
+                </blockquote>
+              );
+            })}
+          </details>
+        )}
+        {recommended && !option.evidence?.length && <p className="text-sm text-muted">No verified profile quotes.</p>}
+      </article>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted">Proposing a team won’t reserve anyone. You’ll confirm staffing separately.</p>
+        <button className={primary} disabled={busy || !option.assignments.length}
+          onClick={() => save(
+            `/proposals/${data.proposal_id}/apply`,
+            { option_key: option.key },
+            `Option ${option.key} proposed for ${line.label}. Review all lines before confirming.`,
+          )}>
+          Propose option {option.key}
+        </button>
+      </div>
+    </>
+  );
+}
+
+type OptionsProps = Actions & { line: RequestLine; remote: boolean };
+
+function Options({ userId, save, line, remote }: OptionsProps) {
+  const path = `/lines/${line.line_id}/options?include_remote=${remote}`;
+  const plans = useDraft<StaffingOptions>(userId, path + "&recommend=false");
+  const ranked = useDraft<StaffingOptions>(userId, path);
+  const data = ranked.data ?? plans.data;
+  const error = ranked.error || plans.error;
+  const replacing = line.assignments.some((item) => item.status !== "released");
+
+  return (
+    <section className="flex flex-col gap-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className={heading}>Staffing options</h3>
+          <p className="text-[13px] text-muted">Coverage and availability are calculated for the full period.</p>
+        </div>
+        {data ? (
+          <button className={data.ai ? link : secondary} disabled={ranked.loading} onClick={ranked.generate}>
+            {ranked.loading ? "Comparing experience…" : data.ai ? "Refresh recommendation" : "Compare with Mistral"}
+          </button>
+        ) : (
+          <button className={primary} disabled={plans.loading} onClick={plans.generate}>
+            {plans.loading ? "Generating options…" : "Generate options"}
+          </button>
+        )}
+      </div>
+      {replacing && (
+        <p className="rounded-lg bg-needs-info-bg px-3 py-2 text-[13px] text-needs-info">
+          Proposing an option replaces all assignments on this line for the full period.
+          Other lines stay unchanged.
+        </p>
+      )}
+      {error && <Failure error={error} />}
+      {data && !data.options.length && (
+        <p role="status">No feasible option. Check skills, availability and the region for this line.</p>
+      )}
+      {ranked.data && !ranked.data.ai && (
+        <p role="status" className="text-sm text-muted">Mistral could not recommend a team. You can still select any available option.</p>
+      )}
+      {data && data.options.length > 0 && (
+        <Comparison key={data.proposal_id} userId={userId} line={line} data={data} busy={ranked.loading} save={save} />
+      )}
+    </section>
+  );
+}
+
+type Props = Actions & {
+  line: RequestLine;
+  region: string;
+  cancelled: boolean;
+  awaitingInfo: boolean;
+  conflict: Conflict | null;
+  clearPeriod: () => void;
+};
+
+export function Matching({ userId, save, line, region, cancelled, awaitingInfo, conflict, clearPeriod }: Props) {
+  const [remote, setRemote] = useState(false);
+  const canMatch = !cancelled && !awaitingInfo && !line.missing_fields.length;
+
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="section-title">{canMatch && "Choose a team · "}{line.label}</h2>
+          {!cancelled && !line.missing_fields.length && !line.remote_ok && (
+            <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-soft">
+              <input type="checkbox" className="size-4 accent-action" checked={remote} onChange={(event) => setRemote(event.target.checked)} />
+              Include remote candidates for this need
+            </label>
+          )}
+        </div>
+        <p className="text-sm text-muted">
+          {volume(line)} · <span className="font-mono">{period(line, true)}</span>
+          {line.working_days != null && ` · ${line.working_days} working ${line.working_days === 1 ? "day" : "days"}`}
+          {" · "}{region}, {line.remote_ok || remote ? "remote allowed" : "on site"}
+          {line.skills.map((skill) => (
+            <span key={skill.skill_id}>
+              {" · "}{skill.name}, {levels[skill.min_level].toLowerCase()}{!skill.required && " (preferred)"}
+            </span>
+          ))}
+        </p>
+      </div>
+      {line.uncovered.length > 0 && line.assignments.some((item) => item.status !== "released") && (
+        <details className={card + " px-4 py-3 text-[13px]"}>
+          <summary className="cursor-pointer font-medium">Gaps in confirmed coverage · {coverage(line.staffing)}</summary>
+          {line.uncovered.map((gap) => (
+            <p className="mt-1 font-mono text-muted" key={gap.start_date}>{period(gap, true)} · {gap.fte} FTE open</p>
+          ))}
+        </details>
+      )}
+      {cancelled ? (
+        <p>This request has been cancelled.</p>
+      ) : line.missing_fields.length ? (
+        <p className="rounded-xl border border-[#ffdd73] bg-[#fffaea] p-4 text-needs-info">
+          Ask the account lead to complete this line before matching. Missing fields · {line.missing_fields.join(", ").replaceAll("_", " ")}
+        </p>
+      ) : (
+        <>
+          {/* Changing scope discards any draft generated with the previous permission. */}
+          {awaitingInfo
+            ? <p className="text-muted">You can review candidates while you wait for the remaining details.</p>
+            : <Options key={String(remote)} userId={userId} save={save} line={line} remote={remote} />}
+          <Candidates userId={userId} line={line} remote={remote} conflict={conflict} clearPeriod={clearPeriod} />
+        </>
+      )}
+    </div>
+  );
+}
