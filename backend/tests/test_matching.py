@@ -11,7 +11,14 @@ from app.matching import candidates, options
 
 @pytest.fixture
 def forecast(conn: Connection) -> int:
-    """Create the two-seat request typed during the demo, absent from the seed."""
+    """Create the two-seat Orvane forecast request used in the demo.
+
+    Args:
+        conn: Test transaction containing the seeded customer and contract.
+
+    Returns:
+        The id of the new line requiring advanced forecasting skills in France.
+    """
     request_id = conn.execute(
         """
         INSERT INTO staffing_requests

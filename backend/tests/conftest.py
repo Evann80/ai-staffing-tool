@@ -14,14 +14,24 @@ from app.seed.load import reset_and_load
 
 @pytest.fixture(autouse=True)
 def offline_models(monkeypatch: pytest.MonkeyPatch):
-    """Keep local model configuration and secrets out of the tests."""
+    """Keep local model configuration and secrets out of the tests.
+
+    Args:
+        monkeypatch: Removes model settings for the duration of each test.
+    """
     for key in ("MISTRAL_RECOMMEND_MODEL", "MISTRAL_SMALL_MODEL", "MISTRAL_API_KEY"):
         monkeypatch.delenv(key, raising=False)
 
 
 @pytest.fixture(scope="session")
 def test_url() -> str:
-    """Create the test database when required and seed it once per run."""
+    """Create the disposable database if needed and reset its tables once per run.
+
+    Skip database tests if Postgres is unreachable or no connection is configured.
+
+    Returns:
+        The connection string targeting the seeded staffing_test database.
+    """
     name = "staffing_test"
     try:
         url = database_url()
@@ -39,7 +49,15 @@ def test_url() -> str:
 
 @pytest.fixture
 def conn(test_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[psycopg.Connection]:
-    """Roll back each service test and keep any model calls offline."""
+    """Isolate service tests from each other and keep model calls offline.
+
+    Args:
+        test_url: Connection string for the seeded test database.
+        monkeypatch: Redirects application connections and clears the model key.
+
+    Yields:
+        A connection whose enclosing transaction rolls back after the test.
+    """
     monkeypatch.setenv("DATABASE_URL", test_url)
     monkeypatch.setenv("MISTRAL_API_KEY", "")
     with psycopg.connect(test_url) as db, db.transaction(force_rollback=True):

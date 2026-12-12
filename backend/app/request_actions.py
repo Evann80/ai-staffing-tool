@@ -23,7 +23,7 @@ def require_customer(conn: Connection, user_id: int, role: str, customer_id: int
 
     Args:
         conn: Open database connection.
-        user_id: Authenticated demo user.
+        user_id: Account selected in the demo user switcher.
         role: Role read from the database.
         customer_id: Customer whose contracts or requests are being accessed.
 

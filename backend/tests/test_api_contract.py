@@ -19,7 +19,15 @@ leadership = TestClient(app, headers={"X-User-Id": "2"})
 
 @pytest.fixture
 def database(test_url, monkeypatch):
-    """Use real commits across HTTP calls, restoring the fixture afterwards."""
+    """Allow real commits between HTTP calls and restore the seed after the test.
+
+    Args:
+        test_url: Connection string for the disposable database.
+        monkeypatch: Redirects the API to that database and disables live model calls.
+
+    Yields:
+        An autocommit connection for checking the effects of completed API calls.
+    """
     monkeypatch.setenv("DATABASE_URL", test_url)
     monkeypatch.setenv("MISTRAL_API_KEY", "")
     with psycopg.connect(test_url, autocommit=True) as db:
@@ -49,14 +57,30 @@ def test_authentication_and_validation():
 
 
 def post(client, path, body=None):
-    """Check a successful action before inspecting its payload."""
+    """Submit an action as the selected demo user and verify that it succeeded.
+
+    Args:
+        client: Test client carrying the caller's demo identity.
+        path: Endpoint path relative to /api.
+        body: JSON payload, defaulting to an empty object.
+
+    Returns:
+        The decoded response body.
+
+    Raises:
+        AssertionError: If the API returns a status other than 200 or 201.
+    """
     res = client.post("/api" + path, json=body or {})
     assert res.status_code in (200, 201), res.text
     return res.json()
 
 
 def new_request():
-    """Use the same reference choices as the new request form."""
+    """Build the Orvane example using the form's reference endpoints.
+
+    Returns:
+        A submission with a dated delivery line and scoping awaiting dates and FTE.
+    """
     customers = lead.get("/api/customers").json()
     cid = next(c["customer_id"] for c in customers if c["name"] == "Orvane Energy")
     [contract] = lead.get(f"/api/customers/{cid}/contracts").json()
@@ -88,7 +112,11 @@ def new_request():
 
 
 def france():
-    """Get the regional KPI for March using February as the reference month."""
+    """Read the regional shortfall as leadership on 15 February 2027.
+
+    Returns:
+        Unfilled demand in France for March 2027, in FTE.
+    """
     kpis = leadership.get("/api/kpis?as_of=2027-02-15").json()
     return next(r["fte"] for r in kpis["unfilled_demand"]["by_region"] if r["region_code"] == "FR")
 

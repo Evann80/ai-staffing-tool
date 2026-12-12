@@ -16,12 +16,33 @@ router = APIRouter(tags=["leadership"])
 
 
 def following_month(day: date) -> date:
-    """Return the first day of the next month, including across year boundaries."""
+    """Advance to the next reporting month.
+
+    Args:
+        day: Any date in the reference month.
+
+    Returns:
+        The first day of the following month, including across year boundaries.
+
+    Raises:
+        OverflowError: If the next month falls beyond the supported calendar.
+    """
     return (day.replace(day=28) + timedelta(days=4)).replace(day=1)
 
 
 def weekdays(conn: Connection, month: date) -> int:
-    """Count weekdays in a calendar month, rejecting unsupported dates."""
+    """Count the weekdays used to normalize monthly staffing figures.
+
+    Args:
+        conn: Connection to the reporting calendar.
+        month: First day of the reporting month.
+
+    Returns:
+        The number of Mondays through Fridays, including public holidays.
+
+    Raises:
+        HTTPException: 422 if the calendar contains no weekdays for the month.
+    """
     count = conn.execute(
         "SELECT count(*) FROM calendar WHERE is_weekday AND day >= %s AND day < %s",
         (month, following_month(month)),
@@ -32,7 +53,19 @@ def weekdays(conn: Connection, month: date) -> int:
 
 
 def value_per_fte(conn: Connection, month: date) -> ValuePerFte:
-    """Prorate staffed contracts and show unstaffed contracts separately."""
+    """Divide the month's prorated contract value by average confirmed FTE.
+
+    Args:
+        conn: Connection reading the monthly contract view and calendar.
+        month: First day of the selected value month.
+
+    Returns:
+        The ratio, its inputs and a separate list of contracts without bookings.
+        The ratio is None when no contract has confirmed staffing.
+
+    Raises:
+        HTTPException: 422 if the month has no weekdays in the reporting calendar.
+    """
     days = weekdays(conn, month)
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
@@ -51,7 +84,19 @@ def value_per_fte(conn: Connection, month: date) -> ValuePerFte:
 
 
 def demand(conn: Connection, month: date) -> UnfilledDemand:
-    """Divide missing FTE-days by the whole month's working volume."""
+    """Convert each region's uncovered FTE-days to average monthly FTE.
+
+    Args:
+        conn: Connection reading demand and the reporting calendar.
+        month: First day of the month following the reference date.
+
+    Returns:
+        All regions ordered by shortfall and a separate count of active lines
+        missing dates or volume across all months.
+
+    Raises:
+        HTTPException: 422 if the month has no weekdays in the reporting calendar.
+    """
     days = weekdays(conn, month)
     with conn.cursor(row_factory=dict_row) as cur:
         regions = cur.execute(
@@ -71,7 +116,20 @@ def demand(conn: Connection, month: date) -> UnfilledDemand:
 
 @router.get("/kpis")
 def get_kpis(user_id: UserId, as_of: date | None = None, month: date | None = None) -> Kpis:
-    """Return current headcount, one month's contract value and next month's shortfall."""
+    """Read headcount, contract value and unfilled demand from one database snapshot.
+
+    Args:
+        user_id: Leadership user or staffing manager.
+        as_of: Day for headcount and reference for next month's demand.
+            Defaults to the application date.
+        month: Any date in the contract value month. Defaults to the month of as_of.
+
+    Returns:
+        All three indicators calculated from the current plan and confirmed bookings.
+
+    Raises:
+        HTTPException: If access is denied or a reporting period is outside the calendar.
+    """
     with connect() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         require_role(conn, user_id, "leadership", "staffing_manager")

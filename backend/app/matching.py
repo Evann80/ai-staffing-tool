@@ -161,6 +161,9 @@ def _load(
 
     Returns:
         Demand, eligible people by id and the number hidden by region.
+
+    Raises:
+        HTTPException: 404 for a missing line or 422 for invalid demand or dates.
     """
     with conn.cursor(row_factory=dict_row) as cur:
         request_id, line, calendar = _demand(cur, line_id, start, end)
@@ -293,6 +296,9 @@ def replacements(
 
     Returns:
         Candidates with enough capacity on each required day.
+
+    Raises:
+        HTTPException: 404 for a missing line or 422 for invalid demand or gap dates.
     """
     line, pool, _ = _load(conn, line_id, False, start, end)
     required = Decimal(str(fte))

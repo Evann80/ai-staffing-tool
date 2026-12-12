@@ -26,6 +26,9 @@ def list_requests(user_id: UserId, queue: Queue = "open") -> RequestList:
 
     Returns:
         The counters and requests, newest first for leads and by start date for managers.
+
+    Raises:
+        HTTPException: If the caller cannot access the request queues.
     """
     with db.connect() as conn:
         role = access.require_role(conn, user_id, "account_lead", "staffing_manager")
@@ -43,6 +46,9 @@ def create_request(body: NewRequestIn, user_id: UserId) -> RequestStatusChange:
 
     Returns:
         New request id and status, depending on any remaining missing fields.
+
+    Raises:
+        HTTPException: If the caller lacks access or the engagement or lines are invalid.
     """
     with db.connect() as conn:
         access.require_role(conn, user_id, "account_lead")
@@ -51,7 +57,7 @@ def create_request(body: NewRequestIn, user_id: UserId) -> RequestStatusChange:
 
 @router.get("/requests/{request_id}")
 def get_request(request_id: int, user_id: UserId) -> RequestDetail:
-    """Give everything the request page shows.
+    """Read the request, its staffing coverage and its history.
 
     Args:
         request_id: Request to read.
@@ -59,6 +65,9 @@ def get_request(request_id: int, user_id: UserId) -> RequestDetail:
 
     Returns:
         Request with its lines, assignments, uncovered periods, conflicts and events.
+
+    Raises:
+        HTTPException: If the request is missing or the caller cannot view it.
     """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "account_lead", "staffing_manager")
@@ -76,6 +85,10 @@ def answer_question(request_id: int, body: AnswerIn, user_id: UserId) -> Request
 
     Returns:
         Status of the request after the answer.
+
+    Raises:
+        HTTPException: If the request is inaccessible, no longer awaiting information
+            or the answer contains invalid edits.
     """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "account_lead")
@@ -91,7 +104,10 @@ def cancel_request(request_id: int, user_id: UserId) -> RequestStatusChange:
         user_id: The customer's account lead or a staffing manager.
 
     Returns:
-        The request, now cancelled.
+        The request id and cancelled status.
+
+    Raises:
+        HTTPException: If the request is inaccessible or already cancelled.
     """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "account_lead", "staffing_manager")

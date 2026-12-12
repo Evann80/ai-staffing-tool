@@ -19,7 +19,21 @@ def list_candidates(
     start: date | None = None,
     end: date | None = None,
 ) -> s.CandidateList:
-    """Rank profiles and show the daily capacity available for this line."""
+    """Rank qualified people by fit and availability for a request line.
+
+    Args:
+        line_id: Line whose existing bookings can be replaced.
+        user_id: Staffing manager reviewing candidates.
+        include_remote: Include other regions even if the line requires on-site work.
+        start: First day to inspect, defaulting to the line's start.
+        end: Last day to inspect, defaulting to the line's end.
+
+    Returns:
+        Ranked profiles with availability and the count hidden by the region filter.
+
+    Raises:
+        HTTPException: If access is denied or the line or date range cannot be matched.
+    """
     with db.connect() as conn:
         access.require_role(conn, user_id, "staffing_manager")
         return matching.candidates(conn, line_id, include_remote, start, end)
@@ -29,7 +43,21 @@ def list_candidates(
 def draft_staffing_options(
     line_id: int, user_id: UserId, include_remote: bool = False, recommend: bool = True
 ) -> s.StaffingOptions:
-    """Calculate feasible teams, then request an optional evidence-backed recommendation."""
+    """Save feasible teams for review, with an optional recommendation from Mistral.
+
+    Args:
+        line_id: Line to staff over its full period.
+        user_id: Staffing manager who will review the options.
+        include_remote: Allow other regions. Applying this choice enables remote work.
+        recommend: Ask Mistral to compare the teams using their profile excerpts.
+
+    Returns:
+        A proposal id and up to three options, including partial coverage. The
+        calculated options remain available if the recommendation fails.
+
+    Raises:
+        HTTPException: If access is denied, the line is ineligible or no team is available.
+    """
     with db.connect() as conn:
         access.require_role(conn, user_id, "staffing_manager")
         row = conn.execute(
@@ -61,7 +89,18 @@ def draft_staffing_options(
 
 @router.post("/requests/{request_id}/question-draft")
 def draft_question(request_id: int, user_id: UserId) -> s.DraftText:
-    """Suggest a question from the fields that the backend knows are missing."""
+    """Draft a clarification question from the missing fields on each line.
+
+    Args:
+        request_id: Request to check for missing information.
+        user_id: Staffing manager preparing the question.
+
+    Returns:
+        An unsent question, falling back to a general prompt if all lines are complete.
+
+    Raises:
+        HTTPException: If the request is missing or the caller cannot review it.
+    """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "staffing_manager")
         lines = requests_data.detail(conn, request_id).lines
@@ -76,7 +115,20 @@ def draft_question(request_id: int, user_id: UserId) -> s.DraftText:
 
 @router.post("/requests/{request_id}/questions")
 def ask_question(request_id: int, body: s.TextIn, user_id: UserId) -> s.RequestStatusChange:
-    """Ask the account lead to complete the request before staffing starts."""
+    """Record a question and return the request to its account lead.
+
+    Args:
+        request_id: Unstaffed request needing clarification.
+        body: Question reviewed by the manager.
+        user_id: Staffing manager asking the question.
+
+    Returns:
+        The request id and its "needs_info" status.
+
+    Raises:
+        HTTPException: If the request is inaccessible, staffing has started or
+            the question is blank.
+    """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "staffing_manager")
         if flow.lock_request(conn, request_id) not in {"needs_info", "ready_to_staff", "submitted"}:
@@ -99,7 +151,19 @@ def ask_question(request_id: int, body: s.TextIn, user_id: UserId) -> s.RequestS
 
 @router.post("/requests/{request_id}/confirm")
 def confirm_request(request_id: int, user_id: UserId) -> s.RequestStatusChange:
-    """Confirm all pending lines together, unless someone has become unavailable."""
+    """Confirm all proposed lines together after rechecking availability.
+
+    Args:
+        request_id: Request with a team awaiting confirmation.
+        user_id: Staffing manager approving the bookings.
+
+    Returns:
+        The request id and confirmed status. Partial coverage is allowed.
+
+    Raises:
+        HTTPException: If the request is inaccessible, no team is pending or
+            any proposed booking conflicts with the current schedule.
+    """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "staffing_manager")
         return decisions.confirm(conn, request_id, user_id)
@@ -107,7 +171,19 @@ def confirm_request(request_id: int, user_id: UserId) -> s.RequestStatusChange:
 
 @router.post("/requests/{request_id}/conflict-fix")
 def draft_conflict_fix(request_id: int, user_id: UserId) -> s.ConflictFixDraft:
-    """Find a replacement for one conflicting period at a time."""
+    """Prepare a replacement for the first conflicting period.
+
+    Args:
+        request_id: Request whose proposed assignments contain a conflict.
+        user_id: Staffing manager reviewing the replacement.
+
+    Returns:
+        A proposal id, the affected bookings and a reason for the replacement.
+
+    Raises:
+        HTTPException: If the request is inaccessible, no conflict remains or
+            no eligible person covers the entire gap.
+    """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "staffing_manager")
         version = flow.version(conn, request_id)
@@ -118,13 +194,38 @@ def draft_conflict_fix(request_id: int, user_id: UserId) -> s.ConflictFixDraft:
 
 @router.post("/proposals/{proposal_id}/apply")
 def apply_proposal(proposal_id: int, body: s.ApplyProposalIn, user_id: UserId) -> s.ProposalOutcome:
-    """Apply the exact reviewed proposal once."""
+    """Apply a reviewed proposal if its request version is still current.
+
+    Args:
+        proposal_id: Pending plan change, staffing options or conflict fix.
+        body: Selected option key when choosing between teams.
+        user_id: Account that generated the proposal.
+
+    Returns:
+        The decision and updated request status. Proposed bookings still need confirmation.
+
+    Raises:
+        HTTPException: If the proposal is inaccessible, stale, already reviewed
+            or incompatible with the selected option or current request.
+    """
     with db.connect() as conn:
         return decisions.decide(conn, proposal_id, user_id, True, body.option_key)
 
 
 @router.post("/proposals/{proposal_id}/reject")
 def reject_proposal(proposal_id: int, user_id: UserId) -> s.ProposalOutcome:
-    """Discard a pending proposal and keep the current plan intact."""
+    """Discard a pending proposal and keep the current plan intact.
+
+    Args:
+        proposal_id: Preview to discard.
+        user_id: Account that generated the proposal.
+
+    Returns:
+        The rejection and unchanged request status.
+
+    Raises:
+        HTTPException: If the proposal is inaccessible, already reviewed or
+            belongs to an inactive request.
+    """
     with db.connect() as conn:
         return decisions.decide(conn, proposal_id, user_id, False)

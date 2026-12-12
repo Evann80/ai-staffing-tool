@@ -12,7 +12,19 @@ router = APIRouter(tags=["requests"])
 
 @router.post("/requests/analyze")
 def analyze_request(body: s.AnalyzeIn, user_id: UserId) -> s.Analysis:
-    """Extract editable staffing needs from the account lead's original message."""
+    """Extract editable staffing needs from the account lead's original message.
+
+    Args:
+        body: Message, customer and engagement details, including any delivery contract.
+        user_id: Account lead responsible for the customer.
+
+    Returns:
+        A title and draft lines with source excerpts, missing fields and date warnings.
+        The model call is audited before the lead submits a request.
+
+    Raises:
+        HTTPException: If access is denied, the engagement is invalid or the analysis fails.
+    """
     with db.connect() as conn:
         role = access.require_role(conn, user_id, "account_lead")
         request_actions.require_customer(conn, user_id, role, body.customer_id)
@@ -26,7 +38,20 @@ def analyze_request(body: s.AnalyzeIn, user_id: UserId) -> s.Analysis:
 def draft_plan_change(
     request_id: int, body: s.TextIn | s.ManualPlanChange, user_id: UserId
 ) -> s.PlanChangeDraft:
-    """Preview edits without changing live demand, contracts or reservations."""
+    """Preview edits without changing live demand, contracts or reservations.
+
+    Args:
+        request_id: Request ready for staffing or already confirmed.
+        body: Free-text instructions or manual edits to one line.
+        user_id: Account lead responsible for the request.
+
+    Returns:
+        The saved proposal id, field changes, date warnings and any model attribution.
+
+    Raises:
+        HTTPException: If the request is inaccessible, another review is pending or
+            the edits cannot be drafted or validated.
+    """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "account_lead")
         version = flow.version(conn, request_id)
@@ -54,7 +79,18 @@ def draft_plan_change(
 
 @router.post("/requests/{request_id}/gap-explanation")
 def explain_gap(request_id: int, user_id: UserId) -> s.DraftText:
-    """Report exact uncovered intervals without invoking a model for arithmetic."""
+    """Summarize gaps in confirmed staffing on customer working days.
+
+    Args:
+        request_id: Request whose lines are checked for missing information and coverage.
+        user_id: Customer's account lead or a staffing manager.
+
+    Returns:
+        A summary of incomplete lines and uncovered FTE by period, or "No open days."
+
+    Raises:
+        HTTPException: If the request is missing or the caller cannot view it.
+    """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "account_lead", "staffing_manager")
         request = requests_data.detail(conn, request_id)
@@ -71,7 +107,19 @@ def explain_gap(request_id: int, user_id: UserId) -> s.DraftText:
 
 @router.get("/requests/{request_id}/ai-calls")
 def list_ai_calls(request_id: int, user_id: UserId) -> list[s.AiCall]:
-    """Show timings and usage without prompts, private biographies or model reasoning."""
+    """List model calls linked to the request in audit order.
+
+    Args:
+        request_id: Request whose audit records to read.
+        user_id: Customer's account lead or a staffing manager.
+
+    Returns:
+        Purpose, model, timing, usage and outcome for each linked call. Calls made
+        before the request had an id are absent.
+
+    Raises:
+        HTTPException: If the request is missing or the caller cannot view it.
+    """
     with db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         access.request_role(conn, user_id, request_id, "account_lead", "staffing_manager")
         rows = cur.execute(

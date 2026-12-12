@@ -10,7 +10,22 @@ from app.api import schemas as s
 def decide(
     conn: Connection, proposal_id: int, user_id: int, apply: bool, option_key: str | None = None
 ) -> s.ProposalOutcome:
-    """Lock the parent first, so cancellation and competing approvals serialize."""
+    """Apply or reject a pending proposal once, locking the request before the proposal.
+
+    Args:
+        conn: Transaction that locks the request and records the decision.
+        proposal_id: Saved preview under review.
+        user_id: User who generated the preview.
+        apply: Apply the reviewed changes if true, otherwise discard the preview.
+        option_key: Selected team key for a choice between staffing options.
+
+    Returns:
+        The decision and the resulting request status.
+
+    Raises:
+        HTTPException: If the user cannot review the proposal, it is no longer
+            pending, or the selected changes cannot be applied to the current request.
+    """
     row = conn.execute(
         "SELECT request_id,kind FROM proposals WHERE proposal_id=%s AND user_id=%s",
         (proposal_id, user_id),
@@ -52,7 +67,19 @@ def propose_team(
     payload: dict,
     option_key: str | None,
 ) -> None:
-    """Only take assignments from the server-generated draft, never from the browser."""
+    """Stage a saved team or conflict fix for a separate confirmation.
+
+    Args:
+        conn: Transaction holding the request lock.
+        request_id: Request that owns the proposed line.
+        user_id: Staffing manager choosing the team.
+        kind: Proposal type, either "options" or "fix".
+        payload: Server-generated assignments and any remote work preference.
+        option_key: Key from the reviewed options. A fix already specifies its team.
+
+    Raises:
+        HTTPException: 422 for an unknown option or 409 for an empty team.
+    """
     line_id = payload["line_id"]
     summary = "Proposed a replacement for the conflicting dates"
     diff = []
@@ -88,10 +115,21 @@ def propose_team(
 
 
 def confirm(conn: Connection, request_id: int, user_id: int) -> s.RequestStatusChange:
-    """Lock the proposed people in stable order, then check availability afresh.
+    """Recheck availability under lock and confirm all proposed lines together.
 
-    Under READ COMMITTED, a second manager waiting on one of these rows sees
-    the first manager's confirmed assignments when running the next query.
+    Lock people in id order. Under READ COMMITTED, a waiting manager's next
+    query sees the bookings committed by the first manager.
+
+    Args:
+        conn: Transaction that holds the locks until the bookings are committed.
+        request_id: Request whose proposed lines replace their previous bookings.
+        user_id: Staffing manager recorded in the request history.
+
+    Returns:
+        The request id and confirmed status, even for partial coverage.
+
+    Raises:
+        HTTPException: 409 if there is no active proposal, no team or a conflict.
     """
     if flow.lock_request(conn, request_id) != "proposed":
         raise HTTPException(409, "Propose a team before confirming.")

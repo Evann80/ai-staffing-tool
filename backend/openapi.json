@@ -60,7 +60,7 @@
           "reference"
         ],
         "summary": "List Regions",
-        "description": "List the staffing regions.\n\nArgs:\n    user_id: Calling user, any role.\n\nReturns:\n    Regions in alphabetical order.",
+        "description": "List the staffing regions.\n\nArgs:\n    user_id: Calling user, any role.\n\nReturns:\n    Regions in alphabetical order.\n\nRaises:\n    HTTPException: If the caller has no recognized demo account or role.",
         "operationId": "list_regions_api_regions_get",
         "parameters": [
           {
@@ -114,7 +114,7 @@
           "reference"
         ],
         "summary": "List Skills",
-        "description": "List the official skills a line can ask for.\n\nArgs:\n    user_id: Calling user, any role.\n\nReturns:\n    Every skill with its category.",
+        "description": "List the official skills a line can ask for.\n\nArgs:\n    user_id: Calling user, any role.\n\nReturns:\n    Every skill with its category.\n\nRaises:\n    HTTPException: If the caller has no recognized demo account or role.",
         "operationId": "list_skills_api_skills_get",
         "parameters": [
           {
@@ -168,7 +168,7 @@
           "reference"
         ],
         "summary": "List Customers",
-        "description": "List customers visible to the caller.\n\nArgs:\n    user_id: Calling user. Account leads see only their own customers.\n\nReturns:\n    Customers with country and region, sorted by name.",
+        "description": "List customers visible to the caller.\n\nArgs:\n    user_id: Calling user. Account leads see only their own customers.\n\nReturns:\n    Customers with country and region, sorted by name.\n\nRaises:\n    HTTPException: If the caller has no recognized demo account or role.",
         "operationId": "list_customers_api_customers_get",
         "parameters": [
           {
@@ -222,7 +222,7 @@
           "reference"
         ],
         "summary": "List Contracts",
-        "description": "List a customer's contracts for a delivery request.\n\nArgs:\n    customer_id: Customer to look up.\n    user_id: Calling user. Account leads can only use their own customers.\n\nReturns:\n    Contracts of the customer, most recent first.",
+        "description": "List a customer's contracts for a delivery request.\n\nArgs:\n    customer_id: Customer to look up.\n    user_id: Calling user. Account leads can only use their own customers.\n\nReturns:\n    Contracts of the customer, most recent first.\n\nRaises:\n    HTTPException: If the customer is missing or the caller cannot access it.",
         "operationId": "list_contracts_api_customers__customer_id__contracts_get",
         "parameters": [
           {
@@ -285,7 +285,7 @@
           "requests"
         ],
         "summary": "Analyze Request",
-        "description": "Extract editable staffing needs from the account lead's original message.",
+        "description": "Extract editable staffing needs from the account lead's original message.\n\nArgs:\n    body: Message, customer and engagement details, including any delivery contract.\n    user_id: Account lead responsible for the customer.\n\nReturns:\n    A title and draft lines with source excerpts, missing fields and date warnings.\n    The model call is audited before the lead submits a request.\n\nRaises:\n    HTTPException: If access is denied, the engagement is invalid or the analysis fails.",
         "operationId": "analyze_request_api_requests_analyze_post",
         "parameters": [
           {
@@ -345,7 +345,7 @@
           "requests"
         ],
         "summary": "Draft Plan Change",
-        "description": "Preview edits without changing live demand, contracts or reservations.",
+        "description": "Preview edits without changing live demand, contracts or reservations.\n\nArgs:\n    request_id: Request ready for staffing or already confirmed.\n    body: Free-text instructions or manual edits to one line.\n    user_id: Account lead responsible for the request.\n\nReturns:\n    The saved proposal id, field changes, date warnings and any model attribution.\n\nRaises:\n    HTTPException: If the request is inaccessible, another review is pending or\n        the edits cannot be drafted or validated.",
         "operationId": "draft_plan_change_api_requests__request_id__plan_change_post",
         "parameters": [
           {
@@ -422,7 +422,7 @@
           "requests"
         ],
         "summary": "Explain Gap",
-        "description": "Report exact uncovered intervals without invoking a model for arithmetic.",
+        "description": "Summarize gaps in confirmed staffing on customer working days.\n\nArgs:\n    request_id: Request whose lines are checked for missing information and coverage.\n    user_id: Customer's account lead or a staffing manager.\n\nReturns:\n    A summary of incomplete lines and uncovered FTE by period, or \"No open days.\"\n\nRaises:\n    HTTPException: If the request is missing or the caller cannot view it.",
         "operationId": "explain_gap_api_requests__request_id__gap_explanation_post",
         "parameters": [
           {
@@ -481,7 +481,7 @@
           "requests"
         ],
         "summary": "List Ai Calls",
-        "description": "Show timings and usage without prompts, private biographies or model reasoning.",
+        "description": "List model calls linked to the request in audit order.\n\nArgs:\n    request_id: Request whose audit records to read.\n    user_id: Customer's account lead or a staffing manager.\n\nReturns:\n    Purpose, model, timing, usage and outcome for each linked call. Calls made\n    before the request had an id are absent.\n\nRaises:\n    HTTPException: If the request is missing or the caller cannot view it.",
         "operationId": "list_ai_calls_api_requests__request_id__ai_calls_get",
         "parameters": [
           {
@@ -544,7 +544,7 @@
           "requests"
         ],
         "summary": "List Requests",
-        "description": "List a queue with counters for every queue visible to this user.\n\nArgs:\n    user_id: Account lead or staffing manager.\n    queue: Selected tab. Open includes every request still being processed.\n\nReturns:\n    The counters and requests, newest first for leads and by start date for managers.",
+        "description": "List a queue with counters for every queue visible to this user.\n\nArgs:\n    user_id: Account lead or staffing manager.\n    queue: Selected tab. Open includes every request still being processed.\n\nReturns:\n    The counters and requests, newest first for leads and by start date for managers.\n\nRaises:\n    HTTPException: If the caller cannot access the request queues.",
         "operationId": "list_requests_api_requests_get",
         "parameters": [
           {
@@ -612,7 +612,7 @@
           "requests"
         ],
         "summary": "Create Request",
-        "description": "Submit a request with the lines checked by its account lead.\n\nArgs:\n    body: Reviewed title, original text, customer, engagement and lines.\n    user_id: Account lead responsible for the customer.\n\nReturns:\n    New request id and status, depending on any remaining missing fields.",
+        "description": "Submit a request with the lines checked by its account lead.\n\nArgs:\n    body: Reviewed title, original text, customer, engagement and lines.\n    user_id: Account lead responsible for the customer.\n\nReturns:\n    New request id and status, depending on any remaining missing fields.\n\nRaises:\n    HTTPException: If the caller lacks access or the engagement or lines are invalid.",
         "operationId": "create_request_api_requests_post",
         "parameters": [
           {
@@ -672,7 +672,7 @@
           "requests"
         ],
         "summary": "Get Request",
-        "description": "Give everything the request page shows.\n\nArgs:\n    request_id: Request to read.\n    user_id: The customer's account lead or a staffing manager.\n\nReturns:\n    Request with its lines, assignments, uncovered periods, conflicts and events.",
+        "description": "Read the request, its staffing coverage and its history.\n\nArgs:\n    request_id: Request to read.\n    user_id: The customer's account lead or a staffing manager.\n\nReturns:\n    Request with its lines, assignments, uncovered periods, conflicts and events.\n\nRaises:\n    HTTPException: If the request is missing or the caller cannot view it.",
         "operationId": "get_request_api_requests__request_id__get",
         "parameters": [
           {
@@ -731,7 +731,7 @@
           "requests"
         ],
         "summary": "Answer Question",
-        "description": "Answer a question by completing one or more lines in one transaction.\n\nArgs:\n    request_id: Request awaiting information.\n    body: Fields completed on each line and an optional note.\n    user_id: The customer's account lead.\n\nReturns:\n    Status of the request after the answer.",
+        "description": "Answer a question by completing one or more lines in one transaction.\n\nArgs:\n    request_id: Request awaiting information.\n    body: Fields completed on each line and an optional note.\n    user_id: The customer's account lead.\n\nReturns:\n    Status of the request after the answer.\n\nRaises:\n    HTTPException: If the request is inaccessible, no longer awaiting information\n        or the answer contains invalid edits.",
         "operationId": "answer_question_api_requests__request_id__answers_post",
         "parameters": [
           {
@@ -800,7 +800,7 @@
           "requests"
         ],
         "summary": "Cancel Request",
-        "description": "Cancel a request and release its assignments.\n\nArgs:\n    request_id: Request to cancel.\n    user_id: The customer's account lead or a staffing manager.\n\nReturns:\n    The request, now cancelled.",
+        "description": "Cancel a request and release its assignments.\n\nArgs:\n    request_id: Request to cancel.\n    user_id: The customer's account lead or a staffing manager.\n\nReturns:\n    The request id and cancelled status.\n\nRaises:\n    HTTPException: If the request is inaccessible or already cancelled.",
         "operationId": "cancel_request_api_requests__request_id__cancel_post",
         "parameters": [
           {
@@ -859,7 +859,7 @@
           "staffing"
         ],
         "summary": "List Candidates",
-        "description": "Rank profiles and show the daily capacity available for this line.",
+        "description": "Rank qualified people by fit and availability for a request line.\n\nArgs:\n    line_id: Line whose existing bookings can be replaced.\n    user_id: Staffing manager reviewing candidates.\n    include_remote: Include other regions even if the line requires on-site work.\n    start: First day to inspect, defaulting to the line's start.\n    end: Last day to inspect, defaulting to the line's end.\n\nReturns:\n    Ranked profiles with availability and the count hidden by the region filter.\n\nRaises:\n    HTTPException: If access is denied or the line or date range cannot be matched.",
         "operationId": "list_candidates_api_lines__line_id__candidates_get",
         "parameters": [
           {
@@ -962,7 +962,7 @@
           "staffing"
         ],
         "summary": "Draft Staffing Options",
-        "description": "Calculate feasible teams, then request an optional evidence-backed recommendation.",
+        "description": "Save feasible teams for review, with an optional recommendation from Mistral.\n\nArgs:\n    line_id: Line to staff over its full period.\n    user_id: Staffing manager who will review the options.\n    include_remote: Allow other regions. Applying this choice enables remote work.\n    recommend: Ask Mistral to compare the teams using their profile excerpts.\n\nReturns:\n    A proposal id and up to three options, including partial coverage. The\n    calculated options remain available if the recommendation fails.\n\nRaises:\n    HTTPException: If access is denied, the line is ineligible or no team is available.",
         "operationId": "draft_staffing_options_api_lines__line_id__options_post",
         "parameters": [
           {
@@ -1041,7 +1041,7 @@
           "staffing"
         ],
         "summary": "Draft Question",
-        "description": "Suggest a question from the fields that the backend knows are missing.",
+        "description": "Draft a clarification question from the missing fields on each line.\n\nArgs:\n    request_id: Request to check for missing information.\n    user_id: Staffing manager preparing the question.\n\nReturns:\n    An unsent question, falling back to a general prompt if all lines are complete.\n\nRaises:\n    HTTPException: If the request is missing or the caller cannot review it.",
         "operationId": "draft_question_api_requests__request_id__question_draft_post",
         "parameters": [
           {
@@ -1100,7 +1100,7 @@
           "staffing"
         ],
         "summary": "Ask Question",
-        "description": "Ask the account lead to complete the request before staffing starts.",
+        "description": "Record a question and return the request to its account lead.\n\nArgs:\n    request_id: Unstaffed request needing clarification.\n    body: Question reviewed by the manager.\n    user_id: Staffing manager asking the question.\n\nReturns:\n    The request id and its \"needs_info\" status.\n\nRaises:\n    HTTPException: If the request is inaccessible, staffing has started or\n        the question is blank.",
         "operationId": "ask_question_api_requests__request_id__questions_post",
         "parameters": [
           {
@@ -1169,7 +1169,7 @@
           "staffing"
         ],
         "summary": "Confirm Request",
-        "description": "Confirm all pending lines together, unless someone has become unavailable.",
+        "description": "Confirm all proposed lines together after rechecking availability.\n\nArgs:\n    request_id: Request with a team awaiting confirmation.\n    user_id: Staffing manager approving the bookings.\n\nReturns:\n    The request id and confirmed status. Partial coverage is allowed.\n\nRaises:\n    HTTPException: If the request is inaccessible, no team is pending or\n        any proposed booking conflicts with the current schedule.",
         "operationId": "confirm_request_api_requests__request_id__confirm_post",
         "parameters": [
           {
@@ -1228,7 +1228,7 @@
           "staffing"
         ],
         "summary": "Draft Conflict Fix",
-        "description": "Find a replacement for one conflicting period at a time.",
+        "description": "Prepare a replacement for the first conflicting period.\n\nArgs:\n    request_id: Request whose proposed assignments contain a conflict.\n    user_id: Staffing manager reviewing the replacement.\n\nReturns:\n    A proposal id, the affected bookings and a reason for the replacement.\n\nRaises:\n    HTTPException: If the request is inaccessible, no conflict remains or\n        no eligible person covers the entire gap.",
         "operationId": "draft_conflict_fix_api_requests__request_id__conflict_fix_post",
         "parameters": [
           {
@@ -1287,7 +1287,7 @@
           "staffing"
         ],
         "summary": "Apply Proposal",
-        "description": "Apply the exact reviewed proposal once.",
+        "description": "Apply a reviewed proposal if its request version is still current.\n\nArgs:\n    proposal_id: Pending plan change, staffing options or conflict fix.\n    body: Selected option key when choosing between teams.\n    user_id: Account that generated the proposal.\n\nReturns:\n    The decision and updated request status. Proposed bookings still need confirmation.\n\nRaises:\n    HTTPException: If the proposal is inaccessible, stale, already reviewed\n        or incompatible with the selected option or current request.",
         "operationId": "apply_proposal_api_proposals__proposal_id__apply_post",
         "parameters": [
           {
@@ -1356,7 +1356,7 @@
           "staffing"
         ],
         "summary": "Reject Proposal",
-        "description": "Discard a pending proposal and keep the current plan intact.",
+        "description": "Discard a pending proposal and keep the current plan intact.\n\nArgs:\n    proposal_id: Preview to discard.\n    user_id: Account that generated the proposal.\n\nReturns:\n    The rejection and unchanged request status.\n\nRaises:\n    HTTPException: If the proposal is inaccessible, already reviewed or\n        belongs to an inactive request.",
         "operationId": "reject_proposal_api_proposals__proposal_id__reject_post",
         "parameters": [
           {
@@ -1415,7 +1415,7 @@
           "people"
         ],
         "summary": "Get Person",
-        "description": "Read the selected period, including partial weeks and time off.",
+        "description": "Read a person's profile and workload over an inclusive date range.\n\nArgs:\n    person_id: Person whose staffing history to inspect.\n    user_id: Staffing manager viewing the profile.\n    start: First day to include. Defaults to the application date.\n    end: Last day to include. Defaults to 90 days after the start.\n\nReturns:\n    Skills, overlapping leave and active assignments, plus average confirmed\n    FTE for the selected weekdays of each week.\n\nRaises:\n    HTTPException: If access is denied, the person is missing or the dates are invalid.",
         "operationId": "get_person_api_people__person_id__get",
         "parameters": [
           {
@@ -1508,7 +1508,7 @@
           "leadership"
         ],
         "summary": "Get Kpis",
-        "description": "Return current headcount, one month's contract value and next month's shortfall.",
+        "description": "Read headcount, contract value and unfilled demand from one database snapshot.\n\nArgs:\n    user_id: Leadership user or staffing manager.\n    as_of: Day for headcount and reference for next month's demand.\n        Defaults to the application date.\n    month: Any date in the contract value month. Defaults to the month of as_of.\n\nReturns:\n    All three indicators calculated from the current plan and confirmed bookings.\n\nRaises:\n    HTTPException: If access is denied or a reporting period is outside the calendar.",
         "operationId": "get_kpis_api_kpis_get",
         "parameters": [
           {
@@ -1685,7 +1685,7 @@
           "latency_ms"
         ],
         "title": "AiMeta",
-        "description": "Which model produced a piece of text, shown as \"Drafted by ... in 1.2 s\"."
+        "description": "Model name and elapsed time for a successful generation."
       },
       "Analysis": {
         "properties": {
@@ -1711,7 +1711,7 @@
           "ai"
         ],
         "title": "Analysis",
-        "description": "What the model understood from the text of a request. Nothing is saved yet."
+        "description": "Editable needs from an audited model call, before request creation."
       },
       "AnalyzeIn": {
         "properties": {
@@ -2081,7 +2081,7 @@
           "ai"
         ],
         "title": "ConflictFixDraft",
-        "description": "A way to resolve the conflicts of a request, to apply like any other proposal."
+        "description": "A proposed replacement for the first conflicting period of a request."
       },
       "Contract": {
         "properties": {
@@ -2404,7 +2404,7 @@
           "ai"
         ],
         "title": "DraftText",
-        "description": "A text written by a model, which the user can edit before using it."
+        "description": "A clarification question or gap summary with optional model attribution."
       },
       "Event": {
         "properties": {
@@ -3477,7 +3477,7 @@
           "ai"
         ],
         "title": "PlanChangeDraft",
-        "description": "A change of plan read by the model, as a list of field changes to confirm."
+        "description": "Saved field changes awaiting approval, from manual edits or a free-text request."
       },
       "ProposalOutcome": {
         "properties": {
@@ -4324,7 +4324,7 @@
           "ai"
         ],
         "title": "StaffingOptions",
-        "description": "Two or three options for a line. Nothing is written until one is applied."
+        "description": "One to three options saved for review. Only confirmation reserves capacity."
       },
       "StatusStep": {
         "properties": {

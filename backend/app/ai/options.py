@@ -45,6 +45,7 @@ def _explain(option: s.StaffingOption, choice: Choice, bios: dict[int, str]) -> 
         A copy that retains the original assignments and computed coverage.
 
     Raises:
+        KeyError: If a cited team member has no profile in the supplied biographies.
         ValueError: If the explanation or its sources are invalid.
     """
     members = {assignment.person_id for assignment in option.assignments}
@@ -75,7 +76,7 @@ def recommend(
         options: Options already checked by the staffing solver.
 
     Returns:
-        The ordered options and model attribution, or the original list and null on failure.
+        The ordered options and model attribution, or the original list and None on failure.
     """
     line = next((line for line in detail.lines if line.line_id == line_id), None)
     by_key = {option.key: option for option in options}

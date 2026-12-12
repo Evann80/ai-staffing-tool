@@ -1,14 +1,13 @@
-"""Shapes of everything the API receives and returns: this file is the API contract.
+"""Request and response models shared by the API and the generated frontend types.
 
-Rules that hold for every shape:
+The following conventions apply across the API.
 
-- The front end only formats. Coverage, completeness, scores, conflicts, counters and KPIs
-  arrive computed.
+- The backend computes coverage, completeness, scores, conflicts, counters and KPIs.
 - Dates are ISO strings (`2027-03-01`). Both ends of a period are included.
-- `fte` is a fraction of a full-time person, between 0 and 1. It is a number here for
-  display; the calculations stay in SQL with exact decimals.
+- A line's `fte` is the fraction of a full-time schedule requested per person.
+  Aggregates across people can exceed one FTE.
 - In a request line, `null` means the information is missing.
-- Whatever a model wrote comes with `ai`: which model, and how long it took.
+- Model-assisted drafts include the model name and latency in `ai`.
 """
 
 from datetime import date, datetime
@@ -45,7 +44,7 @@ Seniority = Literal["junior", "mid", "senior", "principal"]
 
 
 class AiMeta(BaseModel):
-    """Which model produced a piece of text, shown as "Drafted by ... in 1.2 s"."""
+    """Model name and elapsed time for a successful generation."""
 
     model: str
     latency_ms: int
@@ -84,7 +83,7 @@ class TextIn(BaseModel):
 
 
 class DraftText(BaseModel):
-    """A text written by a model, which the user can edit before using it."""
+    """A clarification question or gap summary with optional model attribution."""
 
     text: str
     ai: AiMeta | None
@@ -97,7 +96,7 @@ class Meta(BaseModel):
     """What the front end needs before anything else."""
 
     app_name: str
-    today: date = Field(description='Current date, or the explicit reference day of a pinned demo.')
+    today: date = Field(description="Current date, or the explicit reference day of a pinned demo.")
 
 
 class User(BaseModel):
@@ -454,7 +453,7 @@ class DraftLine(BaseModel):
 
 
 class Analysis(BaseModel):
-    """What the model understood from the text of a request. Nothing is saved yet."""
+    """Editable needs from an audited model call, before request creation."""
 
     title: str
     lines: list[DraftLine]
@@ -524,7 +523,7 @@ class ManualPlanChange(BaseModel):
 
 
 class PlanChangeDraft(BaseModel):
-    """A change of plan read by the model, as a list of field changes to confirm."""
+    """Saved field changes awaiting approval, from manual edits or a free-text request."""
 
     proposal_id: int
     diff: list[FieldChange]
@@ -614,7 +613,7 @@ class StaffingOption(BaseModel):
 
 
 class StaffingOptions(BaseModel):
-    """Two or three options for a line. Nothing is written until one is applied."""
+    """One to three options saved for review. Only confirmation reserves capacity."""
 
     proposal_id: int
     options: list[StaffingOption]
@@ -648,7 +647,7 @@ class ConflictFixChange(BaseModel):
 
 
 class ConflictFixDraft(BaseModel):
-    """A way to resolve the conflicts of a request, to apply like any other proposal."""
+    """A proposed replacement for the first conflicting period of a request."""
 
     proposal_id: int
     changes: list[ConflictFixChange]
