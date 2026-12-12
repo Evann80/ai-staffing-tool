@@ -493,7 +493,7 @@ class LineAnswerIn(BaseModel):
     """The fields of one line that an answer fills in. Fields left out do not change."""
 
     line_id: int
-    skills: list[LineSkillIn] | None = None
+    skills: list[LineSkillIn] = Field(default_factory=list)
     headcount: int | None = Field(default=None, gt=0)
     fte: float | None = Field(default=None, gt=0, le=1)
     start_date: date | None = None
@@ -508,12 +508,24 @@ class AnswerIn(BaseModel):
     note: str | None = None
 
 
+class ManualPlanChange(BaseModel):
+    """Reviewed line edits also work without a model key."""
+
+    line_id: int
+    start_date: date | None = None
+    end_date: date | None = None
+    headcount: int | None = Field(default=None, gt=0, le=10000)
+    fte: float | None = Field(default=None, gt=0, le=1)
+    remote_ok: bool | None = None
+
+
 class PlanChangeDraft(BaseModel):
     """A change of plan read by the model, as a list of field changes to confirm."""
 
     proposal_id: int
     diff: list[FieldChange]
-    ai: AiMeta
+    ai: AiMeta | None
+    warning: str | None = None
 
 
 # Staffing Manager: candidates, options, proposals -----------------------------------------
@@ -696,27 +708,6 @@ class Kpis(BaseModel):
     people_staffed: PeopleStaffed
     value_per_fte: ValuePerFte
     unfilled_demand: UnfilledDemand
-
-
-class AskIn(BaseModel):
-    """A question about the KPIs, in plain language."""
-
-    question: str = Field(min_length=1, max_length=1000)
-    as_of: date | None = Field(default=None, description="Defaults to today.")
-
-
-class AssistantAiMeta(AiMeta):
-    """Like `AiMeta`, with the number of tool calls the model made to read the KPI views."""
-
-    tool_calls: int
-
-
-class AssistantAnswer(BaseModel):
-    """A read-only answer that names the KPI views it used."""
-
-    answer: str
-    sources: list[str]
-    ai: AssistantAiMeta
 
 
 # Audit ----------------------------------------------------------------------------------
