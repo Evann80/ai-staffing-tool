@@ -87,7 +87,7 @@ With Postgres running, use the following commands from the repository root. Test
 (cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build)
 ```
 
-For an optional live check, run the following command against the seeded demo database with a configured key. It makes **four billable calls** and records their audit metadata. It compares headcount, workload, dates, region and required skills for equivalent English, French, Japanese and Arabic messages. It creates no staffing requests.
+For an optional live check, run the following command against the seeded demo database with a configured key. It makes **seven billable calls** and records their audit metadata. It compares headcount, workload, dates, region and required skills for equivalent messages in English, French, Japanese, Arabic, Spanish, Brazilian Portuguese and Simplified Chinese. It creates no staffing requests.
 
 ```bash
 (cd backend && uv run --locked pytest -q evals/multilingual.py)

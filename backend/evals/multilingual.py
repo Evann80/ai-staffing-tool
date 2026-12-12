@@ -29,8 +29,22 @@ from app.api.schemas import AnalyzeIn
             "نحتاج في فرنسا إلى شخصين يتحدثان الفرنسية للتنبؤ بالطلب، "
             "ثلاثة أيام أسبوعيًا لكل منهما لمدة أسبوعين بدءًا من ١ مارس."
         ),
+        (
+            "Necesitamos a dos personas que hablen francés en Francia para la previsión de la "
+            "demanda. Cada una trabajará tres días a la semana durante dos semanas a partir "
+            "del 1 de marzo."
+        ),
+        (
+            "Precisamos de duas pessoas na França que falem francês para fazer a previsão "
+            "da demanda. Cada uma trabalhará três dias por semana durante duas semanas "
+            "a partir de 1º de março."
+        ),
+        (
+            "我们需要两名会说法语的人员在法国负责需求预测。"
+            "从3月1日开始，连续两周，每人每周工作三天。"
+        ),
     ],
-    ids=["en", "fr", "ja", "ar"],
+    ids=["en", "fr", "ja", "ar", "es", "pt", "zh"],
 )
 def test_equivalent_intake(message: str) -> None:
     """Verify extraction, normalization and cross-language catalog matching together."""
