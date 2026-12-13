@@ -1,4 +1,5 @@
 import type { DraftSkill, LineSkill, LineSkillIn, Region, RequestLine, Skill } from "../../types";
+import { fteInputRange } from "./fte";
 import { textButton } from "./RequestUi";
 
 export type LineValues = Pick<RequestLine,
@@ -52,7 +53,7 @@ export default function LineFields({ line, regions = [], skills = [], matches, m
         </label>
         <label className={field(line.fte === null)}>
           FTE each
-          <input type="number" className="font-mono" min={0.001} max={1} step={0.001} placeholder="Missing · e.g. 0.4"
+          <input type="number" className="font-mono" {...fteInputRange(line.fte)} placeholder="Missing · e.g. 0.4"
             value={line.fte ?? ""} onChange={(e) => onChange({ ...line, fte: e.target.value ? e.target.valueAsNumber : null })} />
         </label>
         <label className={field(!line.start_date)}>
