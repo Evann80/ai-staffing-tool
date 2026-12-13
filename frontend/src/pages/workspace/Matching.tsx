@@ -116,9 +116,9 @@ function Comparison({ userId, line, data, busy, save }: ComparisonProps) {
   );
 }
 
-type OptionsProps = Actions & { line: RequestLine; remote: boolean };
+type LineProps = Actions & { line: RequestLine; clearProposalError?: () => void };
 
-function Options({ userId, save, line, remote }: OptionsProps) {
+function Options({ userId, save, line, remote, clearProposalError }: LineProps & { remote: boolean }) {
   const base = `/lines/${line.line_id}/options`;
   const path = `${base}?include_remote=${remote}`;
   // A manual refresh supersedes the saved preview even when it fails.
@@ -137,8 +137,15 @@ function Options({ userId, save, line, remote }: OptionsProps) {
 
   const plans = useDraft<StaffingOptions>(userId, path + "&recommend=false");
   const ranked = useDraft<StaffingOptions>(userId, path);
-  const { data, error } = { saved, plans, ranked }[source];
+  const drafts = { plans, ranked };
+  const { data, error } = source === "saved" ? saved : drafts[source];
   const replacing = line.assignments.some((item) => item.status !== "released");
+
+  function generate(next: "plans" | "ranked") {
+    clearProposalError?.();
+    setSource(next);
+    void drafts[next].generate();
+  }
 
   return (
     <section className="flex flex-col gap-3.5">
@@ -151,12 +158,12 @@ function Options({ userId, save, line, remote }: OptionsProps) {
           <span role="status" className="text-sm text-muted">Preparing team options…</span>
         ) : data?.options.length || ranked.loading ? (
           <button className={data?.ai ? link : secondary} disabled={ranked.loading}
-            onClick={() => { setSource("ranked"); void ranked.generate(); }}>
+            onClick={() => generate("ranked")}>
             {ranked.loading ? "Comparing experience…" : data?.ai ? "Refresh recommendation" : "Compare with Mistral"}
           </button>
         ) : (
           <button className={primary} disabled={plans.loading}
-            onClick={() => { setSource("plans"); void plans.generate(); }}>
+            onClick={() => generate("plans")}>
             {plans.loading ? "Generating options…" : "Generate options"}
           </button>
         )}
@@ -174,7 +181,7 @@ function Options({ userId, save, line, remote }: OptionsProps) {
       {data?.issue === "failed" && (
         <Failure error="Automatic matching stopped. Generate options to try again." />
       )}
-      {data?.issue === "stale" && (
+      {data?.issue === "stale" && !clearProposalError && (
         <p role="status" className="text-sm text-needs-info">Availability changed. Generate fresh options to review the current teams.</p>
       )}
       {data && !data.issue && !data.generating && !data.options.length && (
@@ -190,8 +197,7 @@ function Options({ userId, save, line, remote }: OptionsProps) {
   );
 }
 
-type Props = Actions & {
-  line: RequestLine;
+type Props = LineProps & {
   region: string;
   cancelled: boolean;
   awaitingInfo: boolean;
@@ -199,7 +205,8 @@ type Props = Actions & {
   clearPeriod: () => void;
 };
 
-export function Matching({ userId, save, line, region, cancelled, awaitingInfo, conflict, clearPeriod }: Props) {
+export function Matching({ region, cancelled, awaitingInfo, conflict, clearPeriod, ...options }: Props) {
+  const { userId, line } = options;
   const [remote, setRemote] = useState(false);
   const canMatch = !cancelled && !awaitingInfo && !line.missing_fields.length;
 
@@ -245,7 +252,7 @@ export function Matching({ userId, save, line, region, cancelled, awaitingInfo, 
           {/* Changing scope discards any draft generated with the previous permission. */}
           {awaitingInfo
             ? <p className="text-muted">You can review candidates while you wait for the remaining details.</p>
-            : <Options key={String(remote)} userId={userId} save={save} line={line} remote={remote} />}
+            : <Options key={String(remote)} {...options} remote={remote} />}
           <Candidates userId={userId} line={line} remote={remote} conflict={conflict} clearPeriod={clearPeriod} />
         </>
       )}

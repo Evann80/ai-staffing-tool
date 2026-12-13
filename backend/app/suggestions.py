@@ -145,7 +145,8 @@ def latest(conn: Connection, line_id: int, user_id: int) -> s.StaffingOptions | 
         user_id: Manager who can review this proposal.
 
     Returns:
-        Current preview or None if absent, stale or already reviewed.
+        Preview with outdated teams hidden, or None if no pending preview
+        belongs to the current request version.
     """
     row = conn.execute(
         """SELECT proposal_id, payload, (payload->>'generating_until')::timestamptz > now()

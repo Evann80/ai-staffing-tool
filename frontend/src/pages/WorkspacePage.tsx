@@ -24,19 +24,19 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const [selected, setSelected] = useState<number>();
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState("");
+  const [saveError, setSaveError] = useState<{ message: string; optionLine?: number }>();
   const [notice, setNotice] = useState("");
 
   function reload() {
     setConflict(null);
-    setSaveError("");
+    setSaveError(undefined);
     setNotice("");
     refresh();
   }
 
-  async function save(path: string, body: unknown, message: string) {
+  async function save(path: string, body: unknown, message: string, optionLine?: number) {
     setSaving(true);
-    setSaveError("");
+    setSaveError(undefined);
     setNotice("");
     try {
       await api(userId, path, body);
@@ -45,7 +45,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
       setNotice(message);
     } catch (error) {
       if (error instanceof ConflictError) reload();
-      setSaveError(messageOf(error));
+      setSaveError({ message: messageOf(error), optionLine });
     } finally {
       setSaving(false);
       window.scrollTo(0, 0);
@@ -79,7 +79,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   return (
     <fieldset disabled={saving} className="min-w-0 space-y-5 leading-[1.45] wrap-anywhere">
       <RequestHeader request={request} today={today} change={change} refresh={reload} />
-      {saveError && <Failure error={saveError} />}
+      {saveError && <Failure error={saveError.message} />}
       {saving && <p role="status">Saving…</p>}
       {notice && <p className="rounded-xl bg-confirmed-bg px-4 py-3 text-confirmed" role="status">{notice}</p>}
       <Assignments {...actions} request={request} seeCandidates={seeCandidates} />
@@ -93,7 +93,9 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
           />
           <Matching
             key={line.line_id}
-            {...actions}
+            userId={userId}
+            save={(path, body, message) => save(path, body, message, line.line_id)}
+            clearProposalError={saveError?.optionLine === line.line_id ? () => setSaveError(undefined) : undefined}
             line={line}
             region={region?.name ?? line.region_code ?? "Region pending"}
             awaitingInfo={request.status === "needs_info"}

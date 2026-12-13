@@ -78,7 +78,7 @@ def propose_team(
         option_key: Key from the reviewed options. A fix already specifies its team.
 
     Raises:
-        HTTPException: 422 for an unknown option or 409 for an empty team.
+        HTTPException: 422 for an unknown option or 409 for an empty or outdated team.
     """
     line_id = payload["line_id"]
     summary = "Proposed a replacement for the conflicting dates"
