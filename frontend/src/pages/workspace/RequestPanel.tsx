@@ -1,6 +1,7 @@
 import { useApi } from "../../layout/useApi";
 import { StatusBadge } from "../../layout/StatusBadge";
 import { useState } from "react";
+import { Discussion, isDiscussion, MissingDetails } from "../request/Discussion";
 import { Link, useLocation } from "react-router";
 import type { AiCall, DraftText, Event, FieldChange, RequestDetail } from "../../types";
 import {
@@ -89,7 +90,7 @@ function Question({ request, userId, save }: PanelProps) {
   if (!editing) {
     return (
       <button className={link} onClick={() => { setEditing(true); setText(undefined); void draft.generate(); }}>
-        Ask account lead
+        {request.pending_question ? "Send a follow-up" : "Ask account lead"}
       </button>
     );
   }
@@ -122,24 +123,22 @@ type LinesProps = PanelProps & { selected: number; select: (lineId: number) => v
 
 export function RequestPanel({ selected, select, ...props }: LinesProps) {
   const { lines, status, pending_question } = props.request;
-  const incomplete = lines.filter((line) => line.missing_fields.length);
   const canAsk = status === "ready_to_staff" || status === "needs_info";
-  if (!canAsk && !pending_question && !incomplete.length && lines.length === 1) return null;
+  const hasDiscussion = props.request.events.some(isDiscussion);
+  if (!canAsk && !hasDiscussion && lines.length === 1) return null;
 
   return (
     <div className="space-y-4">
-      {(canAsk || pending_question || incomplete.length > 0) && (
-        <div className={incomplete.length || pending_question ? "space-y-2 rounded-xl bg-needs-info-bg p-4 text-sm text-needs-info" : "text-sm"}>
-          {incomplete.length > 0 && <h2 className="font-semibold">Missing information</h2>}
-          {incomplete.map((line) => (
-            <p key={line.line_id}>{line.label} · {line.missing_fields.join(", ").replaceAll("_", " ")}</p>
-          ))}
-          {pending_question && (
-            <div>
-              <p className="font-semibold">Awaiting an answer · {day(pending_question.asked_at)}</p>
-              <p className="mt-1 whitespace-pre-line">{pending_question.text}</p>
-            </div>
+      {(canAsk || hasDiscussion) && (
+        <div className={status === "needs_info" ? "surface space-y-3 p-5 text-sm" : "space-y-2 text-sm"}>
+          {status === "needs_info" && (
+            <h2 className="font-semibold">
+              {pending_question ? `Awaiting reply from ${props.request.account_lead.full_name}`
+                : hasDiscussion ? "Reply received" : "Missing information"}
+            </h2>
           )}
+          <Discussion request={props.request} />
+          <MissingDetails request={props.request} />
           {canAsk && <Question {...props} />}
         </div>
       )}
@@ -186,7 +185,7 @@ export function Activity({ request, events, userId }: { request: RequestDetail; 
     <section className={card + " space-y-3 p-5 text-sm"}>
       <h2 className={smallHeading}>Activity</h2>
       {!events.length && <p className="text-muted">No activity recorded yet.</p>}
-      {events.map((event) => (
+      {events.filter((event) => !isDiscussion(event)).map((event) => (
         <div key={event.event_id}>
           <span className="font-mono text-[13px] text-muted" title={event.at}>{day(event.at)} · </span>
           {event.summary}

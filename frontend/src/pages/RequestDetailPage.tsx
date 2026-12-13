@@ -5,6 +5,7 @@ import { Link, useParams } from "react-router";
 import { api } from "../api";
 import type { AnswerIn, Region, RequestDetail, RequestStatusChange } from "../types";
 import { Answer, ChangePlan } from "./request/RequestActions";
+import { Discussion } from "./request/Discussion";
 import RequestActivity from "./request/RequestActivity";
 import RequestCoverage, { CoverageBadge } from "./request/RequestCoverage";
 import { Breadcrumb, dateLabel, errorMessage, LoadError, money, textButton } from "./request/RequestUi";
@@ -20,6 +21,7 @@ export default function RequestDetailPage({ userId }: Props) {
 function RequestView({ userId, id }: { userId: number; id: string }) {
   const detail = useApi<RequestDetail>(userId, `/requests/${id}`);
   const regions = useApi<Region[]>(userId, "/regions");
+  const [notice, setNotice] = useState("");
   const [planning, setPlanning] = useState(false);
   const [saving, setSaving] = useState<"answers" | "cancel" | null>(null);
   const [error, setError] = useState("");
@@ -33,10 +35,15 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
   async function save(action: "answers" | "cancel", answer?: AnswerIn) {
     if (saving || planning) return;
     if (action === "cancel" && !window.confirm("Cancel this request and release its assignments? This cannot be undone.")) return;
+    setNotice("");
     setSaving(action);
     setError("");
     try {
-      await api<RequestStatusChange>(userId, `/requests/${id}/${action}`, answer ?? {});
+      const saved = await api<RequestStatusChange>(userId, `/requests/${id}/${action}`, answer ?? {});
+      if (answer) {
+        const sent = answer.lines.length ? (answer.note ? "Details saved and reply sent." : "Details saved.") : "Reply sent.";
+        setNotice(sent + (saved.status === "ready_to_staff" ? " Staffing can now propose a team." : " More details are still needed."));
+      }
       reload();
     } catch (reason) {
       setError(errorMessage(reason));
@@ -70,7 +77,7 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
         </div>
         {(request.status === "confirmed" || request.status === "ready_to_staff") && request.lines.length > 0 && (
           <button className="btn bg-ink text-white enabled:hover:bg-ink-soft"
-            disabled={planning || !!saving} onClick={() => { setError(""); setPlanning(true); }} aria-expanded={planning}>
+            disabled={planning || !!saving} onClick={() => { setError(""); setNotice(""); setPlanning(true); }} aria-expanded={planning}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
               <path d="M2.5 5h9l-2.5-2.5M13.5 11h-9L7 13.5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
@@ -96,16 +103,11 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-4">
           {planning && <ChangePlan userId={userId} request={request} onDone={reload} onClose={() => setPlanning(false)} />}
-          {needsAnswer && (
-            <div hidden={planning}>
-              {regions.error && <LoadError message={regions.error} retry={regions.retry} />}
-              {!regions.data && !regions.error && <p role="status">Loading regions…</p>}
-              {regions.data && (
-                <Answer userId={userId} request={request} regions={regions.data} saving={saving}
-                  onSend={(body) => save("answers", body)} />
-              )}
-            </div>
-          )}
+          {notice && !planning && <p role="status" className="rounded-lg bg-confirmed-bg px-4 py-3 text-sm text-confirmed">{notice}</p>}
+          {needsAnswer ? (
+            <Answer userId={userId} request={request} regions={regions.data} regionError={regions.error}
+              retryRegions={regions.retry} saving={saving} onSend={(body) => save("answers", body)} />
+          ) : !planning && <Discussion request={request} />}
           {error && <p role="alert" className="text-conflict">{error}</p>}
           <RequestCoverage userId={userId} request={request} regions={regions.data ?? []} />
           {active && !planning && (

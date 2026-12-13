@@ -134,6 +134,11 @@ function OpenRequest({ request, today }: { request: RequestSummary; today: strin
           <span className="min-w-0 flex-1 wrap-anywhere"><b>{question.asked_by}</b> asked “{question.text}”</span>
           <span className="font-semibold text-action">Answer →</span>
         </div>
+      ) : request.status === "needs_info" ? (
+        <div className="mt-3 flex flex-wrap justify-between gap-2 text-sm text-needs-info sm:ml-14">
+          <span>Still needed: {request.missing_fields.join(", ")}</span>
+          <span className="font-semibold text-action">Update details →</span>
+        </div>
       ) : (
         <div className="mt-2 flex flex-wrap justify-between gap-2 text-[13px] text-muted sm:ml-14">
           <span>{need(request, false)}</span>

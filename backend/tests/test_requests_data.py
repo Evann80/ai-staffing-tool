@@ -243,6 +243,37 @@ def test_one_answer_updates_two_lines_and_records_one_diff(
     assert client.post(f"{url}/answers", headers=CLAIRE, json=answer).status_code == 409
 
 
+@pytest.mark.parametrize("complete", [True, False])
+def test_message_only_answer_closes_question_without_editing_fields(
+    conn: Connection, client: TestClient, delivery: dict, complete: bool
+) -> None:
+    if not complete:
+        delivery["lines"][0]["fte"] = None
+    rid = client.post("/requests", headers=CLAIRE, json=delivery).json()["request_id"]
+    conn.execute("UPDATE staffing_requests SET status='needs_info' WHERE request_id=%s", (rid,))
+    flow.record(conn, rid, 1, "question_asked", "Asked a question", text="What allocation?")
+    before = detail(conn, rid)
+    path = f"/requests/{rid}/answers"
+    blank = client.post(path, headers=CLAIRE, json={"note": "   ", "lines": []})
+    assert blank.status_code == 422
+    assert detail(conn, rid).pending_question == before.pending_question
+
+    reply = {"note": "  0.4 FTE, to be confirmed.  ", "lines": []}
+    assert client.post(path, headers=TOM, json=reply).status_code == 404
+    response = client.post(path, headers=CLAIRE, json=reply)
+    assert response.json()["status"] == ("ready_to_staff" if complete else "needs_info")
+    saved = detail(conn, rid)
+    assert saved.pending_question is None
+    assert saved.lines == before.lines
+    assert saved.events[:-1] == before.events
+    assert saved.events[-1].actor.full_name == "Claire Vasseur"
+    assert saved.events[-1].text == reply["note"].strip()
+    assert saved.events[-1].diff == []
+    assert client.get(f"/requests/{rid}", headers=SOFIA).json()["events"][-1]["text"] == (
+        saved.events[-1].text
+    )
+
+
 def test_invalid_answer_preserves_all_lines_and_activity(
     conn: Connection, client: TestClient, delivery: dict
 ) -> None:

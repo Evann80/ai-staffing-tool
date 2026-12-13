@@ -138,7 +138,7 @@ export default function RequestCoverage({ userId, request, regions }: Props) {
           ))}
         </section>
       )}
-      {request.status !== "cancelled" && request.lines.some((line) => line.uncovered.length > 0) && (
+      {request.status !== "cancelled" && request.status !== "needs_info" && request.lines.some((line) => line.uncovered.length > 0) && (
         <Gap userId={userId} requestId={request.request_id} />
       )}
       {request.lines.map((line) => (

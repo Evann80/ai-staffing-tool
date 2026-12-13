@@ -1,6 +1,7 @@
 import { useApi } from "../../layout/useApi";
 import { useState } from "react";
 import type { AiCall, RequestDetail } from "../../types";
+import { isDiscussion } from "./Discussion";
 import { card, changeLabel, changeValue, dateLabel, LoadError, textButton } from "./RequestUi";
 
 function timestamp(iso: string) {
@@ -32,7 +33,7 @@ function AiHistory({ userId, requestId }: { userId: number; requestId: number })
 
 export default function RequestActivity({ request, userId }: { request: RequestDetail; userId: number }) {
   const [showCalls, setShowCalls] = useState(false);
-  const events = [...request.events].sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.event_id - a.event_id);
+  const events = request.events.filter((event) => !isDiscussion(event)).sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.event_id - a.event_id);
   return (
     <aside className="min-w-0 flex-[1_1_280px] space-y-4 wrap-anywhere">
       <section className={`${card} flex flex-col gap-3.5 p-[18px]`}>
