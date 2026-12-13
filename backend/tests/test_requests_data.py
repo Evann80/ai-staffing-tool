@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg import Connection
 
-from app import db, flow
+from app import db, flow, suggestions
 from app.api.routes import drafts, reference, requests
 from app.api.schemas import LineIn
 from app.request_coverage import line_coverage
@@ -33,6 +33,9 @@ def client(conn: Connection, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestCl
             yield conn
 
     monkeypatch.setattr(db, "connect", connect)
+    # Keep pending previews here. The worker needs its own post-commit connection,
+    # exercised by the end-to-end tests in test_api_contract.py.
+    monkeypatch.setattr(suggestions, "_prepare", lambda *args: None)
     app = FastAPI()
     app.include_router(drafts.router)
     app.include_router(reference.router)
@@ -472,7 +475,7 @@ def test_approximate_change_saves_nothing_until_clarified(
     # A complete request already has staffing options before the first plan change.
     query = "SELECT proposal_id, kind FROM proposals WHERE request_id=%s ORDER BY proposal_id"
     existing = conn.execute(query, (rid,)).fetchall()
-    assert all(kind == "options" for _, kind in existing)
+    assert existing and all(kind == "options" for _, kind in existing)
     phrase = "début mars de l’année prochaine"
     text = f"Passe à 3 personnes et fais commencer la livraison {phrase}."
     shift = {
