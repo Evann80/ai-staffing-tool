@@ -11,6 +11,7 @@ The following conventions apply across the API.
 """
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -114,12 +115,36 @@ class Region(BaseModel):
     name: str
 
 
+class Country(BaseModel):
+    """A country with a calendar available for customer work."""
+
+    country_code: str
+    name: str
+
+
 class Skill(BaseModel):
     """A skill of the official list."""
 
     skill_id: int
     name: str
     category: str
+
+
+class NewCustomerIn(BaseModel, extra="forbid", str_strip_whitespace=True):
+    """Customer details supplied by the account lead who will own the customer."""
+
+    name: str = Field(min_length=1, max_length=200)
+    industry: str = Field(min_length=1, max_length=200)
+    country_code: str = Field(min_length=2, max_length=2)
+
+
+class NewContractIn(BaseModel, extra="forbid", str_strip_whitespace=True):
+    """Commercial terms for a selected customer, in euros over an inclusive period."""
+
+    name: str = Field(min_length=1, max_length=200)
+    value_eur: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    start_date: date
+    end_date: date
 
 
 class CustomerRef(BaseModel):
