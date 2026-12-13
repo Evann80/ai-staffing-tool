@@ -1,5 +1,5 @@
 import { useApi } from "../../layout/useApi";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { api } from "../../api";
 import type {
   AnswerIn, LineAnswerIn, PlanChangeDraft, ProposalOutcome, Region, RequestDetail,
@@ -13,7 +13,8 @@ import {
 } from "./RequestUi";
 
 type Props = { userId: number; request: RequestDetail };
-type AnswerProps = Props & {
+type BodyProps = Props & {
+  children: ReactNode;
   regions?: Region[];
   regionError?: string;
   retryRegions: () => void;
@@ -32,7 +33,8 @@ function changedVolumeAndDates(line: RequestLine, edited: LineValues) {
   };
 }
 
-export function Answer({ userId, request, regions, regionError, retryRegions, saving, onSend }: AnswerProps) {
+export function RequestBody({ userId, request, regions, regionError, retryRegions, saving, onSend, children }: BodyProps) {
+  const canReply = request.status === "needs_info";
   const [editing, setEditing] = useState(false);
   const skills = useApi<Skill[]>(userId, editing ? "/skills" : null);
   const [values, setValues] = useState<Record<number, LineValues>>({});
@@ -89,28 +91,28 @@ export function Answer({ userId, request, regions, regionError, retryRegions, sa
     );
   }
 
-  return (
-    <form className="surface p-5" onSubmit={(event) => {
-      event.preventDefault();
-      if (lines.length || reply) onSend({ lines, note: reply || null });
-    }}>
-      <fieldset disabled={saving !== null} className="flex min-w-0 flex-col gap-4">
-        <legend className="mb-3 font-semibold">{request.pending_question ? "Your reply is needed" : "Request details"}</legend>
-        <Discussion request={request} />
-        {!editing && <MissingDetails request={request} />}
-        {editing ? detailEditor() : (
-          <label className={label}>
-            {request.pending_question ? "Reply to staffing" : "Message to staffing"}
-            <textarea dir="auto" className="field py-2" rows={2} placeholder="Write a message…"
-              value={note} onChange={(e) => setNote(e.target.value)} />
-            <span className="text-[13px] font-normal text-muted">
-              {incomplete
-                ? "You can reply now and complete the details later. A message won’t update the fields."
-                : "Sending a reply returns this request to staffing without changing any fields."}
-            </span>
+  const composer = (
+    <form className={editing ? "surface scroll-mt-4 p-5" : ""}
+      ref={editing ? scrollToEditor : undefined}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (lines.length || reply) onSend({ lines, note: reply || null });
+      }}>
+      <fieldset disabled={saving !== null} className="flex min-w-0 flex-col gap-3">
+        {editing ? (
+          <>
+            <legend className="mb-3 text-lg font-semibold">Update details</legend>
+            {detailEditor()}
+          </>
+        ) : (
+          <label className="block">
+            <span className="sr-only">Reply to staffing</span>
+            <textarea dir="auto" className="field w-full resize-none rounded-xl px-3 py-2.5" rows={3}
+              placeholder="Write a message…" value={note} onChange={(e) => setNote(e.target.value)} />
+            {incomplete && <span className="mt-1 block text-xs text-muted">You can reply now and complete the details later.</span>}
           </label>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <button type="button" className={textButton} aria-expanded={editing}
             onClick={() => { setEditing(!editing); setValues({}); }}>
             {editing ? (lines.length ? "Discard edits" : "Back to message") : "Update details"}
@@ -122,6 +124,26 @@ export function Answer({ userId, request, regions, regionError, retryRegions, sa
       </fieldset>
     </form>
   );
+
+  return (
+    <>
+      <Discussion request={request} viewer="account_lead">
+        {canReply && !editing && composer}
+      </Discussion>
+      <div className="flex min-w-0 flex-col gap-4">
+        {editing ? composer : <MissingDetails request={request} />}
+        {children}
+      </div>
+    </>
+  );
+}
+
+function scrollToEditor(form: HTMLFormElement | null) {
+  if (!form) return;
+  const top = form.getBoundingClientRect().top;
+  if (top < 0 || top > window.innerHeight / 2) {
+    form.scrollIntoView({ block: "start" });
+  }
 }
 
 function Review({ draft }: { draft: PlanChangeDraft }) {

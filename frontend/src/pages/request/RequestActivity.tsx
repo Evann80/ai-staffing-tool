@@ -35,7 +35,7 @@ export default function RequestActivity({ request, userId }: { request: RequestD
   const [showCalls, setShowCalls] = useState(false);
   const events = request.events.filter((event) => !isDiscussion(event)).sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.event_id - a.event_id);
   return (
-    <aside className="min-w-0 flex-[1_1_280px] space-y-4 wrap-anywhere">
+    <div className="min-w-0 space-y-4 wrap-anywhere">
       <section className={`${card} flex flex-col gap-3.5 p-[18px]`}>
         <h2 className="text-lg font-semibold tracking-[-0.02em]">Activity</h2>
         {!events.length && <p className="text-muted">No activity recorded yet.</p>}
@@ -60,6 +60,6 @@ export default function RequestActivity({ request, userId }: { request: RequestD
         <summary className="cursor-pointer font-medium">What the AI did</summary>
         {showCalls && <AiHistory userId={userId} requestId={request.request_id} />}
       </details>
-    </aside>
+    </div>
   );
 }

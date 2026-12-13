@@ -82,6 +82,16 @@
     @apply rounded-[15px] border border-line bg-surface;
     box-shadow: 0 2px 3px #30210803, 0 6px 18px #3d2c0f03;
   }
+  .request-columns {
+    @apply grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_clamp(300px,25vw,360px)] lg:grid-rows-[auto_1fr] xl:gap-x-6;
+  }
+  .discussion {
+    @apply flex min-w-0 flex-col overflow-hidden text-sm lg:top-5 lg:col-start-2 lg:row-span-2 lg:row-start-1;
+    @media (width >= 64rem) and (height >= 36rem) {
+      position: sticky;
+      max-height: clamp(28rem, 100dvh - 8rem, 48rem);
+    }
+  }
   .btn {
     @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-[9px] px-4 py-2 text-sm font-semibold;
   }
