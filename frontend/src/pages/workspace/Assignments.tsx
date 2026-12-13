@@ -117,6 +117,27 @@ function Dates({ items }: { items: LineAssignment[] }) {
   ));
 }
 
+function ConfirmationCoverage({ request }: { request: RequestDetail }) {
+  const { staffing, confirmation_coverage: projection } = request;
+  if (!projection) return null;
+
+  return (
+    <p id="confirmation-coverage" className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+      <span className="text-muted">
+        Now <span className="font-mono">{staffing.covered_fte_days} / {staffing.demand_fte_days} FTE-days</span>
+      </span>
+      <span className="font-medium">
+        After confirmation <span className="font-mono">{projection.covered_fte_days} / {staffing.demand_fte_days} FTE-days</span>
+      </span>
+      {projection.remaining_fte_days > 0
+        ? <span className="rounded-md bg-needs-info-bg px-2 py-1 font-medium text-needs-info">
+            {projection.remaining_fte_days} FTE-days still open
+          </span>
+        : <span className="rounded-md bg-confirmed-bg px-2 py-1 font-medium text-confirmed">Fully covered</span>}
+    </p>
+  );
+}
+
 export function Assignments({ request, userId, save, seeCandidates }: Props) {
   const rows = assignmentRows(request);
   const proposed = request.status === "proposed";
@@ -128,10 +149,14 @@ export function Assignments({ request, userId, save, seeCandidates }: Props) {
       {blocked && request.status !== "cancelled" && <SuggestedFix userId={userId} request={request} save={save} />}
       <section className={card + " overflow-hidden"}>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft px-4 py-3.5">
-          <h2 className={heading}>Review assignments</h2>
+          <div>
+            <h2 className={heading}>Review assignments</h2>
+            <ConfirmationCoverage request={request} />
+          </div>
           {proposed && (
             <button
               className={primary}
+              aria-describedby={request.confirmation_coverage ? "confirmation-coverage" : undefined}
               disabled={blocked || request.event_id === null}
               onClick={() => save(
                 `/requests/${request.request_id}/confirm`, { event_id: request.event_id }, "Staffing confirmed.",

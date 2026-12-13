@@ -392,6 +392,13 @@ class StatusStep(BaseModel):
     at: datetime
 
 
+class ConfirmationCoverage(BaseModel):
+    """Coverage across all lines if the manager confirms the proposed assignments."""
+
+    covered_fte_days: float
+    remaining_fte_days: float
+
+
 class RequestDetail(BaseModel):
     """Everything the request page shows, for the account lead and the Staffing Manager."""
 
@@ -406,6 +413,9 @@ class RequestDetail(BaseModel):
     raw_text: str
     status: RequestStatus
     staffing: Staffing
+    confirmation_coverage: ConfirmationCoverage | None = Field(
+        description="Null without a team to confirm, with conflicts or with unknown demand."
+    )
     created_at: datetime
     status_history: list[StatusStep]
     pending_question: PendingQuestion | None
