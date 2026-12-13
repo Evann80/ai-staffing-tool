@@ -4,7 +4,7 @@ import type { PersonFit, PersonRef, RequestLine } from "../../types";
 import { AvailabilityBar, AvailabilityDays } from "./Candidates";
 import { type Actions, Failure, label, levels, link, period, primary } from "./common";
 import { Person } from "./Person";
-import { searchPeople } from "./personSearch";
+import { searchPeople } from "../search";
 
 type Props = Actions & { line: RequestLine; remote: boolean };
 
