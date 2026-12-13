@@ -78,6 +78,14 @@ export type ConfirmStaffingIn = {
 export type ConfirmationCoverage = {
   covered_fte_days: number;
   remaining_fte_days: number;
+  gaps: Array<ConfirmationGap>;
+};
+
+export type ConfirmationGap = {
+  start_date: string;
+  end_date: string;
+  fte: number;
+  line_id: number;
 };
 
 export type Conflict = {

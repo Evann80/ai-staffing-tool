@@ -22,10 +22,18 @@ export function planStep(request: RequestDetail, choice?: Step | "next"): Step {
   if (status === "confirmed" || (status === "proposed" && (choice !== "next" || conflicts.length))) {
     return "review";
   }
-  const open = lines.find((line) => !hasProposal(line) && line.staffing.state !== "fully_staffed");
+  const open = lines.find((line) => !hasProposal(line) && line.staffing.state === "not_staffed");
   if (status === "proposed") return open?.line_id ?? "review";
   const complete = lines.find((line) => !line.missing_fields.length);
   return complete?.line_id ?? lines[0]?.line_id ?? "review";
+}
+
+/** Never present gaps in current bookings as the result of a pending replacement. */
+export function reviewGaps(request: RequestDetail, line: RequestLine) {
+  if (request.confirmation_coverage) {
+    return request.confirmation_coverage.gaps.filter((gap) => gap.line_id === line.line_id);
+  }
+  return hasProposal(line) ? [] : line.uncovered;
 }
 
 /** Keep previous bookings visible when a replacement removes someone from the team. */

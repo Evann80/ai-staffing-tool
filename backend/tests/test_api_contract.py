@@ -747,6 +747,43 @@ def test_one_hour_workshop_changes_presales_only_without_an_api_key(database):
     assert lead.get("/api" + path).json()["staffing"]["state"] == "fully_staffed"
 
 
+def test_partial_review_shows_unfilled_dates_for_both_a_proposed_and_an_open_need(database):
+    body = new_request()
+    body["lines"][1].update(start_date="2027-02-01", end_date="2027-02-26", fte=0.4)
+    created = post(lead, "/requests", body)
+    path = f"/api/requests/{created['request_id']}"
+    delivery, scope = manager.get(path).json()["lines"]
+    options = manager.get(f"/api/lines/{delivery['line_id']}/options").json()
+    post(manager, f"/proposals/{options['proposal_id']}/apply", {"option_key": "B"})
+
+    review = manager.get(path).json()
+    assert review["staffing"]["covered_fte_days"] == 0
+    assert review["confirmation_coverage"] == {
+        "covered_fte_days": 80.5,
+        "remaining_fte_days": 15.5,
+        "gaps": [
+            {
+                "line_id": delivery["line_id"],
+                "start_date": "2027-03-01",
+                "end_date": "2027-03-19",
+                "fte": 0.5,
+            },
+            {
+                "line_id": scope["line_id"],
+                "start_date": "2027-02-01",
+                "end_date": "2027-02-26",
+                "fte": 0.4,
+            },
+        ],
+    }
+    assert confirm(review).status_code == 200
+    booked = manager.get(path).json()
+    assert booked["confirmation_coverage"] is None
+    assert review["confirmation_coverage"]["gaps"] == [
+        {"line_id": line["line_id"], **gap} for line in booked["lines"] for gap in line["uncovered"]
+    ]
+
+
 def test_confirmation_projects_the_whole_request_without_reserving_capacity(database):
     body = new_request()
     body["lines"][0].update(start_date="2027-03-15", end_date="2027-05-14")
@@ -765,6 +802,9 @@ def test_confirmation_projects_the_whole_request_without_reserving_capacity(data
         assert review["confirmation_coverage"] == {
             "covered_fte_days": 94 - remaining,
             "remaining_fte_days": remaining,
+            "gaps": [{"line_id": scope["line_id"], **gap} for gap in scope["uncovered"]]
+            if remaining
+            else [],
         }
         assert france() == before
     assert confirm(review).status_code == 200
@@ -775,7 +815,13 @@ def test_confirmation_projects_the_whole_request_without_reserving_capacity(data
     revised = manager.get("/api" + path).json()
     assert revised["staffing"]["demand_fte_days"] == 137
     assert revised["staffing"]["covered_fte_days"] == 94
-    assert revised["confirmation_coverage"] == {"covered_fte_days": 94, "remaining_fte_days": 43}
+    assert revised["confirmation_coverage"] == {
+        "covered_fte_days": 94,
+        "remaining_fte_days": 43,
+        "gaps": [
+            {"line_id": delivery["line_id"], **gap} for gap in revised["lines"][0]["uncovered"]
+        ],
+    }
 
     # The new team replaces the two booked seats. Scoping stays at eight FTE-days.
     before = france()
@@ -783,11 +829,16 @@ def test_confirmation_projects_the_whole_request_without_reserving_capacity(data
     post(manager, f"/proposals/{choices['proposal_id']}/apply", {"option_key": "A"})
     review = manager.get("/api" + path).json()
     assert review["staffing"] == revised["staffing"]
-    assert review["confirmation_coverage"] == {"covered_fte_days": 129.5, "remaining_fte_days": 7.5}
+    projection = review["confirmation_coverage"]
+    assert projection["covered_fte_days"] == 129.5
+    assert projection["remaining_fte_days"] == 7.5
     assert france() == before
     assert confirm(review).status_code == 200
     confirmed = manager.get("/api" + path).json()
     assert confirmed["confirmation_coverage"] is None
+    assert projection["gaps"] == [
+        {"line_id": delivery["line_id"], **gap} for gap in confirmed["lines"][0]["uncovered"]
+    ]
     assert confirmed["staffing"]["covered_fte_days"] == 129.5
     assert confirmed["staffing"]["state"] == "partially_staffed"
     assert confirmed["lines"][1] == unchanged

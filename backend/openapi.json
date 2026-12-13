@@ -2506,15 +2506,55 @@
           "remaining_fte_days": {
             "type": "number",
             "title": "Remaining Fte Days"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmationGap"
+            },
+            "type": "array",
+            "title": "Gaps"
           }
         },
         "type": "object",
         "required": [
           "covered_fte_days",
-          "remaining_fte_days"
+          "remaining_fte_days",
+          "gaps"
         ],
         "title": "ConfirmationCoverage",
         "description": "Coverage across all lines if the manager confirms the proposed assignments."
+      },
+      "ConfirmationGap": {
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "fte": {
+            "type": "number",
+            "title": "Fte",
+            "description": "The FTE missing over the period."
+          },
+          "line_id": {
+            "type": "integer",
+            "title": "Line Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_date",
+          "end_date",
+          "fte",
+          "line_id"
+        ],
+        "title": "ConfirmationGap",
+        "description": "Work that would still be open on one need after confirmation."
       },
       "Conflict": {
         "properties": {

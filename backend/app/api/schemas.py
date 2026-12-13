@@ -417,11 +417,18 @@ class StatusStep(BaseModel):
     at: datetime
 
 
+class ConfirmationGap(UncoveredPeriod):
+    """Work that would still be open on one need after confirmation."""
+
+    line_id: int
+
+
 class ConfirmationCoverage(BaseModel):
     """Coverage across all lines if the manager confirms the proposed assignments."""
 
     covered_fte_days: float
     remaining_fte_days: float
+    gaps: list[ConfirmationGap]
 
 
 class RequestDetail(BaseModel):

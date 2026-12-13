@@ -7,7 +7,14 @@ from itertools import groupby
 
 from psycopg import Connection
 
-from app.api.schemas import ConfirmationCoverage, LineIn, RequestLine, Staffing, UncoveredPeriod
+from app.api.schemas import (
+    ConfirmationCoverage,
+    ConfirmationGap,
+    LineIn,
+    RequestLine,
+    Staffing,
+    UncoveredPeriod,
+)
 
 type Workdays = list[tuple[date, Decimal]]
 
@@ -141,32 +148,34 @@ def confirmation_coverage(
         days: Confirmed allocations by line, including empty customer working days.
 
     Returns:
-        Projected totals, or None without a proposed team or known demand.
+        Projected totals and gaps by need, or None without a proposed team or known demand.
     """
-    unchanged = []
-    replacements = []
+    projected = []
+    gaps = []
+    has_proposal = False
     for line in lines:
+        staffing, uncovered = line.staffing, line.uncovered
         team = [a for a in line.assignments if a.status == "proposed"]
-        if not team:
-            unchanged.append(line.staffing)
-            continue
+        if team:
+            has_proposal = True
+            proposed_days = []
+            for day, _ in days.get(line.line_id, []):
+                daily_fte = Decimal(0)
+                for assignment in team:
+                    if assignment.start_date <= day <= assignment.end_date:
+                        daily_fte += Decimal(str(assignment.fte))
+                proposed_days.append((day, daily_fte))
+            staffing, uncovered = line_coverage(line, proposed_days)
+        projected.append(staffing)
+        gaps.extend(ConfirmationGap(line_id=line.line_id, **gap.model_dump()) for gap in uncovered)
 
-        proposed_days = []
-        for day, _ in days.get(line.line_id, []):
-            daily_fte = Decimal(0)
-            for assignment in team:
-                if assignment.start_date <= day <= assignment.end_date:
-                    daily_fte += Decimal(str(assignment.fte))
-            proposed_days.append((day, daily_fte))
-        staffing, _ = line_coverage(line, proposed_days)
-        replacements.append(staffing)
-
-    if not replacements:
+    if not has_proposal:
         return None
-    total = request_coverage(unchanged + replacements)
+    total = request_coverage(projected)
     if total.demand_fte_days is None:
         return None
     return ConfirmationCoverage(
         covered_fte_days=total.covered_fte_days,
         remaining_fte_days=round(total.demand_fte_days - total.covered_fte_days, 3),
+        gaps=gaps,
     )

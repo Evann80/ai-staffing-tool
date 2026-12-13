@@ -1,6 +1,6 @@
 import type { RequestDetail, RequestLine } from "../../types";
 import { coverage, volume } from "./common";
-import { hasProposal, plannedPeople, type Step } from "./plan";
+import { hasProposal, plannedPeople, reviewGaps, type Step } from "./plan";
 
 type Props = {
   request: RequestDetail;
@@ -8,10 +8,12 @@ type Props = {
   select: (step: Step) => void;
 };
 
-function needState(line: RequestLine, conflict: boolean) {
+function needState(request: RequestDetail, line: RequestLine, conflict: boolean) {
   if (conflict) return <span className="text-conflict">Conflict</span>;
   if (line.missing_fields.length) return <span className="text-needs-info">Needs info</span>;
-  if (hasProposal(line)) return <span className="text-proposed">Proposed</span>;
+  if (hasProposal(line)) return reviewGaps(request, line).length
+    ? <span className="text-needs-info">Partial proposal</span>
+    : <span className="text-proposed">Proposed</span>;
   if (line.staffing.state === "fully_staffed") return <span className="text-confirmed">Booked</span>;
   if (line.staffing.state === "partially_staffed") return <span className="text-needs-info">Partial</span>;
   return <span className="text-muted">Open</span>;
@@ -45,7 +47,7 @@ export function StaffingPlan({ request, step, select }: Props) {
                 <span className="min-w-0 flex-1">
                   <span className="block pt-0.5 text-sm font-semibold group-aria-[current=step]:text-action">{line.label}</span>
                   <span className="mt-1 block text-[13px] font-medium">
-                    {needState(line, conflict)}
+                    {needState(request, line, conflict)}
                     <span className="font-normal text-muted"> · {volume(line)}</span>
                   </span>
                   {names.length > 0 && <span className="mt-1 block text-xs text-muted">{names.join(", ")}</span>}

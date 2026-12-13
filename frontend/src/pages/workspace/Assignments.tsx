@@ -5,7 +5,7 @@ import type { Conflict, ConflictFixDraft, LineAssignment, RequestDetail, Request
 import {
   type Actions, coverage, Failure, label, link, period, primary, secondary, volume,
 } from "./common";
-import { hasProposal, reviewRows } from "./plan";
+import { hasProposal, reviewGaps, reviewRows } from "./plan";
 import { Person } from "./Person";
 
 type Props = Actions & {
@@ -119,9 +119,11 @@ function Dates({ items }: { items: LineAssignment[] }) {
 function ReviewNeed({ line, userId, request, choose, seeCandidates }: Omit<Props, "save"> & { line: RequestLine }) {
   const rows = reviewRows(line);
   const staged = hasProposal(line);
+  const gaps = reviewGaps(request, line);
   const revising = request.status === "proposed";
   const who = line.headcount === 1 && rows.length <= 1 ? "person" : "team";
-  const label = staged ? "Proposed" : !rows.length ? "Open" : revising ? "Unchanged" : "Booked";
+  const label = staged ? "Proposed" : !rows.length ? "Open" : revising ? "Unchanged"
+    : gaps.length ? "Partially booked" : "Booked";
   const tone = staged ? "text-proposed" : rows.length ? "text-confirmed" : "text-needs-info";
   return (
     <section className="surface overflow-hidden">
@@ -173,9 +175,14 @@ function ReviewNeed({ line, userId, request, choose, seeCandidates }: Omit<Props
           </div>
         );
       })}
-      {!staged && line.uncovered.length > 0 && (
+      {gaps.length > 0 && (
         <div className="space-y-1 bg-needs-info-bg px-5 py-3 text-[13px] text-needs-info">
-          {line.uncovered.map((gap) => <p key={gap.start_date}>{gap.fte} FTE open · {period(gap, true)}</p>)}
+          {gaps.map((gap) => (
+            <p key={gap.start_date}>
+              <strong className="font-semibold">{gap.fte} FTE {request.confirmation_coverage ? "still open after confirmation" : "open"}</strong>
+              {" · "}{period(gap, true)}
+            </p>
+          ))}
         </div>
       )}
     </section>

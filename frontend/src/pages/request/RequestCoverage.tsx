@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { reviewGaps } from "../workspace/plan";
 import { api } from "../../api";
 import { staffingLabel } from "../../layout/format";
 import type { DraftText, Region, RequestDetail, RequestLine, Staffing } from "../../types";
@@ -76,7 +77,7 @@ function Gap({ userId, requestId }: { userId: number; requestId: number }) {
   );
 }
 
-function CoverageLine({ line, region }: { line: RequestLine; region?: string }) {
+function CoverageLine({ request, line, region }: { request: RequestDetail; line: RequestLine; region?: string }) {
   const assignments = line.assignments.filter((item) => item.status !== "released");
   const staged = assignments.some((item) => item.status === "proposed");
   const gaps = line.uncovered.map((gap, index) => (
@@ -112,6 +113,11 @@ function CoverageLine({ line, region }: { line: RequestLine; region?: string }) 
           </li>
         ))}
       </ul>
+      {staged && reviewGaps(request, line).map((gap) => (
+        <p key={gap.start_date} className="bg-needs-info-bg px-4 py-3 text-sm text-needs-info">
+          {gap.fte} FTE still open after confirmation · {period(gap.start_date, gap.end_date)}
+        </p>
+      ))}
       {gaps.length > 0 && (staged ? (
         <details className="space-y-2 border-t border-line-soft px-4 py-3 text-[13px] text-muted">
           <summary className="cursor-pointer">Open dates before confirmation</summary>
@@ -144,7 +150,7 @@ export default function RequestCoverage({ userId, request, regions }: Props) {
       )}
       {showGap && <Gap userId={userId} requestId={request.request_id} />}
       {request.lines.map((line) => (
-        <CoverageLine key={line.line_id} line={line} region={regions.find((r) => r.region_code === line.region_code)?.name} />
+        <CoverageLine key={line.line_id} request={request} line={line} region={regions.find((r) => r.region_code === line.region_code)?.name} />
       ))}
       {!request.lines.length && <p>No needs on this request.</p>}
     </>

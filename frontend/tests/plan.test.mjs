@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { plannedPeople, planStep, reviewRows } from "../src/pages/workspace/plan.ts";
+import { plannedPeople, planStep, reviewGaps, reviewRows } from "../src/pages/workspace/plan.ts";
 
 function booking(person_id, status) {
   return { person: { person_id, full_name: `Person ${person_id}` }, status };
@@ -18,8 +18,9 @@ const proposal = { status: "proposed", lines: [delivery, booked, scoping], confl
 test("adding a team advances past saved choices and bookings, then opens review", () => {
   assert.equal(planStep(proposal, "next"), 2);
   assert.equal(planStep({ ...proposal, lines: [delivery, booked] }, "next"), "review");
-  const partial = need(2, "partially_staffed", booking(4, "confirmed"));
-  assert.equal(planStep({ ...proposal, lines: [delivery, partial] }, "next"), 2);
+  const partial = need(4, "partially_staffed", booking(4, "confirmed"));
+  assert.equal(planStep({ ...proposal, lines: [delivery, partial] }, "next"), "review");
+  assert.equal(planStep({ ...proposal, lines: [partial, delivery, scoping] }, "next"), 2);
 });
 
 test("reopening a proposal, a conflict or a confirmed plan shows the review", () => {
@@ -44,6 +45,16 @@ test("a replacement shows only the proposed people and counts a split schedule o
   assert.deepEqual(plannedPeople(replacement), { proposed: true, names: ["Person 2"] });
   assert.deepEqual(plannedPeople(booked), { proposed: false, names: ["Person 4"] });
   assert.deepEqual(plannedPeople(scoping), { proposed: false, names: [] });
+});
+
+test("review shows projected gaps for this need alone, without mixing them with current gaps", () => {
+  const part = { line_id: 1, start_date: "2027-03-01", end_date: "2027-03-19", fte: 0.5 };
+  const full = { ...part, fte: 1 };
+  const review = { ...proposal, confirmation_coverage: { gaps: [part, { ...part, line_id: 2 }] } };
+  const staged = { ...delivery, uncovered: [full] };
+  assert.deepEqual(reviewGaps(review, staged), [part]);
+  assert.deepEqual(reviewGaps({ ...proposal, confirmation_coverage: null }, staged), []);
+  assert.deepEqual(reviewGaps({ ...proposal, status: "confirmed" }, { ...booked, uncovered: [full] }), [full]);
 });
 
 test("review keeps removed people and split periods, ignoring released history", () => {
