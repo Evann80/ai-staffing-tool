@@ -4,9 +4,9 @@ import { matchingOptions, type FilterOption } from "./search";
 
 type Props = {
   kind: "region" | "lead";
-  value: string;
+  values: ReadonlySet<string>;
   options: FilterOption[];
-  onChange: (value: string) => void;
+  onToggle: (value: string) => void;
 };
 
 function FilterIcon({ lead }: { lead: boolean }) {
@@ -22,11 +22,12 @@ function FilterIcon({ lead }: { lead: boolean }) {
   );
 }
 
-export function QueueFilter({ kind, value, options, onChange }: Props) {
+export function QueueFilter({ kind, values, options, onToggle }: Props) {
   const lead = kind === "lead";
   const label = lead ? "Account lead" : "Region";
   const all = lead ? "All account leads" : "All regions";
-  const selected = options.find((item) => item.value === value)?.label ?? all;
+  const names = options.filter((item) => values.has(item.value)).map((item) => item.label);
+  const selected = values.size > 1 ? `${values.size} ${lead ? "account leads" : "regions"}` : names[0] ?? all;
   const trigger = useRef<HTMLButtonElement>(null);
   const listId = useId();
   const [open, setOpen] = useState(false);
@@ -36,7 +37,7 @@ export function QueueFilter({ kind, value, options, onChange }: Props) {
 
   function show() {
     setQuery("");
-    setActive(value ? options.findIndex((item) => item.value === value) + 1 : 0);
+    setActive(values.size === 1 ? options.findIndex((item) => values.has(item.value)) + 1 : 0);
     setOpen(true);
   }
 
@@ -45,16 +46,15 @@ export function QueueFilter({ kind, value, options, onChange }: Props) {
     trigger.current?.focus({ preventScroll: true });
   }
 
-  function choose(item: FilterOption) {
-    onChange(item.value);
-    close();
+  function isSelected(item: FilterOption) {
+    return item.value ? values.has(item.value) : values.size === 0;
   }
 
   return (
     <div className="relative min-w-0 text-sm" onBlur={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
     }}>
-      <button type="button" ref={trigger} aria-haspopup="listbox" aria-expanded={open}
+      <button type="button" ref={trigger} title={names.join(", ") || all} aria-haspopup="listbox" aria-expanded={open}
         aria-controls={open ? listId : undefined} aria-label={`${label}: ${selected}`}
         onClick={() => open ? close() : show()}
         onKeyDown={(event) => {
@@ -63,9 +63,11 @@ export function QueueFilter({ kind, value, options, onChange }: Props) {
             show();
           }
         }}
-        className={`flex min-h-[42px] w-full items-center gap-2 rounded-[10px] border px-3 text-left font-medium hover:border-action/50 aria-expanded:border-action aria-expanded:ring-2 aria-expanded:ring-action/10 ${lead ? "sm:w-52" : "sm:w-44"} ${value ? "border-brand/40 bg-action-tint text-action" : "border-input bg-surface text-ink-soft"}`}>
+        className={`flex min-h-[42px] w-full items-center gap-2 rounded-[10px] border px-3 text-left font-medium hover:border-action/50 aria-expanded:border-action aria-expanded:ring-2 aria-expanded:ring-action/10 ${lead ? "sm:w-52" : "sm:w-44"} ${values.size ? "border-brand/40 bg-action-tint text-action" : "border-input bg-surface text-ink-soft"}`}>
         <FilterIcon lead={lead} />
-        <span className="flex-1 truncate">{selected}</span>
+        <span className="flex-1 truncate">
+          {lead && values.size > 1 ? <>{values.size} <span className="hidden sm:inline">account </span>leads</> : selected}
+        </span>
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6"
           className={open ? "shrink-0 rotate-180" : "shrink-0"}>
           <path d="m3 5 4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
@@ -85,23 +87,23 @@ export function QueueFilter({ kind, value, options, onChange }: Props) {
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing) return;
                 if (event.key === "Escape") close();
-                else if (event.key === "Enter" && rows[active]) choose(rows[active]);
+                else if (event.key === "Enter" && rows[active]) onToggle(rows[active].value);
                 else if (event.key === "ArrowDown") setActive(Math.max(0, Math.min(active + 1, rows.length - 1)));
                 else if (event.key === "ArrowUp") setActive(Math.max(active - 1, 0));
                 else return;
                 event.preventDefault();
               }} />
           </div>
-          <ul id={listId} role="listbox" aria-label={label} className="mt-1.5 max-h-[min(17rem,40dvh)] overflow-y-auto overscroll-contain"
+          <ul id={listId} role="listbox" aria-multiselectable="true" aria-label={label} className="mt-1.5 max-h-[min(17rem,40dvh)] overflow-y-auto overscroll-contain"
             onMouseDown={(event) => event.preventDefault()}>
             {rows.map((item, index) => (
-              <li key={item.value} id={`${listId}-${index}`} role="option" aria-selected={value === item.value}
+              <li key={item.value} id={`${listId}-${index}`} role="option" aria-selected={isSelected(item)}
                 ref={index === active ? (row) => row?.scrollIntoView({ block: "nearest" }) : undefined}
-                onClick={() => choose(item)}
+                onClick={() => { setActive(index); onToggle(item.value); }}
                 className={`flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 hover:bg-action-tint aria-selected:font-semibold aria-selected:text-action ${index === active ? "bg-page" : ""}`}>
                 {lead && item.value && <Avatar name={item.label} tone="peach" small />}
                 <span className="min-w-0 flex-1 wrap-anywhere">{item.label}</span>
-                {value === item.value && (
+                {isSelected(item) && (
                   <svg aria-hidden="true" width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2">
                     <path d="m3 9 4 4 8-8" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
