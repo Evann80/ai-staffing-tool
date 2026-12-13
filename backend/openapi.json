@@ -2497,6 +2497,25 @@
         "title": "ConfirmStaffingIn",
         "description": "Request version displayed with the assignments under review."
       },
+      "ConfirmationCoverage": {
+        "properties": {
+          "covered_fte_days": {
+            "type": "number",
+            "title": "Covered Fte Days"
+          },
+          "remaining_fte_days": {
+            "type": "number",
+            "title": "Remaining Fte Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "covered_fte_days",
+          "remaining_fte_days"
+        ],
+        "title": "ConfirmationCoverage",
+        "description": "Coverage across all lines if the manager confirms the proposed assignments."
+      },
       "Conflict": {
         "properties": {
           "assignment_id": {
@@ -4463,6 +4482,17 @@
           "staffing": {
             "$ref": "#/components/schemas/Staffing"
           },
+          "confirmation_coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null without a team to confirm, with conflicts or with unknown demand."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -4520,6 +4550,7 @@
           "raw_text",
           "status",
           "staffing",
+          "confirmation_coverage",
           "created_at",
           "status_history",
           "pending_question",

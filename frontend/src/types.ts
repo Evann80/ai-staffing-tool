@@ -75,6 +75,11 @@ export type ConfirmStaffingIn = {
   event_id: number;
 };
 
+export type ConfirmationCoverage = {
+  covered_fte_days: number;
+  remaining_fte_days: number;
+};
+
 export type Conflict = {
   assignment_id: number;
   person: PersonRef;
@@ -425,6 +430,7 @@ export type RequestDetail = {
   raw_text: string;
   status: "submitted" | "needs_info" | "ready_to_staff" | "proposed" | "confirmed" | "cancelled";
   staffing: Staffing;
+  confirmation_coverage: ConfirmationCoverage | null;
   created_at: string;
   status_history: Array<StatusStep>;
   pending_question: PendingQuestion | null;

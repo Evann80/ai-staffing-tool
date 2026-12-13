@@ -435,6 +435,7 @@ def test_request_clarification_staffing_change_and_repair(database):
     request = manager.get("/api" + path).json()
     assert request["status"] == "proposed"
     assert request["conflicts"][0]["person"]["full_name"] == "Karim Haddad"
+    assert request["confirmation_coverage"] is None
     assert confirm(request).status_code == 409
     fix = post(manager, path + "/conflict-fix")
     post(manager, f"/proposals/{fix['proposal_id']}/apply")
@@ -732,3 +733,49 @@ def test_one_hour_workshop_changes_presales_only_without_an_api_key(database):
         assert last[field] == first[field]
     assert after["value_per_fte"] == before["value_per_fte"]
     assert lead.get("/api" + path).json()["staffing"]["state"] == "fully_staffed"
+
+
+def test_confirmation_projects_the_whole_request_without_reserving_capacity(database):
+    body = new_request()
+    body["lines"][0].update(start_date="2027-03-15", end_date="2027-05-14")
+    body["lines"][1].update(start_date="2027-02-01", end_date="2027-02-26", fte=0.4)
+    created = post(lead, "/requests", body)
+    path = f"/requests/{created['request_id']}"
+    initial = manager.get("/api" + path).json()
+    assert initial["confirmation_coverage"] is None
+    delivery, scope = initial["lines"]
+    before = france()
+    for line, remaining in ((delivery, 8), (scope, 0)):
+        choices = manager.get(f"/api/lines/{line['line_id']}/options").json()
+        post(manager, f"/proposals/{choices['proposal_id']}/apply", {"option_key": "A"})
+        review = manager.get("/api" + path).json()
+        assert review["staffing"]["covered_fte_days"] == 0
+        assert review["confirmation_coverage"] == {
+            "covered_fte_days": 94 - remaining,
+            "remaining_fte_days": remaining,
+        }
+        assert france() == before
+    assert confirm(review).status_code == 200
+    unchanged = manager.get("/api" + path).json()["lines"][1]
+
+    draft = post(lead, path + "/plan-change", {"line_id": delivery["line_id"], "headcount": 3})
+    post(lead, f"/proposals/{draft['proposal_id']}/apply")
+    revised = manager.get("/api" + path).json()
+    assert revised["staffing"]["demand_fte_days"] == 137
+    assert revised["staffing"]["covered_fte_days"] == 94
+    assert revised["confirmation_coverage"] == {"covered_fte_days": 94, "remaining_fte_days": 43}
+
+    # The new team replaces the two booked seats. Scoping stays at eight FTE-days.
+    before = france()
+    choices = post(manager, f"/lines/{delivery['line_id']}/options?recommend=false")
+    post(manager, f"/proposals/{choices['proposal_id']}/apply", {"option_key": "A"})
+    review = manager.get("/api" + path).json()
+    assert review["staffing"] == revised["staffing"]
+    assert review["confirmation_coverage"] == {"covered_fte_days": 129.5, "remaining_fte_days": 7.5}
+    assert france() == before
+    assert confirm(review).status_code == 200
+    confirmed = manager.get("/api" + path).json()
+    assert confirmed["confirmation_coverage"] is None
+    assert confirmed["staffing"]["covered_fte_days"] == 129.5
+    assert confirmed["staffing"]["state"] == "partially_staffed"
+    assert confirmed["lines"][1] == unchanged

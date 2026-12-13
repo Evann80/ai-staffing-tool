@@ -25,7 +25,13 @@ from app.api.schemas import (
     RequestSummary,
     StatusStep,
 )
-from app.request_coverage import booked_days, line_coverage, request_coverage
+from app.request_coverage import (
+    Workdays,
+    booked_days,
+    confirmation_coverage,
+    line_coverage,
+    request_coverage,
+)
 
 
 def missing_fields(line: LineIn) -> list[str]:
@@ -82,7 +88,9 @@ def assignments_by_line(
     return result
 
 
-def _lines(conn: Connection, request_ids: list[int]) -> dict[int, list[RequestLine]]:
+def _lines(
+    conn: Connection, request_ids: list[int]
+) -> tuple[dict[int, list[RequestLine]], dict[int, Workdays]]:
     """Load lines, references and coverage in batches for the selected requests.
 
     Args:
@@ -90,7 +98,7 @@ def _lines(conn: Connection, request_ids: list[int]) -> dict[int, list[RequestLi
         request_ids: Requests visible to the caller.
 
     Returns:
-        Lines by request, in submission order.
+        Lines by request in submission order, and working days by line.
     """
     assignments = assignments_by_line(conn, request_ids)
     days = booked_days(conn, request_ids)
@@ -128,7 +136,7 @@ def _lines(conn: Connection, request_ids: list[int]) -> dict[int, list[RequestLi
                     uncovered=uncovered,
                 )
             )
-    return result
+    return result, days
 
 
 def _activity(
@@ -229,12 +237,13 @@ def _requests(
         return []
 
     ids = [row["request_id"] for row in headers]
-    lines = _lines(conn, ids)
+    lines, days = _lines(conn, ids)
     events, histories = _activity(conn, ids)
     requests = []
     for row in headers:
         rid = row["request_id"]
         status = row["status"]
+        conflicts = flow.conflicts(conn, rid) if status == "proposed" else []
         requests.append(
             RequestDetail(
                 **row,
@@ -244,7 +253,12 @@ def _requests(
                 events=events[rid],
                 status_history=histories[rid],
                 pending_question=_pending_question(events[rid]) if status == "needs_info" else None,
-                conflicts=flow.conflicts(conn, rid) if status == "proposed" else [],
+                conflicts=conflicts,
+                confirmation_coverage=(
+                    confirmation_coverage(lines[rid], days)
+                    if request_id is not None and status == "proposed" and not conflicts
+                    else None
+                ),
             )
         )
     return requests

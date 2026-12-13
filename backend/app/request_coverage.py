@@ -1,4 +1,4 @@
-"""Calculate staffing from confirmed FTE on the customer's working days."""
+"""Calculate confirmed and projected staffing on the customer's working days."""
 
 from collections import defaultdict
 from datetime import date
@@ -7,7 +7,7 @@ from itertools import groupby
 
 from psycopg import Connection
 
-from app.api.schemas import LineIn, Staffing, UncoveredPeriod
+from app.api.schemas import ConfirmationCoverage, LineIn, RequestLine, Staffing, UncoveredPeriod
 
 type Workdays = list[tuple[date, Decimal]]
 
@@ -44,15 +44,17 @@ def booked_days(conn: Connection, request_ids: list[int]) -> dict[int, Workdays]
     return days
 
 
-def line_coverage(line: LineIn, days: Workdays) -> tuple[Staffing, list[UncoveredPeriod]]:
+def line_coverage(
+    line: LineIn | RequestLine, days: Workdays
+) -> tuple[Staffing, list[UncoveredPeriod]]:
     """Cap coverage per day and merge identical gaps across consecutive working days.
 
     Args:
         line: Demand per seat and number of seats.
-        days: Customer working days with confirmed FTE.
+        days: Customer working days with allocated FTE.
 
     Returns:
-        Coverage and the periods where demand exceeds confirmed staffing.
+        Coverage and the periods where demand exceeds staffing.
     """
     staffing = Staffing(
         state="not_staffed",
@@ -126,4 +128,45 @@ def request_coverage(lines: list[Staffing]) -> Staffing:
         seats_total=None if None in seats else sum(seats),
         covered_fte_days=round(sum(line.covered_fte_days for line in lines), 3),
         demand_fte_days=None if None in demand else round(sum(demand), 3),
+    )
+
+
+def confirmation_coverage(
+    lines: list[RequestLine], days: dict[int, Workdays]
+) -> ConfirmationCoverage | None:
+    """Mirror confirmation, which replaces bookings only on lines with a proposal.
+
+    Args:
+        lines: All lines on the request under review.
+        days: Confirmed allocations by line, including empty customer working days.
+
+    Returns:
+        Projected totals, or None without a proposed team or known demand.
+    """
+    unchanged = []
+    replacements = []
+    for line in lines:
+        team = [a for a in line.assignments if a.status == "proposed"]
+        if not team:
+            unchanged.append(line.staffing)
+            continue
+
+        proposed_days = []
+        for day, _ in days.get(line.line_id, []):
+            daily_fte = Decimal(0)
+            for assignment in team:
+                if assignment.start_date <= day <= assignment.end_date:
+                    daily_fte += Decimal(str(assignment.fte))
+            proposed_days.append((day, daily_fte))
+        staffing, _ = line_coverage(line, proposed_days)
+        replacements.append(staffing)
+
+    if not replacements:
+        return None
+    total = request_coverage(unchanged + replacements)
+    if total.demand_fte_days is None:
+        return None
+    return ConfirmationCoverage(
+        covered_fte_days=total.covered_fte_days,
+        remaining_fte_days=round(total.demand_fte_days - total.covered_fte_days, 3),
     )
