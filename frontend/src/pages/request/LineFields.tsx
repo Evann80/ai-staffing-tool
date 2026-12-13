@@ -1,4 +1,4 @@
-import { useId, useRef } from "react";
+import { useId } from "react";
 import type { DraftSkill, LineSkill, LineSkillIn, Region, RequestLine, Skill } from "../../types";
 import CalendarFilter from "../CalendarFilter";
 import { SearchMenu } from "../SearchMenu";
@@ -28,15 +28,12 @@ function Amount({ label, value, onChange }: {
   label: "People" | "FTE each"; value: number | null; onChange: (value: number | null) => void;
 }) {
   const id = useId();
-  const input = useRef<HTMLInputElement>(null);
   const range = label === "People" ? { min: 1, max: undefined, step: 1 } : fteInputRange(value);
 
   function step(up: boolean) {
-    const field = input.current;
-    if (!field) return;
-    if (up) field.stepUp();
-    else field.stepDown();
-    if (field.value) onChange(field.valueAsNumber);
+    // Change the controlled value through React so keyboard edits see the same value.
+    const delta = up ? range.step : -range.step;
+    onChange(Number(((value ?? 0) + delta).toFixed(3)));
   }
 
   return (
@@ -44,7 +41,7 @@ function Amount({ label, value, onChange }: {
       <label htmlFor={id} className={`block text-[13px] font-medium ${value == null ? "text-needs-info" : "text-muted"}`}>{label}</label>
       <div className={`flex min-h-[42px] items-center gap-0.5 rounded-lg border px-1 focus-within:ring-2 focus-within:ring-action ${value == null ? "border-leave bg-[#fffaea]" : "border-input bg-white"}`}>
         <button type="button" className="counter" aria-label={`Decrease ${label}`} disabled={value == null || value <= range.min} onClick={() => step(false)}>−</button>
-        <input ref={input} id={id} type="number" className="h-10 min-w-0 flex-1 text-center font-mono text-[13px] focus-visible:outline-none"
+        <input id={id} type="number" className="h-10 min-w-0 flex-1 text-center font-mono text-[13px] focus-visible:outline-none"
           {...range} placeholder={label === "People" ? "–" : "0.4"} value={value ?? ""}
           onChange={(e) => onChange(e.target.value ? e.target.valueAsNumber : null)} />
         <button type="button" className="counter" aria-label={`Increase ${label}`} disabled={range.max != null && value != null && value + range.step > range.max} onClick={() => step(true)}>+</button>
