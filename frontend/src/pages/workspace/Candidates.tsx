@@ -17,7 +17,7 @@ function describe(segment: AvailabilitySegment) {
   return `${period(segment)} · ${availability[segment.kind].name} · ${segment.free_fte} FTE free`;
 }
 
-function AvailabilityBar({ candidate }: { candidate: Candidate }) {
+export function AvailabilityBar({ candidate }: { candidate: Candidate }) {
   if (!candidate.availability.length) return <span className="text-muted">No calendar</span>;
   return (
     <details>
@@ -44,7 +44,22 @@ function AvailabilityBar({ candidate }: { candidate: Candidate }) {
   );
 }
 
-function Ranking({ data, userId }: { data: CandidateList; userId: number }) {
+export function AvailabilityDays({ candidate, fte }: { candidate: Candidate; fte?: number | null }) {
+  const { free_days: full, partial_days: partial, total_days: total, free_fte: min } = candidate;
+  const variable = candidate.availability.some((part) => part.free_fte > min);
+  return (
+    <span className="inline-block">
+      <span className="font-mono">{full} / {total}{fte && ` days at ${fte} FTE`}</span>
+      {partial > 0 && (
+        <span className="block text-[13px] font-medium text-needs-info">
+          {partial} {variable ? `partial · min ${min}` : `at ${min}`} FTE
+        </span>
+      )}
+    </span>
+  );
+}
+
+function Ranking({ data, userId, fte }: { data: CandidateList; userId: number; fte: number | null }) {
   const [limit, setLimit] = useState(8);
   if (!data.candidates.length) {
     return <p className="p-4 text-muted">No candidates match this line for {period(data, true)}.</p>;
@@ -65,7 +80,7 @@ function Ranking({ data, userId }: { data: CandidateList; userId: number }) {
                   {data.start_date !== data.end_date && <span>{day(data.end_date)}</span>}
                 </div>
               </th>
-              <th className="text-right whitespace-nowrap">Free days</th>
+              <th className="text-right whitespace-nowrap">Days at {fte} FTE</th>
             </tr>
           </thead>
           <tbody>
@@ -76,7 +91,7 @@ function Ranking({ data, userId }: { data: CandidateList; userId: number }) {
                   <div className="flex items-center gap-3">
                     <Avatar name={candidate.person.full_name} tone="blue" />
                     <div>
-                      <div className="font-semibold"><Person person={candidate.person} userId={userId} /></div>
+                      <div className="font-semibold"><Person person={candidate.person} userId={userId} range={data} /></div>
                       <p className="text-[13px] text-muted">
                         {label(candidate.person.seniority)} · {candidate.person.job_title} · {candidate.person.city}
                       </p>
@@ -92,11 +107,8 @@ function Ranking({ data, userId }: { data: CandidateList; userId: number }) {
                   {!candidate.skill_matches.length && "—"}
                 </td>
                 <td><AvailabilityBar candidate={candidate} /></td>
-                <td className="text-right font-mono whitespace-nowrap">
-                  {candidate.free_days} / {candidate.total_days}
-                  {candidate.free_fte > 0 && candidate.free_fte < 1 && (
-                    <div className="text-xs text-muted">{candidate.free_fte} FTE</div>
-                  )}
+                <td className="text-right whitespace-nowrap">
+                  <AvailabilityDays candidate={candidate} />
                 </td>
               </tr>
             ))}
@@ -148,7 +160,7 @@ export function Candidates({ userId, line, remote, conflict, clearPeriod }: Prop
         <p className="p-4 text-muted" role="status">Loading candidates…</p>
       ) : (
         <>
-          <Ranking key={path} userId={userId} data={data} />
+          <Ranking key={path} userId={userId} data={data} fte={line.fte} />
           <div className="flex flex-wrap justify-between gap-2 border-t border-line-soft px-4 py-3 text-[13px] text-muted">
             <span>
               {data.hidden_out_of_region > 0 && !line.remote_ok && !remote

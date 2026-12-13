@@ -56,6 +56,7 @@ export type Candidate = {
   score: number;
   skill_matches: Array<SkillMatch>;
   free_days: number;
+  partial_days: number;
   total_days: number;
   free_fte: number;
   availability: Array<AvailabilitySegment>;
@@ -308,6 +309,14 @@ export type PersonDetail = {
   load: Array<WeekLoad>;
 };
 
+export type PersonFit = {
+  event_id: number | null;
+  candidate: Candidate;
+  blockers: Array<string>;
+  assignment: ProposedAssignment | null;
+  enable_remote: boolean;
+};
+
 export type PersonRef = {
   person_id: number;
   full_name: string;
@@ -343,6 +352,11 @@ export type ProposalOutcome = {
   outcome: "applied" | "rejected";
   request_id: number;
   status: "submitted" | "needs_info" | "ready_to_staff" | "proposed" | "confirmed" | "cancelled";
+};
+
+export type ProposePersonIn = {
+  event_id: number | null;
+  include_remote?: boolean;
 };
 
 export type ProposedAssignment = {
@@ -472,6 +486,7 @@ export type StaffingOption = {
   rationale: string;
   coverage_pct: number;
   short_days: number;
+  uncovered?: Array<UncoveredPeriod>;
   assignments: Array<ProposedAssignment>;
   evidence?: Array<Evidence>;
 };

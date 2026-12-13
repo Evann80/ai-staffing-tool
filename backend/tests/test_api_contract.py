@@ -126,6 +126,123 @@ def france():
     return next(r["fte"] for r in kpis["unfilled_demand"]["by_region"] if r["region_code"] == "FR")
 
 
+def test_named_proposal_is_separate_from_check_and_confirmation(database):
+    body = new_request()
+    scope = body["lines"][1]
+    scope.update(start_date="2027-02-01", end_date="2027-02-26", fte=0.4)
+    scope["skills"][0]["min_level"] = 1
+    rid = post(lead, "/requests", body)["request_id"]
+    path = f"/api/requests/{rid}"
+    before = manager.get(path).json()
+    delivery, scoping = before["lines"]
+    line = f"/lines/{scoping['line_id']}"
+    assert lead.get("/api/people").status_code == 403
+    people = {p["full_name"]: p["person_id"] for p in manager.get("/api/people").json()}
+    pid = people["Anaïs Nguyen"]
+    options = post(manager, line + "/options?recommend=false")["options"]
+    assert all(a["person_id"] != pid for o in options for a in o["assignments"])
+    check = f"/api{line}/people/{pid}"
+    propose = check + "/propose"
+    assert leadership.get(check).status_code == 403
+    assert manager.get(f"/api{line}/people/999999").status_code == 404
+    count = database.execute("SELECT count(*) FROM proposals").fetchone()
+    fit = manager.get(check).json()
+    assert fit["candidate"]["free_days"] == 20
+    assert not fit["blockers"] and fit["assignment"]["fte"] == 0.4
+    review = {"event_id": fit["event_id"]}
+    assert lead.post(propose, json=review).status_code == 403
+    multi = f"/api/lines/{delivery['line_id']}/people/{people['Bastien Leroux']}"
+    assert manager.post(multi + "/propose", json=review).status_code == 409
+    assert manager.get(path).json() == before
+    assert database.execute("SELECT count(*) FROM proposals").fetchone() == count
+
+    assert manager.post(propose, json=review).json()["status"] == "proposed"
+    request = manager.get(path).json()
+    assert request["lines"][0] == delivery
+    [booking] = request["lines"][1]["assignments"]
+    assert booking["status"] == "proposed" and booking["person"]["person_id"] == pid
+    assert request["staffing"]["state"] == "not_staffed"
+    assert manager.post(propose, json=review).status_code == 409
+    occupied = manager.get(check).json()
+    assert occupied["assignment"] is None
+    assert manager.post(propose, json={"event_id": occupied["event_id"]}).status_code == 409
+    assert manager.post(path + "/confirm").json()["status"] == "confirmed"
+    assert manager.get(check).json()["assignment"] is None
+    assert manager.get(path).json()["lines"][1]["staffing"]["state"] == "fully_staffed"
+
+
+def test_remote_check_leaves_the_region_policy_intact_until_proposal(database):
+    body = new_request()
+    line = body["lines"][0]
+    line.update(headcount=1, region_code="DACH", end_date="2027-03-01")
+    body["lines"] = [line]
+    rid = post(lead, "/requests", body)["request_id"]
+    path = f"/api/requests/{rid}"
+    request = manager.get(path).json()
+    pid = database.execute(
+        "SELECT person_id FROM people WHERE full_name='Bastien Leroux'"
+    ).fetchone()[0]
+    check = f"/api/lines/{request['lines'][0]['line_id']}/people/{pid}"
+    assert not manager.get(check).json()["assignment"]
+    fit = manager.get(check + "?include_remote=true").json()
+    assert fit["assignment"] and fit["enable_remote"]
+    review = {"event_id": fit["event_id"]}
+    assert manager.post(check + "/propose", json=review).status_code == 409
+    assert manager.get(path).json() == request
+    review["include_remote"] = True
+    assert manager.post(check + "/propose", json=review).status_code == 200
+    updated = manager.get(path).json()
+    assert updated["lines"][0]["remote_ok"]
+    assert updated["events"][-1]["diff"][0]["field"] == "remote_ok"
+
+
+def test_named_proposal_rechecks_pending_questions_and_new_leave(database):
+    body = new_request()
+    body["lines"][0]["headcount"] = 1
+    rid = post(lead, "/requests", body)["request_id"]
+    request = manager.get(f"/api/requests/{rid}").json()
+    delivery, scope = request["lines"]
+    pid = database.execute(
+        "SELECT person_id FROM people WHERE full_name='Bastien Leroux'"
+    ).fetchone()[0]
+    check = f"/api/lines/{delivery['line_id']}/people/{pid}"
+    pending = manager.get(check).json()
+    assert pending["candidate"]["free_days"] == 44 and not pending["assignment"]
+    propose = check + "/propose"
+    old = {"event_id": pending["event_id"]}
+    assert manager.post(propose, json=old).status_code == 409
+    post(
+        lead,
+        f"/requests/{rid}/answers",
+        {
+            "lines": [
+                {
+                    "line_id": scope["line_id"],
+                    "start_date": "2027-02-01",
+                    "end_date": "2027-02-26",
+                    "fte": 0.4,
+                }
+            ]
+        },
+    )
+    fit = manager.get(check).json()
+    assert fit["assignment"] and manager.post(propose, json=old).status_code == 409
+    database.execute(
+        "INSERT INTO time_off(person_id,start_date,end_date) VALUES (%s,'2027-03-01','2027-03-01')",
+        (pid,),
+    )
+    assert manager.post(propose, json={"event_id": fit["event_id"]}).status_code == 409
+    assert manager.get(check).json()["candidate"]["free_days"] == 43
+    database.execute(
+        "UPDATE time_off SET end_date='2027-04-30' WHERE person_id=%s AND start_date='2027-03-01'",
+        (pid,),
+    )
+    unavailable = manager.get(check).json()
+    assert not unavailable["assignment"] and unavailable["candidate"]["free_days"] == 0
+    assert unavailable["candidate"]["partial_days"] == 0
+    assert manager.get(f"/api/requests/{rid}").json()["status"] == "ready_to_staff"
+
+
 def test_request_clarification_staffing_change_and_repair(database):
     initial = france()
     created = post(lead, "/requests", new_request())

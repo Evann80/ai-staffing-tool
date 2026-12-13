@@ -9,15 +9,18 @@ from fastapi import HTTPException
 from psycopg import Connection, Cursor
 from psycopg.rows import DictRow, dict_row
 
+from app import flow
 from app.api.schemas import (
     AvailabilitySegment,
     Candidate,
     CandidateList,
+    PersonFit,
     PersonSummary,
     ProposedAssignment,
     SkillMatch,
     StaffingOption,
 )
+from app.request_coverage import Workdays, uncovered_periods
 
 
 @dataclass
@@ -149,8 +152,9 @@ def _load(
     include_remote: bool,
     start: date | None = None,
     end: date | None = None,
+    person_id: int | None = None,
 ) -> tuple[_Line, dict[int, _Match], int]:
-    """Read projected bookings and qualified profiles in bulk.
+    """Load the ranked pool or inspect one named profile regardless of eligibility.
 
     Args:
         conn: Open database connection.
@@ -158,9 +162,10 @@ def _load(
         include_remote: Allow other regions regardless of the stored preference.
         start: Optional first day within the line.
         end: Optional last day within the line.
+        person_id: Inspect this person even if excluded from the ranking.
 
     Returns:
-        Demand, eligible people by id and the number hidden by region.
+        Demand, matching results by id and the number hidden by region.
 
     Raises:
         HTTPException: 404 for a missing line or 422 for invalid demand or dates.
@@ -203,19 +208,23 @@ def _load(
             JOIN line_skills ls ON ls.line_id = %s
             JOIN skills s USING (skill_id)
             LEFT JOIN person_skills ps ON ps.person_id = p.person_id AND ps.skill_id = ls.skill_id
+            WHERE (%s::int IS NULL OR p.person_id = %s)
             GROUP BY p.person_id, c.region_code
-            HAVING bool_and(NOT ls.required OR coalesce(ps.level, 0) >= ls.min_level)
+            HAVING %s::int IS NOT NULL
+                OR bool_and(NOT ls.required OR coalesce(ps.level, 0) >= ls.min_level)
             ORDER BY p.person_id
             """,
-            [line_id],
+            [line_id, person_id, person_id, person_id],
         )
         pool = {}
         hidden = 0
         for profile in profiles:
             match = _match(line, profile, calendar, load)
-            if not match.capacity:
+            if person_id is not None:
+                pool[person_id] = match
+            elif not match.capacity:
                 continue
-            if include_remote or line.remote_ok or profile["region_code"] == line.region:
+            elif include_remote or line.remote_ok or profile["region_code"] == line.region:
                 pool[profile["person_id"]] = match
             else:
                 hidden += 1
@@ -229,7 +238,7 @@ def _match(
 
     Args:
         line: Demand within the selected period.
-        profile: Person and skill levels after mandatory requirements were checked.
+        profile: Person and recorded levels for the requested skills.
         calendar: Ordered calendar days with national holidays and leave.
         load: Reserved FTE by person and day.
 
@@ -275,11 +284,77 @@ def _match(
         score=score,
         skill_matches=skills,
         free_days=sum(free >= line.fte for free in working),
+        partial_days=sum(free < line.fte for free in working),
         total_days=len(line.days),
         free_fte=float(min(working, default=0)),
         availability=segments,
     )
     return _Match(candidate, capacity, expertise)
+
+
+def person_fit(conn: Connection, line_id: int, person_id: int, include_remote: bool) -> PersonFit:
+    """Check one person against the full line without saving a draft.
+
+    Args:
+        conn: Open database connection.
+        line_id: Line with the dates and skills to check.
+        person_id: Person selected by name, including outside the ranked list.
+        include_remote: Allow the manager to explicitly relax the region requirement.
+
+    Returns:
+        Availability, reasons preventing a proposal and the eligible assignment, if any.
+
+    Raises:
+        HTTPException: 404 for an unknown line or person, 422 for invalid demand.
+    """
+    row = conn.execute(
+        """SELECT request_id, r.status, EXISTS (
+               SELECT FROM assignments a WHERE a.line_id=l.line_id AND a.status<>'released'
+           ) FROM request_lines l JOIN staffing_requests r USING (request_id)
+           WHERE l.line_id=%s""",
+        (line_id,),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Request line not found.")
+    request_id, status, occupied = row
+    version = flow.version(conn, request_id)
+    line, pool, _ = _load(conn, line_id, include_remote, person_id=person_id)
+    if person_id not in pool:
+        raise HTTPException(404, "Person not found.")
+    candidate = pool[person_id].candidate
+    person = candidate.person
+    outside = not line.remote_ok and person.region_code != line.region
+    blockers = []
+    for skill in candidate.skill_matches:
+        if skill.required and skill.level < skill.min_level:
+            blockers.append(f"Below the required level for {skill.name}.")
+    if outside and not include_remote:
+        blockers.append("Outside the requested region. Include remote candidates to consider them.")
+    if candidate.free_days < candidate.total_days:
+        blockers.append(f"Cannot cover {line.fte.normalize():f} FTE on every working day.")
+    if status not in {"ready_to_staff", "proposed", "confirmed"}:
+        blockers.append("Wait for the outstanding request details before proposing.")
+    if occupied:
+        blockers.append("This line already has a team. Review team options to replace it.")
+    elif line.headcount != 1:
+        blockers.append("Use team options to staff multiple seats together.")
+
+    assignment = None
+    if not blockers:
+        assignment = ProposedAssignment(
+            person_id=person_id,
+            full_name=person.full_name,
+            start_date=line.days[0],
+            end_date=line.days[-1],
+            fte=float(line.fte),
+        )
+    return PersonFit(
+        event_id=version,
+        candidate=candidate,
+        blockers=blockers,
+        assignment=assignment,
+        enable_remote=outside and include_remote,
+    )
 
 
 def replacements(
@@ -349,17 +424,20 @@ def options(conn: Connection, line_id: int, include_remote: bool = False) -> lis
             _plan(line, pool, avoid=opening_team),
         ),
     ):
-        assignments, short, handovers = plan
+        assignments, booked, handover = plan
         if any(p.assignments == assignments for p in plans):
             continue
-        percent = round(100 * (demand - short) / demand)
+        covered = sum(fte for _, fte in booked)
+        short = demand - covered
+        percent = round(100 * covered / demand)
         plans.append(
             StaffingOption(
                 key="ABC"[len(plans)],
                 title=title,
-                rationale=f"{rationale} {handovers} handover{'s' if handovers != 1 else ''}.",
+                rationale=handover or rationale,
                 coverage_pct=min(99, percent) if short else 100,
                 short_days=float(short),
+                uncovered=uncovered_periods(line.headcount * line.fte, booked),
                 assignments=assignments,
             )
         )
@@ -368,7 +446,7 @@ def options(conn: Connection, line_id: int, include_remote: bool = False) -> lis
 
 def _plan(
     line: _Line, pool: dict[int, _Match], *, specialist: bool = False, avoid: Collection[int] = ()
-) -> tuple[list[ProposedAssignment], Decimal, int]:
+) -> tuple[list[ProposedAssignment], Workdays, str]:
     """Fill at most one seat per person each day and merge unchanged allocations.
 
     Args:
@@ -378,12 +456,13 @@ def _plan(
         avoid: Prefer alternatives to these people when daily FTE is equal.
 
     Returns:
-        Inclusive assignment ranges, uncovered FTE-days and changes of hands.
+        Inclusive assignment ranges, daily booked FTE and a summary of any handover.
     """
     assignments = []
     previous: dict[int, ProposedAssignment] = {}
-    short = Decimal(0)
+    booked: Workdays = []
     handovers = 0
+    handover = ""
     for day in line.days:
         # Without a minimum assignment length, the largest available rates each
         # day maximise total FTE-days. Keep incumbents when the rates tie.
@@ -404,9 +483,9 @@ def _plan(
             ranked.insert(0, lead)
 
         current = {}
-        short += line.headcount * line.fte
-        for pid in ranked[: line.headcount]:
-            short -= rates[pid]
+        selected = ranked[: line.headcount]
+        booked.append((day, sum((rates[pid] for pid in selected), Decimal(0))))
+        for pid in selected:
             fte = float(rates[pid])
             if pid in previous and previous[pid].fte == fte:
                 assignment = previous[pid]
@@ -421,10 +500,21 @@ def _plan(
                 )
                 assignments.append(assignment)
             current[pid] = assignment
-        handovers += min(
-            len(previous.keys() - current.keys()), len(current.keys() - previous.keys())
-        )
+        leaving = previous.keys() - current.keys()
+        joining = current.keys() - previous.keys()
+        handovers += min(len(leaving), len(joining))
+        # Describe a specific handover only when the two people are unambiguous.
+        if len(leaving) == len(joining) == 1:
+            outgoing = previous[leaving.pop()]
+            incoming = current[joining.pop()]
+            handover = (
+                f"{outgoing.full_name} covers {outgoing.fte:g} FTE "
+                f"through {outgoing.end_date:%d %b}. "
+                f"{incoming.full_name} takes over at {incoming.fte:g} FTE on {day:%d %b}."
+            )
         previous = current
 
     assignments.sort(key=lambda a: (a.start_date, a.person_id))
-    return assignments, short, handovers
+    if handovers > 1:
+        handover = f"The team changes hands {handovers} times during this period."
+    return assignments, booked, handover
