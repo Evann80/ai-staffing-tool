@@ -10,7 +10,10 @@ export function positionMenu(menu: HTMLDivElement | null) {
   const place = () => {
     const rect = field.getBoundingClientRect();
     const { width, height } = menu.getBoundingClientRect();
-    const left = Math.max(gap, Math.min(rect.left, document.documentElement.clientWidth - width - gap));
+    // Open wide menus towards the centre of the form.
+    const viewport = document.documentElement.clientWidth;
+    const edge = rect.left + rect.width / 2 > viewport / 2 ? rect.right - width : rect.left;
+    const left = Math.max(gap, Math.min(edge, viewport - width - gap));
     const below = window.innerHeight - rect.bottom;
     const above = below < height + 2 * gap && rect.top > below && rect.top + window.scrollY > height + gap;
     if (modal) {
