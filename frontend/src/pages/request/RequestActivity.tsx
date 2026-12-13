@@ -1,5 +1,6 @@
 import { useApi } from "../../layout/useApi";
 import { useState } from "react";
+import { statusLabel } from "../../layout/StatusBadge";
 import type { AiCall, RequestDetail } from "../../types";
 import { isDiscussion } from "./Discussion";
 import { card, changeLabel, changeValue, dateLabel, LoadError, textButton } from "./RequestUi";
@@ -36,8 +37,18 @@ export default function RequestActivity({ request, userId }: { request: RequestD
   const events = request.events.filter((event) => !isDiscussion(event)).sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.event_id - a.event_id);
   return (
     <div className="min-w-0 space-y-4 wrap-anywhere">
-      <section className={`${card} flex flex-col gap-3.5 p-[18px]`}>
-        <h2 className="text-lg font-semibold tracking-[-0.02em]">Activity</h2>
+      <details className={`${card} space-y-3.5 p-[18px]`}>
+        <summary className="cursor-pointer font-medium">Activity & original request</summary>
+        {request.status_history.length > 0 && (
+          <ol aria-label="Status history" className="flex flex-wrap gap-1 text-xs font-medium">
+            {request.status_history.map((step, index) => (
+              <li key={index} aria-current={index === request.status_history.length - 1 ? "step" : undefined}
+                className="flex-[1_1_120px] border-t-2 border-line px-2.5 py-2 text-muted aria-[current=step]:border-action aria-[current=step]:text-ink">
+                {statusLabel(step.status)} · {dateLabel(step.at, false)}
+              </li>
+            ))}
+          </ol>
+        )}
         {!events.length && <p className="text-muted">No activity recorded yet.</p>}
         {events.map((event) => (
           <div className="space-y-0.5" key={event.event_id}>
@@ -51,11 +62,8 @@ export default function RequestActivity({ request, userId }: { request: RequestD
             ))}
           </div>
         ))}
-        <details className="text-[13px] text-muted">
-          <summary className="cursor-pointer">Original text</summary>
-          <p className="mt-1.5 whitespace-pre-wrap">{request.raw_text}</p>
-        </details>
-      </section>
+        <p dir="auto" className="border-t border-line-soft pt-3 text-sm whitespace-pre-wrap text-muted">{request.raw_text}</p>
+      </details>
       <details className={`${card} p-[18px]`} onToggle={(e) => setShowCalls(e.currentTarget.open)}>
         <summary className="cursor-pointer font-medium">What the AI did</summary>
         {showCalls && <AiHistory userId={userId} requestId={request.request_id} />}

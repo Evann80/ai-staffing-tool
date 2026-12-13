@@ -1,5 +1,5 @@
 import { useApi } from "../layout/useApi";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router";
 import { api } from "../api";
 import type {
@@ -39,7 +39,8 @@ export default function NewRequestPage({ userId }: Props) {
 }
 
 function NewRequest({ userId }: { userId: number }) {
-  const [createdId, setCreatedId] = useState<number>();
+  const [created, setCreated] = useState<RequestStatusChange>();
+  const review = useRef<HTMLHeadingElement>(null);
   const customers = useApi<Customer[]>(userId, "/customers");
   const regions = useApi<Region[]>(userId, "/regions");
   const skills = useApi<Skill[]>(userId, "/skills");
@@ -66,6 +67,13 @@ function NewRequest({ userId }: { userId: number }) {
   };
   const warning = draftWarning(analysis?.input, description);
   const incomplete = lines.some((entry) => emptyFields(entry) > 0);
+
+  const hasDraft = lines.length > 0;
+  useEffect(() => {
+    if (!hasDraft) return;
+    review.current?.focus({ preventScroll: true });
+    review.current?.scrollIntoView({ block: "start" });
+  }, [hasDraft, analysis]);
 
   function selectCustomer(id: string) {
     setCustomer(id);
@@ -108,14 +116,14 @@ function NewRequest({ userId }: { userId: number }) {
     setBusy("submit");
     try {
       const saved = await api<RequestStatusChange>(userId, "/requests", body);
-      setCreatedId(saved.request_id);
+      setCreated(saved);
     } catch (error) {
       setSubmitError(errorMessage(error));
       setBusy(null);
     }
   }
 
-  if (createdId !== undefined) return <Navigate to={`/requests/${createdId}`} replace />;
+  if (created) return <Navigate to={`/requests/${created.request_id}`} state={created} replace />;
   const failed = [customers, regions, skills].find((item) => item.error);
   if (failed?.error) return <LoadError message={failed.error} retry={failed.retry} />;
   if (!customers.data || !regions.data || !skills.data) return <p role="status">Loading request form…</p>;
@@ -204,7 +212,7 @@ function NewRequest({ userId }: { userId: number }) {
         {lines.length > 0 && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="section-title">
+              <h2 className="section-title scroll-mt-8 focus:outline-none" tabIndex={-1} ref={review}>
                 {lines.length} {lines.length === 1 ? "need" : "needs"}
                 {analysis && lines.every((line) => line.source) && lines.length === analysis.result.lines.length && " found"}
                 <span className="font-normal text-muted"> · check and complete {lines.length === 1 ? "it" : "them"}</span>
@@ -218,6 +226,7 @@ function NewRequest({ userId }: { userId: number }) {
             </label>
             {lines.map(({ value, source }, index) => {
               const missing = emptyFields({ value, source });
+              const sameDates = source && source.start_date === value.start_date && source.end_date === value.end_date;
               function update(next: LineValues) {
                 setLines(lines.map((item, i) => i === index ? { ...item, value: next } : item));
               }
@@ -228,7 +237,7 @@ function NewRequest({ userId }: { userId: number }) {
                     <label className="flex min-w-0 basis-full items-center gap-1 text-[15px] font-semibold sm:flex-1">
                       {index + 1} ·
                       <input dir="auto" className="min-w-0 flex-1 rounded hover:bg-page focus:bg-white" required value={value.label}
-                        placeholder="Name this need" aria-label={`Need ${index + 1} title`}
+                        autoFocus={!source && index > 0} placeholder="Name this need" aria-label={`Need ${index + 1} title`}
                         onChange={(e) => update({ ...value, label: e.target.value })} />
                     </label>
                     {missing > 0 && (
@@ -240,6 +249,9 @@ function NewRequest({ userId }: { userId: number }) {
                   </div>
                   {source?.source_quote && <p className="text-[13px] text-muted italic">From your text · “<bdi>{source.source_quote}</bdi>”</p>}
                   <LineFields {...options} mode="request" line={value} matches={source?.skills} onChange={update} />
+                  {sameDates && !warning && source.warning && (
+                    <p className="rounded-lg bg-needs-info-bg px-3 py-2 text-sm text-needs-info">{source.warning}</p>
+                  )}
                   {missing > 0 && source?.question && (
                     <div className="flex items-start gap-3 rounded border border-[#ffdccf] bg-[#fff7f3] px-3.5 py-3 font-medium">
                       <Spark /> {source.question}

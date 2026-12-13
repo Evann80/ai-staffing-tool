@@ -114,11 +114,13 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
           </label>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <button type="button" className={textButton} aria-expanded={editing}
-            onClick={() => { setEditing(!editing); setValues({}); }}>
-            {editing ? (lines.length ? "Discard edits" : "Back to message") : "Update details"}
-          </button>
-          <button type="submit" disabled={!lines.length && !reply} className={primary}>
+          {(editing || !incomplete) && (
+            <button type="button" className={textButton} aria-expanded={editing}
+              onClick={() => { setEditing(!editing); setValues({}); }}>
+              {editing ? (lines.length ? "Discard edits" : "Back to message") : "Update details"}
+            </button>
+          )}
+          <button type="submit" disabled={!lines.length && !reply} className={primary + " ml-auto"}>
             {saving === "answers" ? "Sending…" : action}
           </button>
         </div>
@@ -132,14 +134,22 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
         {canReply && !editing && composer}
       </Discussion>
       <div className="flex min-w-0 flex-col gap-4">
-        {editing ? composer : <MissingDetails request={request} />}
+        {editing ? composer : (
+          <MissingDetails request={request}>
+            {canReply && (
+              <button type="button" className={primary} disabled={!!saving} onClick={() => setEditing(true)}>
+                Update details
+              </button>
+            )}
+          </MissingDetails>
+        )}
         {children}
       </div>
     </>
   );
 }
 
-function scrollToEditor(form: HTMLFormElement | null) {
+function scrollToEditor(form: HTMLElement | null) {
   if (!form) return;
   const top = form.getBoundingClientRect().top;
   if (top < 0 || top > window.innerHeight / 2) {
@@ -152,15 +162,15 @@ function Review({ draft }: { draft: PlanChangeDraft }) {
     <>
       {draft.warning && <p role="alert" className="rounded border border-[#ffdd73] bg-[#fffaea] p-3 text-needs-info">{draft.warning}</p>}
       {draft.diff.length ? (
-        <div className="overflow-x-auto rounded border border-line">
-          <table className="w-full min-w-[480px] text-left">
-            <thead className={`${tableHeading} bg-page`}>
-              <tr><th>Line · field</th><th className="w-1/3">Before</th><th className="w-1/3">After</th></tr>
+        <div className="rounded-lg border border-line">
+          <table className="w-full table-fixed text-left max-sm:text-sm">
+            <thead className={`${tableHeading} bg-page max-sm:[&_th]:px-2`}>
+              <tr><th>Change</th><th className="w-[30%]">Before</th><th className="w-[30%]">After</th></tr>
             </thead>
-            <tbody className="divide-y divide-line-soft [&_td]:px-3.5 [&_td]:py-2.5">
+            <tbody className="divide-y divide-line-soft [&_td]:px-3.5 [&_td]:py-2.5 max-sm:[&_td]:px-2">
               {draft.diff.map((item, index) => (
                 <tr key={index}>
-                  <th scope="row" className="px-3.5 py-2.5 font-medium">{changeLabel(item)}</th>
+                  <th scope="row" className="px-3.5 py-2.5 font-medium max-sm:px-2">{changeLabel(item)}</th>
                   <td className="text-muted line-through">{changeValue(item.before)}</td>
                   <td className="font-semibold text-action">{changeValue(item.after)}</td>
                 </tr>
@@ -222,7 +232,7 @@ export function ChangePlan({ userId, request, onDone, onClose }: Props & { onDon
   }
 
   return (
-    <section className="rounded-[15px] border-2 border-action bg-surface p-5">
+    <section ref={scrollToEditor} className="scroll-mt-5 rounded-[15px] border-2 border-action bg-surface p-5">
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold">Change plan</h2>
         {draft?.ai && <AiBadge ai={draft.ai} />}

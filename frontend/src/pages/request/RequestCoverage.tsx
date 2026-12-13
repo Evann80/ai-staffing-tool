@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../../api";
 import { staffingLabel } from "../../layout/format";
 import type { DraftText, Region, RequestDetail, RequestLine, Staffing } from "../../types";
-import { card, dateLabel, errorMessage, tableHeading, textButton } from "./RequestUi";
+import { card, dateLabel, errorMessage, textButton } from "./RequestUi";
 
 function period(start: string | null, end: string | null, showYear = true) {
   if (start && start === end) return dateLabel(start, showYear);
@@ -89,34 +89,30 @@ function CoverageLine({ line, region }: { line: RequestLine; region?: string }) 
           {line.skills.map((skill) => <span key={skill.skill_id}> · {skill.name}{!skill.required && " (nice to have)"}</span>)}
         </span>
       </div>
-      {!assignments.length && !line.uncovered.length ? (
+      {!assignments.length && !line.uncovered.length && (
         <p className="px-4 py-3 text-[13px] text-muted">No active assignments.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[480px] text-left">
-            <thead className={tableHeading}>
-              <tr><th className="w-[44%]">Person</th><th>Period</th><th className="text-right">FTE</th></tr>
-            </thead>
-            <tbody className="divide-y divide-line-soft [&_td]:px-4 [&_td]:py-2.5 [&_td]:font-mono [&_th]:px-4 [&_th]:py-2.5 [&_th]:font-medium">
-              {assignments.map((item) => (
-                <tr key={item.assignment_id}>
-                  <th scope="row">
-                    {item.person.full_name} <span className="font-normal text-muted">· {item.person.city}</span>
-                    {item.status === "proposed" && <span className="ml-2 rounded-sm bg-proposed-bg px-1.5 py-0.5 text-xs text-proposed">Proposed</span>}
-                  </th>
-                  <td>{period(item.start_date, item.end_date, false)}</td>
-                  <td className="text-right">{allocation(item.fte)}</td>
-                </tr>
-              ))}
-              {line.uncovered.map((gap, index) => (
-                <tr key={index} className="bg-[#fffaea]">
-                  <th scope="row" className="text-needs-info">ⓘ Not covered</th>
-                  <td>{period(gap.start_date, gap.end_date, false)}</td>
-                  <td className="text-right">{allocation(gap.fte)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      )}
+      <ul className="divide-y divide-line-soft text-sm">
+        {assignments.map((item) => (
+          <li key={item.assignment_id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3">
+            <span>
+              <strong className="font-semibold">{item.person.full_name}</strong> <span className="text-muted">· {item.person.city}</span>
+              {item.status === "proposed"
+                ? <span className="ml-2 rounded bg-proposed-bg px-1.5 py-0.5 text-xs text-proposed">Proposed</span>
+                : <span className="ml-2 text-xs font-medium text-confirmed">Booked</span>}
+            </span>
+            <span className="font-mono text-[13px]">{period(item.start_date, item.end_date, false)} · {allocation(item.fte)} FTE</span>
+          </li>
+        ))}
+      </ul>
+      {line.uncovered.length > 0 && (
+        <div className="space-y-1 bg-needs-info-bg px-4 py-3 text-sm text-needs-info">
+          {line.uncovered.map((gap, index) => (
+            <p key={index} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <strong className="font-medium">{assignments.length ? "Gap in current bookings" : "Open"}</strong>
+              <span className="font-mono text-[13px]">{period(gap.start_date, gap.end_date, false)} · {allocation(gap.fte)} FTE</span>
+            </p>
+          ))}
         </div>
       )}
     </section>

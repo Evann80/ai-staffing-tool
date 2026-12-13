@@ -51,7 +51,7 @@ export function Discussion({ request, viewer, children }: Props) {
   const received = manager && messages.at(-1)?.type === "question_answered";
 
   return (
-    <aside aria-label="Discussion" className="surface discussion">
+    <aside aria-label="Discussion" className={`surface discussion ${!manager && !pending ? "max-lg:order-last" : ""}`}>
       <div className="flex shrink-0 items-center gap-3 border-b border-line-soft px-4 py-3.5">
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-action-tint text-action">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -91,16 +91,19 @@ export function Discussion({ request, viewer, children }: Props) {
   );
 }
 
-export function MissingDetails({ request }: { request: RequestDetail }) {
+export function MissingDetails({ request, children }: { request: RequestDetail; children?: ReactNode }) {
   const incomplete = request.lines.filter((line) => line.missing_fields.length);
   if (!incomplete.length || request.status === "cancelled") return null;
   return (
-    <div className="space-y-1 rounded-lg bg-needs-info-bg px-4 py-3 text-sm text-needs-info">
-      {incomplete.map((line) => (
-        <p key={line.line_id}>
-          <strong className="font-semibold">{line.label}</strong> · Still needed: {line.missing_fields.join(", ")}
-        </p>
-      ))}
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-needs-info-bg px-4 py-3 text-sm text-needs-info">
+      <div className="space-y-1">
+        {incomplete.map((line) => (
+          <p key={line.line_id}>
+            <strong className="font-semibold">{line.label}</strong> · Missing {line.missing_fields.join(", ")}
+          </p>
+        ))}
+      </div>
+      {children}
     </div>
   );
 }
