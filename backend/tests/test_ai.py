@@ -56,8 +56,6 @@ def missing_fields(monkeypatch: pytest.MonkeyPatch) -> Mock:
 @pytest.fixture
 def post(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     monkeypatch.setenv("MISTRAL_API_KEY", "offline")
-    monkeypatch.delenv("MISTRAL_SMALL_MODEL", raising=False)
-    monkeypatch.delenv("MISTRAL_RECOMMEND_MODEL", raising=False)
     mock = AsyncMock()
     # Keep SDK serialization and error handling real. Intercept only the network.
     monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", mock)
@@ -209,7 +207,7 @@ def test_analyze_checks_effort_language_and_questions(
     assert inputs["today"] == TODAY.isoformat() and inputs["raw_text"] == BODY.raw_text
     assert inputs["skills"][0]["description"] == SKILLS[0][3]
     assert payload["reasoning_effort"] == "none"
-    assert payload["model"] == result.ai.model == "mistral-small-2603"
+    assert payload["model"] == result.ai.model == "mistral-medium-2604"
     output = payload["response_format"]
     assert output["type"] == "json_schema" and output["json_schema"]["strict"]
     schema = output["json_schema"]["schema"]["$defs"]
@@ -218,6 +216,27 @@ def test_analyze_checks_effort_language_and_questions(
     sql, row = audit.call_args.args
     assert "INSERT INTO ai_calls" in sql
     assert row == (None, "analyze_request", result.ai.model, result.ai.latency_ms, 320, 92, 0, True)
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"MISTRAL_SMALL_MODEL": "mistral-small-2603"},
+        {
+            "MISTRAL_INTAKE_MODEL": "mistral-small-2603",
+            "MISTRAL_SMALL_MODEL": "mistral-medium-2604",
+        },
+    ],
+)
+def test_intake_model_override_is_audited(conn, post, audit, monkeypatch, settings):
+    for key, value in settings.items():
+        monkeypatch.setenv(key, value)
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    post.return_value = reply({"title": "Load forecast", "lines": [need()]})
+    result = ai.analyze(conn, BODY, TODAY)
+    assert sent_payload(post)["model"] == result.ai.model == "mistral-small-2603"
+    assert audit.call_args.args[1][2] == result.ai.model
+    post.assert_awaited_once()
 
 
 @pytest.mark.parametrize(
@@ -505,9 +524,20 @@ def choice(**changes) -> dict:
     }
 
 
+def test_recommendation_defaults_to_small(conn, detail, post, options, audit):
+    post.return_value = reply(choice())
+    _, meta = ai.recommend(conn, detail, 10, options)
+    payload = sent_payload(post)
+    assert payload["model"] == meta.model == "mistral-small-2603"
+    assert payload["reasoning_effort"] == "none"
+    assert audit.call_args.args[1][2] == meta.model
+    post.assert_awaited_once()
+
+
 def test_large_uses_only_final_text_and_preserves_every_option(
     conn, detail, post, options, audit, monkeypatch
 ):
+    monkeypatch.setenv("MISTRAL_RECOMMEND_MODEL", "mistral-large-4-0")
     if not hasattr(s, "Evidence"):
         monkeypatch.setattr(s, "Evidence", Quote, raising=False)
     post.return_value = reply(choice(), chunks=True)
@@ -582,7 +612,7 @@ def test_sdk_sends_one_bounded_chat_request(conn, post, detail, audit):
 
 def test_plan_model_override_is_audited(conn, post, detail, audit, monkeypatch):
     monkeypatch.setenv("MISTRAL_PLAN_MODEL", "mistral-small-2603")
-    monkeypatch.setenv("MISTRAL_SMALL_MODEL", "mistral-medium-2604")
+    monkeypatch.setenv("MISTRAL_INTAKE_MODEL", "mistral-medium-2604")
     post.return_value = reply({"edits": [edit(shift=TWO_WEEKS, source_quote="two weeks")]})
     _, meta = ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)
     assert sent_payload(post)["model"] == meta.model == "mistral-small-2603"
