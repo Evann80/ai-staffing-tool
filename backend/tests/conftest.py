@@ -19,7 +19,12 @@ def offline_models(monkeypatch: pytest.MonkeyPatch):
     Args:
         monkeypatch: Removes model settings for the duration of each test.
     """
-    for key in ("MISTRAL_RECOMMEND_MODEL", "MISTRAL_SMALL_MODEL", "MISTRAL_API_KEY"):
+    for key in (
+        "MISTRAL_RECOMMEND_MODEL",
+        "MISTRAL_PLAN_MODEL",
+        "MISTRAL_SMALL_MODEL",
+        "MISTRAL_API_KEY",
+    ):
         monkeypatch.delenv(key, raising=False)
 
 

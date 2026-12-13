@@ -89,13 +89,12 @@ class DateMention(Output):
             return None
         if years:
             year = years[0]
-        elif isinstance(self.year, str):
-            if not quoted(self.year_quote, source):
-                return None
+        elif isinstance(self.year, str) and quoted(self.year_quote, source):
             year = today.year + YEAR_OFFSETS[self.year]
-        elif quoted(self.year_quote, self.quote):
+        elif isinstance(self.year, int) and quoted(self.year_quote, self.quote):
             year = self.year
         else:
+            # Discard an uncited year while preserving the verified month and day.
             year = None
         return CalendarDay(self.month, self.day, year)
 
@@ -243,10 +242,10 @@ class Edit(Output):
     """An intent affecting an existing line. Null leaves a field unchanged."""
 
     line_id: int
-    source_quote: str
-    shift: Offset | DateMention | None
-    start_date: Offset | DateMention | None
-    end_date: Offset | DateMention | None
+    source_quote: str = Field(description="Verbatim change instruction including the new values.")
+    shift: DateMention | Offset | None
+    start_date: DateMention | Offset | None
+    end_date: DateMention | Offset | None
     effort: Effort | None
     headcount: int | None
     headcount_delta: int | None

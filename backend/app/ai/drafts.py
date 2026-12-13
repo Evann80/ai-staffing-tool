@@ -34,6 +34,8 @@ Copy an explicit year or relative year phrase to year_quote. Use an integer for 
 written year and previous, current or next for a relative calendar year. Interpret
 these words in the user's language. Never calculate a year. Without a stated year,
 both year and year_quote must be null. Keep the year phrase in the date quote.
+Example: "12 mai" gives {"quote":"12 mai","month":5,"day":12,"day_quote":null,
+"year":null,"year_quote":null}, even when today and the contract are in the same year.
 Example: "early June next year" gives {"quote":"early June next year","month":6,
 "day":null,"day_quote":null,"year":"next","year_quote":"next year"}.
 For a range with a shared month or year, quote each endpoint separately and use the
@@ -61,7 +63,8 @@ must be null. NA means North America. Default remote_ok to false.
 For a single event on one day, repeat the date. For an explicit duration from a start date,
 put its stated positive amount and unit in duration and leave end_date null. Quote only
 the duration including its number and unit. Otherwise duration is null.
-Map each phase to its own catalog skills by meaning across languages. For each skill,
+Map each distinct task to the most specific catalog skill. Do not add related
+skills unless the text separately requests that work. For each skill,
 first copy the entire supporting clause verbatim from source_quote into context_quote.
 Include the words leading into the skill and the words that follow it. Then select
 a shorter substring of this clause for matched_from. Keep attached prepositions,
@@ -91,10 +94,17 @@ Never silently drop part of a requested change.
 Use shift to move the whole period, including a delayed start unless the end is fixed.
 For shift, give the signed offset or the new start date. Leave start_date and end_date null.
 Use end_date alone for an extension or a shorter engagement. Use start_date alone for
-a change to the start with a fixed end. A boundary can be an absolute date or a signed
-offset. Keep offsets in their original units: "deux semaines plus tard" means
-{"quote":"deux semaines","amount":2,"unit":"weeks"}. Use negative amounts for earlier
-dates. Never compute a resulting date.
+a change to the start with a fixed end.
+A target month and day, including an ISO date or a date next year, always uses
+DateMention. Never convert a target date to a number of days or weeks.
+Use Offset only for an explicit count of days or weeks. Use negative amounts for
+earlier dates. Never compute a resulting date.
+Examples of shift values:
+"move to 2028-07-12" -> {"quote":"2028-07-12","month":7,"day":12,"day_quote":null,
+"year":2028,"year_quote":"2028"}
+"move to June 5 next year" -> {"quote":"June 5 next year","month":6,"day":5,
+"day_quote":null,"year":"next","year_quote":"next year"}
+"avance de trois jours" -> {"quote":"trois jours","amount":-3,"unit":"days"}
 Use headcount for a new total, headcount_delta for people added or removed.
 Use effort only for an explicitly specified new allocation per person.
 """

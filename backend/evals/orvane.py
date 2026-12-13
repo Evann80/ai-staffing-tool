@@ -2,7 +2,7 @@
 
 Run `uv run --locked pytest -v -s evals/orvane.py` from backend with a configured key.
 Five billable calls write only audit metadata. To compare models on changes alone,
-set MISTRAL_SMALL_MODEL to a dated model ID and select `-k change` (three calls).
+set MISTRAL_PLAN_MODEL to a dated model ID and select `-k change` (three calls).
 """
 
 from datetime import date
@@ -42,9 +42,8 @@ def test_intake(message: str) -> None:
     assert (delivery.start_date, delivery.end_date) == CONTRACT
     assert (scope.headcount, scope.region_code) == (1, "FR")
     assert scope.fte is scope.start_date is scope.end_date is None
-    assert "Forecasting" in {skill.name for skill in delivery.skills}
-    assert "Use-case discovery" in {skill.name for skill in scope.skills}
-    assert all(skill.name != "French" for line in analysis.lines for skill in line.skills)
+    assert {skill.name for skill in delivery.skills if skill.required} == {"Forecasting"}
+    assert {skill.name for skill in scope.skills if skill.required} == {"Use-case discovery"}
 
 
 @pytest.mark.parametrize(

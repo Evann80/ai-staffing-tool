@@ -145,6 +145,8 @@ def completion[T: Output](
         raise HTTPException(503, "Mistral is not configured. Set MISTRAL_API_KEY on the server.")
     if purpose == "staffing_options":
         model = os.getenv("MISTRAL_RECOMMEND_MODEL", "mistral-large-4-0")
+    elif purpose == "plan_change":
+        model = os.getenv("MISTRAL_PLAN_MODEL", "mistral-medium-2604")
     else:
         model = os.getenv("MISTRAL_SMALL_MODEL", "mistral-small-2603")
     if not model or model.endswith("-latest"):

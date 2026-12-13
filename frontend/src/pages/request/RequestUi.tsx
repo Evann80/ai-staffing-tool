@@ -52,6 +52,7 @@ export function Spark({ size = 16 }: { size?: number }) {
 export function AiBadge({ ai }: { ai: AiMeta }) {
   let name = ai.model;
   if (name.startsWith("mistral-small")) name = "Mistral Small";
+  if (name.startsWith("mistral-medium")) name = "Mistral Medium";
   if (name.startsWith("mistral-large")) name = "Mistral Large";
   return (
     <span title={ai.model} className="inline-flex items-center gap-1.5 font-mono text-[13px] font-medium text-action">

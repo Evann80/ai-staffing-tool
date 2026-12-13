@@ -575,7 +575,19 @@ def test_sdk_sends_one_bounded_chat_request(conn, post, detail, audit):
     assert request.extensions["timeout"]["connect"] == 3
     assert request.extensions["timeout"]["read"] == 20
     assert sent_payload(post)["temperature"] == 0
+    assert sent_payload(post)["model"] == "mistral-medium-2604"
+    assert sent_payload(post)["reasoning_effort"] == "none"
     audit.assert_called_once()
+
+
+def test_plan_model_override_is_audited(conn, post, detail, audit, monkeypatch):
+    monkeypatch.setenv("MISTRAL_PLAN_MODEL", "mistral-small-2603")
+    monkeypatch.setenv("MISTRAL_SMALL_MODEL", "mistral-medium-2604")
+    post.return_value = reply({"edits": [edit(shift=TWO_WEEKS, source_quote="two weeks")]})
+    _, meta = ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)
+    assert sent_payload(post)["model"] == meta.model == "mistral-small-2603"
+    assert audit.call_args.args[1][2] == meta.model
+    post.assert_awaited_once()
 
 
 @pytest.mark.parametrize("status,expected", [(401, 503), (403, 503), (429, 502), (500, 502)])
@@ -682,12 +694,13 @@ def test_unstated_region_and_cross_phase_skills_stay_unknown(conn, post):
     assert "Region" in line.missing_fields
 
 
-@pytest.mark.parametrize("model_year", [2026, 2027, 2031])
+@pytest.mark.parametrize("model_year", [2026, 2027, 2031, "current"])
 def test_analysis_resolves_omitted_year_in_python(conn, post, model_year):
     conn.execute.side_effect = [REGIONS, SKILLS]
+    year_quote = "current" if model_year == "current" else None
     delivery = need(
-        start_date=mention("1 March", 3, 1, model_year),
-        end_date=mention("30 April", 4, 30, model_year),
+        start_date=mention("1 March", 3, 1, model_year, year_quote),
+        end_date=mention("30 April", 4, 30, model_year, year_quote),
     )
     post.return_value = reply({"title": "Forecast", "lines": [delivery]})
     [line] = ai.analyze(conn, BODY, TODAY).lines
