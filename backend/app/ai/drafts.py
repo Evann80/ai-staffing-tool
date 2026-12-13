@@ -7,9 +7,18 @@ from fastapi import HTTPException
 from psycopg import Connection, Error
 
 from app.ai.client import completion
-from app.ai.intents import DateMention, Edit, Extraction, Need, Offset, Plan, quoted
+from app.ai.intents import (
+    DateMention,
+    Edit,
+    Extraction,
+    Need,
+    Offset,
+    Plan,
+    quoted,
+    with_trailing_year,
+)
 from app.api import schemas as s
-from app.request_dates import ContractPeriod, RequestDates
+from app.request_dates import CalendarDay, ContractPeriod, RequestDates
 
 EXTRACTION_RULES = """
 For each affected line copy a contiguous source_quote from the current user message.
@@ -17,19 +26,23 @@ Include its staffing and scheduling words. Each date, duration, offset and effor
 cite its own short, exact quote inside that line's source_quote. Never cite reference
 data or another phase. Use null for missing or ambiguous values.
 
-For absolute dates extract Gregorian month and day as integers. Only for explicit
-years, include the year in quote, copy the year itself to year_quote and normalize it
-to an integer in year. Otherwise both year fields MUST be null, even if the contract,
-current plan or today suggests a year. Never guess a placeholder.
+Extract Gregorian month and day. Copy the day alone to day_quote if written in words
+(including numerals like 五). Otherwise day_quote is null. For an approximate
+date or a month alone, keep the month and year but set day and day_quote to null.
+Ordering alone ("before delivery") gives no date. Never infer a day from the contract.
+Copy an explicit year or relative year phrase to year_quote. Use an integer for a
+written year and previous, current or next for a relative calendar year. Interpret
+these words in the user's language. Never calculate a year. Without a stated year,
+both year and year_quote must be null. Keep the year phrase in the date quote.
+Example: "early June next year" gives {"quote":"early June next year","month":6,
+"day":null,"day_quote":null,"year":"next","year_quote":"next year"}.
 For a range with a shared month or year, quote each endpoint separately and use the
-shared month for both. Example: "du 3 au 20 mai 2028" starts at
-{"quote":"3","month":5,"day":3,"year":null,"year_quote":null} and ends at
-{"quote":"20 mai 2028","month":5,"day":20,"year":2028,"year_quote":"2028"}.
-Do not guess ambiguous numeric dates such as 03/04. Ordering alone gives no dates.
+shared month for both. In "du 3 au 20 mai 2028", only the end specifies a year.
+Do not guess ambiguous numeric dates such as 03/04.
 
 For effort per person, distinguish full_time, half_time and unquantified part_time.
 For these named units leave amount null. Unquantified part time never implies half time.
-For quantified effort keep the original amount and unit, including numbers in words:
+Quote just the allocation, excluding dates and headcount. Keep the original amount and unit:
 60% means 60 percent, three days a week means 3 days_per_week, a one-hour workshop
 means 1 hours. Use fte only for explicitly stated FTE fractions.
 Use only listed region codes. Remote means other staffing regions are explicitly acceptable.
@@ -60,7 +73,7 @@ matched_from="impartir formación".
 Do not transfer specialist delivery skills to preparatory discovery unless explicitly
 requested. Never infer language or industry skills from a location or the language of
 the message. A language skill requires an explicit proficiency request. Cite the
-language as written by the user, even when the catalog uses a different name.
+language itself in matched_from, separately from any location.
 Use required=false for preferences. Levels: 1 working, 2 experienced, 3 expert. Default to 1.
 """
     + EXTRACTION_RULES
@@ -70,8 +83,11 @@ CHANGE = (
     """Extract only the requested edits from change, once per affected line_id.
 The change can be in a different language from the stored lines. Match the target by
 meaning. Leave unchanged fields null. An explicit whole-request change affects all
-lines. Respect exclusions and distinguish delivery from preparatory work.
-If any target or change is unclear or unsupported, return an empty edits list.
+lines. For a named phase, only edit that phase. Omit lines mentioned solely to
+exclude them or leave them unchanged. Distinguish delivery from preparatory work.
+Keep an approximate month as a date with day=null so the reviewer can clarify it.
+For other unclear targets or unsupported changes return an empty edits list.
+Never silently drop part of a requested change.
 Use shift to move the whole period, including a delayed start unless the end is fixed.
 For shift, give the signed offset or the new start date. Leave start_date and end_date null.
 Use end_date alone for an extension or a shorter engagement. Use start_date alone for
@@ -120,42 +136,41 @@ def _check_line(line: s.LineIn, regions: dict[str, str]) -> None:
         raise HTTPException(422, "The end precedes the start. Please clarify the dates.")
 
 
-def _question(label: str, missing: list[str]) -> str | None:
+def _question(
+    label: str, missing: list[str], first: CalendarDay | None, last: CalendarDay | None
+) -> str | None:
     """Ask about exactly the fields reported by the submission rules."""
     if not missing:
         return None
     names = {"fte": "allocation", "region_code": "region", "headcount": "number of people"}
+    for boundary, mention in (("start", first), ("end", last)):
+        if mention and mention.day is None:
+            names[f"{boundary} date"] = f"exact {boundary} day in {mention.month_label()}"
     fields = [names.get(field.lower(), field.lower().replace("_", " ")) for field in missing]
     subject = fields[0] if len(fields) == 1 else f"{', '.join(fields[:-1])} and {fields[-1]}"
     return f"Could you confirm the {subject} for {label}?"
 
 
-def _absolute_dates(
-    first: DateMention | Offset | None,
-    last: DateMention | Offset | None,
-    source: str,
-    dates: RequestDates,
-) -> tuple[date | None, date | None]:
-    """Resolve both citations together so a shared year can anchor either boundary."""
-    return dates.resolve(
-        first.read(source) if isinstance(first, DateMention) else None,
-        last.read(source) if isinstance(last, DateMention) else None,
+def _date_mentions(
+    first: DateMention | Offset | None, last: DateMention | Offset | None, source: str, today: date
+) -> tuple[CalendarDay | None, CalendarDay | None]:
+    """Read both date citations before resolving shared years and durations."""
+    return (
+        first.read(source, today) if isinstance(first, DateMention) else None,
+        last.read(source, today, last=True) if isinstance(last, DateMention) else None,
     )
 
 
-def _period(need: Need, dates: RequestDates) -> tuple[date | None, date | None]:
-    """Resolve only dates and durations cited within the same staffing phase."""
-    start, end = _absolute_dates(need.start_date, need.end_date, need.source_quote, dates)
+def _duration_end(need: Need, start: date) -> date | None:
+    """Compute an inclusive end only for a duration cited within this phase."""
     duration = need.duration
-    if not start or need.end_date or not duration or duration.amount <= 0:
-        return start, end
-    if not duration.supported(need.source_quote):
-        return start, None
+    if not duration or duration.amount <= 0 or not duration.supported(need.source_quote):
+        return None
     end = start + duration.delta() - timedelta(days=1)
     # A Monday start for N staffing weeks runs through the final Friday.
     if duration.unit == "weeks" and start.weekday() == 0:
         end -= timedelta(days=2)
-    return start, end
+    return end
 
 
 def _draft(
@@ -188,12 +203,19 @@ def _draft(
         # A broader quote cannot override a phrase borrowed from another phase.
         if quoted(match.matched_from, raw_text) and match.matched_from not in need.source_quote:
             continue
+        # A broader fallback clause may describe only the country of the project.
+        if skill.category == "language":
+            phrase = match.matched_from
+            location = need.location_quote or ""
+            if (
+                not quoted(phrase, need.source_quote)
+                or phrase in location
+                or location in phrase.split()
+            ):
+                continue
         evidence = match.evidence(need.source_quote)
         if evidence is None:
             raise ValueError("Invalid skill quote")
-        # A location alone cannot also be evidence of language proficiency.
-        if skill.category == "language" and evidence in (need.location_quote or ""):
-            continue
         if match.skill_id in seen:
             raise ValueError("Duplicate skill")
         seen.add(match.skill_id)
@@ -207,7 +229,11 @@ def _draft(
             )
         )
 
-    start, end = _period(need, dates)
+    source = with_trailing_year(need.source_quote, raw_text)
+    first, last = _date_mentions(need.start_date, need.end_date, source, dates.today)
+    start, end = dates.resolve(first, last)
+    if start and need.end_date is None:
+        end = _duration_end(need, start)
     region = need.region_code if quoted(need.location_quote, raw_text) else None
     line = s.LineIn(
         label=need.label.strip(),
@@ -224,9 +250,9 @@ def _draft(
     return s.DraftLine(
         **line.model_dump(exclude={"skills"}),
         skills=matches,
-        source_quote=need.source_quote,
+        source_quote=source,
         missing_fields=missing,
-        question=_question(line.label, missing),
+        question=_question(line.label, missing, first, last),
         warning=dates.warning(start, end),
     )
 
@@ -296,14 +322,17 @@ def _move(
 
 
 def _changed_period(
-    line: s.RequestLine, edit: Edit, dates: RequestDates
+    line: s.RequestLine, edit: Edit, dates: RequestDates, source: str
 ) -> tuple[date | None, date | None]:
     """A shift preserves the stored duration. Otherwise either endpoint can move."""
     if edit.shift and (edit.start_date or edit.end_date):
         raise HTTPException(422, "Clarify whether to move the period or change its dates.")
     first = edit.shift or edit.start_date
-    source = edit.source_quote
-    start, end = _absolute_dates(first, edit.end_date, source, dates)
+    start_day, end_day = _date_mentions(first, edit.end_date, source, dates.today)
+    for mention in (start_day, end_day):
+        if mention and mention.day is None:
+            raise HTTPException(422, f"Specify the exact day in {mention.month_label()}.")
+    start, end = dates.resolve(start_day, end_day)
     start = _move(line.start_date, first, start, source)
     if edit.shift is not None:
         if start is None or line.start_date is None or line.end_date is None:
@@ -333,7 +362,7 @@ def _diff(
     source = edit.source_quote
     if not quoted(source, text):
         raise ValueError("Invalid change quote")
-    start, end = _changed_period(line, edit, dates)
+    start, end = _changed_period(line, edit, dates, with_trailing_year(source, text))
 
     count = edit.headcount if edit.headcount is not None else line.headcount
     if edit.headcount_delta is not None:

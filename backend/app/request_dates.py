@@ -1,5 +1,6 @@
 """Resolve partial dates using the staffing calendar."""
 
+from calendar import month_name
 from dataclasses import dataclass
 from datetime import date
 
@@ -8,14 +9,21 @@ type ContractPeriod = tuple[date, date]
 
 @dataclass(frozen=True)
 class CalendarDay:
-    """A Gregorian day and month, with a year only when the requester supplied one."""
+    """A calendar mention. A missing day can inform a question but never a date."""
 
     month: int
-    day: int
+    day: int | None
     year: int | None = None
+
+    def month_label(self) -> str:
+        """Describe a partial date without inventing a day or an unstated year."""
+        month = month_name[self.month]
+        return f"{month} {self.year}" if self.year is not None else month
 
     def in_year(self, year: int) -> date | None:
         """Return the exact calendar date, leaving impossible dates unresolved."""
+        if self.day is None:
+            return None
         try:
             return date(year, self.month, self.day)
         except ValueError:
@@ -74,18 +82,20 @@ class RequestDates:
             the contract and roll a December-to-January period into the next year.
         """
         first = last = None
-        if start:
+        if start and start.day is not None:
             if start.year is not None:
                 first = start.in_year(start.year)
             elif end and end.year is not None:
                 first = start.in_year(end.year - int(start.month > end.month))
             else:
                 first = self._upcoming(start)
-        if end:
+        if end and end.day is not None:
             if end.year is not None:
                 last = end.in_year(end.year)
             elif first:
                 last = end.in_year(first.year + int(end.month < first.month))
+            elif start and start.day is None and start.year is not None:
+                last = end.in_year(start.year + int(end.month < start.month))
             else:
                 last = self._upcoming(end)
         return first, last

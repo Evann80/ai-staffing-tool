@@ -34,8 +34,15 @@ BODY = s.AnalyzeIn(
 TWO_WEEKS = {"amount": 2, "unit": "weeks", "quote": "two weeks"}
 
 
-def mention(quote, month, day, year=None, year_quote=None):
-    return {"quote": quote, "month": month, "day": day, "year": year, "year_quote": year_quote}
+def mention(quote, month, day, year=None, year_quote=None, *, day_quote=None):
+    return {
+        "quote": quote,
+        "month": month,
+        "day": day,
+        "day_quote": day_quote,
+        "year": year,
+        "year_quote": year_quote,
+    }
 
 
 @pytest.fixture
@@ -214,7 +221,14 @@ def test_analyze_checks_effort_language_and_questions(
 
 
 @pytest.mark.parametrize(
-    "start", [None, mention("", 3, 1), mention("March 1", 3, 1), mention("March 12", 3, 12)]
+    "start",
+    [
+        None,
+        mention("", 3, 1),
+        mention("before delivery", 3, 1),
+        mention("March 1", 3, 1),
+        mention("March 12", 3, 12),
+    ],
 )
 def test_unscheduled_phase_cannot_borrow_or_invent_dates(conn, post, start, missing_fields):
     missing_fields.side_effect = [[], ["Allocation", "Start date", "End date"]]
@@ -282,6 +296,13 @@ def test_duration_requires_its_own_amount_and_unit(conn, post, when, start, dura
         ("part-time at 60%", 60, "percent", 0.6),
         ("half time", None, "half_time", 0.5),
         ("three days a week", 3, "days_per_week", 0.6),
+        ("à mi-temps", None, "half_time", 0.5),
+        ("3 jours par semaine", 3, "days_per_week", 0.6),
+        ("0,6 ETP", 0.6, "fte", 0.6),
+        ("٦٠ ٪", 60, "percent", 0.6),
+        ("60 %", 80, "percent", None),
+        ("60 %", 60, "minutes", None),
+        ("3 jours par semaine", 2, "days_per_week", None),
     ],
 )
 @pytest.mark.usefixtures("missing_fields")
@@ -735,11 +756,26 @@ def test_analysis_resolves_omitted_year_in_python(conn, post, model_year):
         ),
         ("March 1", mention("March 1", 3, 1), None, "2027-03-01", None),
         ("15/03/2027", mention("15/03/2027", 3, 15), None, "2027-03-15", None),
+        ("15.03.28", mention("15.03.28", 3, 15), None, None, None),
+        (
+            "1 March 2027 to 1 March 2028",
+            mention("1 March", 3, 1),
+            mention("1 March", 3, 1),
+            "2027-03-01",
+            "2028-03-01",
+        ),
         ("le 03/04", mention("le 03/04", 4, 3), None, None, None),
         ("2027-04-03", mention("2027-04-03", 3, 4), None, None, None),
         (
             "quince de mayo de dos mil treinta",
-            mention("quince de mayo de dos mil treinta", 5, 15, 2030, "dos mil treinta"),
+            mention(
+                "quince de mayo de dos mil treinta",
+                5,
+                15,
+                2030,
+                "dos mil treinta",
+                day_quote="quince",
+            ),
             None,
             "2030-05-15",
             None,
@@ -761,7 +797,7 @@ def test_analysis_resolves_omitted_year_in_python(conn, post, model_year):
             "2027-04-15",
         ),
         ("٣ مايو ٢٠٢٨", mention("٣ مايو ٢٠٢٨", 5, 3, 2028, "٢٠٢٨"), None, "2028-05-03", None),
-        ("一月五日", mention("一月五日", 1, 5), None, "2027-01-05", None),
+        ("一月五日", mention("一月五日", 1, 5, day_quote="五"), None, "2027-01-05", None),
     ],
 )
 def test_presales_dates_follow_the_text_and_calendar(
@@ -797,14 +833,17 @@ def test_contract_dates_select_the_year_but_never_fill_missing_days(conn, post):
     assert data["contract_period"] == ["2028-03-01", "2028-04-30"]
 
 
-def test_year_just_outside_quote_wins_over_contract_and_model(conn, post):
+@pytest.mark.parametrize("cut_line_short", [True, False])
+def test_year_just_outside_quote_wins_over_contract_and_model(conn, post, cut_line_short):
     conn.execute.side_effect = [REGIONS, SKILLS]
-    text = DELIVERY.replace("30 April", "30 April 2026")
-    draft = need(source_quote=text)
+    phase = "Two people full time in France for time series analysis from 1 March to 30 April"
+    text = phase + " 2026"
+    draft = need(source_quote=phase if cut_line_short else text)
     post.return_value = reply({"title": "Pilot", "lines": [draft]})
     contract = date(2027, 3, 1), date(2027, 4, 30)
     [line] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY, contract).lines
     assert (line.start_date, line.end_date) == (date(2026, 3, 1), date(2026, 4, 30))
+    assert line.source_quote == text
     assert "past" in line.warning and "contract" in line.warning
 
 
@@ -956,10 +995,11 @@ def test_absolute_change_anchors_shared_year(conn, post, detail):
         {"end_date": mention("03/04", 3, 4)},
         {"end_date": mention("2027-02-29", 2, 29, 2027, "2027")},
         {"effort": {"amount": 0.5, "unit": "part_time", "quote": "temps partiel"}},
+        {"effort": {"amount": 80, "unit": "percent", "quote": "60 %"}},
     ],
 )
 def test_bad_evidence_rejects_entire_change(conn, post, detail, unsupported, audit):
-    text = "3 personnes à temps partiel, fin le 03/04 ou 2027-02-29."
+    text = "3 personnes à temps partiel à 60 %, fin le 03/04 ou 2027-02-29."
     post.return_value = reply({"edits": [edit(source_quote=text, headcount=3, **unsupported)]})
     with pytest.raises(HTTPException) as error:
         ai.plan_change(conn, detail, text, TODAY)
@@ -987,3 +1027,76 @@ def test_normalized_skill_requires_an_exact_supporting_clause(conn, post):
     assert forecast.name == "Forecasting"
     assert forecast.matched_from == clause
     post.assert_awaited_once()
+
+
+@pytest.mark.parametrize("phrase", ["French", "in France", "France"])
+def test_location_clause_cannot_replace_language_evidence(conn, post, phrase):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    language = {**skill(26, phrase), "context_quote": "two people in France"}
+    line = need(skills=[language, skill(19, "time series analysis")])
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY, TODAY).lines
+    assert draft.region_code == "FR"
+    assert [item.name for item in draft.skills] == ["Forecasting"]
+
+
+@pytest.mark.parametrize(
+    ("phrase", "year_quote"),
+    [
+        ("March 1 next year", "next year"),
+        ("le 1er mars de l’année prochaine", "l’année prochaine"),
+        ("el 1 de marzo del año que viene", "año que viene"),
+    ],
+)
+def test_relative_year_overrides_contract_at_intake_and_on_change(
+    conn, post, detail, phrase, year_quote
+):
+    today = date(2027, 1, 15)
+    contract = date(2027, 3, 1), date(2027, 4, 30)
+    start = mention(phrase, 3, 1, "next", year_quote)
+    text = f"Two people in France full time for time series analysis — {phrase}."
+    line = need(source_quote=text, start_date=start, end_date=None)
+    conn.execute.side_effect = [REGIONS, SKILLS, REGIONS]
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), today, contract).lines
+    assert draft.start_date == date(2028, 3, 1)
+    assert draft.end_date is None
+    assert "outside the contract" in draft.warning
+
+    change = f"Delivery → {phrase}."
+    post.return_value = reply({"edits": [edit(source_quote=change, shift=start)]})
+    diff, _ = ai.plan_change(conn, detail, change, today, contract)
+    assert [(item.line_id, item.field, item.after) for item in diff] == [
+        (10, "start_date", "2028-03-01"),
+        (10, "end_date", "2028-04-30"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("phrase", "year_quote"),
+    [
+        ("early March next year", "next year"),
+        ("début mars de l’année prochaine", "l’année prochaine"),
+    ],
+)
+def test_approximate_month_asks_for_day_and_blocks_partial_change(
+    conn, post, detail, audit, phrase, year_quote
+):
+    today = date(2027, 1, 15)
+    month = mention(phrase, 3, None, "next", year_quote)
+    text = f"Two people in France full time for time series analysis — {phrase}."
+    line = need(source_quote=text, start_date=month, end_date=None)
+    conn.execute.side_effect = [REGIONS, SKILLS, REGIONS]
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), today).lines
+    assert draft.start_date is draft.end_date is None
+    assert "exact start day in March 2028" in draft.question
+
+    change = f"Delivery, 3 people — {phrase}."
+    post.return_value = reply({"edits": [edit(source_quote=change, shift=month, headcount=3)]})
+    with pytest.raises(HTTPException) as error:
+        ai.plan_change(conn, detail, change, today)
+    assert error.value.status_code == 422
+    assert "March 2028" in error.value.detail
+    assert audit.call_args.args[1][-1] is False
+    assert post.await_count == 2
