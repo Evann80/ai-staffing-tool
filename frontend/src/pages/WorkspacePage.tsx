@@ -6,7 +6,7 @@ import type { Conflict, Region, RequestDetail } from "../types";
 import { Assignments } from "./workspace/Assignments";
 import { Failure, link, messageOf } from "./workspace/common";
 import { Matching } from "./workspace/Matching";
-import { Activity, RequestHeader, RequestPanel } from "./workspace/RequestPanel";
+import { Activity, RequestHeader, RequestPanel, WorkspaceDiscussion } from "./workspace/RequestPanel";
 
 type Props = { userId: number; today: string };
 
@@ -76,22 +76,28 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
     requestAnimationFrame(() => document.getElementById("workspace-candidates")?.scrollIntoView());
   }
 
-  return (
-    <fieldset disabled={saving} className="min-w-0 space-y-5 leading-[1.45] wrap-anywhere">
+  const header = (
+    <div className="min-w-0 space-y-5">
       <RequestHeader request={request} today={today} change={change} refresh={reload} />
       {saveError && <Failure error={saveError.message} />}
       {saving && <p role="status">Saving…</p>}
       {notice && <p className="rounded-xl bg-confirmed-bg px-4 py-3 text-confirmed" role="status">{notice}</p>}
-      <Assignments {...actions} request={request} seeCandidates={seeCandidates} />
-      {line ? (
+    </div>
+  );
+
+  return (
+    <fieldset disabled={saving} className="min-w-0 leading-[1.45] wrap-anywhere">
+      <div className="request-columns">
+        {header}
+        <WorkspaceDiscussion {...actions} request={request} />
         <div className="flex min-w-0 flex-col gap-5">
+          <Assignments {...actions} request={request} seeCandidates={seeCandidates} />
           <RequestPanel
-            {...actions}
             request={request}
-            selected={line.line_id}
+            selected={line?.line_id}
             select={(id) => { setSelected(id); setConflict(null); }}
           />
-          <Matching
+          {line ? <Matching
             key={line.line_id}
             userId={userId}
             save={(path, body, message) => save(path, body, message, line.line_id)}
@@ -102,10 +108,10 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
             cancelled={request.status === "cancelled"}
             conflict={conflict}
             clearPeriod={() => setConflict(null)}
-          />
+          /> : <p>No staffing lines for this request.</p>}
           <Activity request={request} events={events} userId={userId} />
         </div>
-      ) : <p>No staffing lines for this request.</p>}
+      </div>
     </fieldset>
   );
 }

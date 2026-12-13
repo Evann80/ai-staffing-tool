@@ -89,22 +89,22 @@ function Question({ request, userId, save }: PanelProps) {
   const question = text ?? draft.data?.text ?? "";
   if (!editing) {
     return (
-      <button className={link} onClick={() => { setEditing(true); setText(undefined); void draft.generate(); }}>
+      <button className="btn btn-secondary w-full text-action" onClick={() => { setEditing(true); setText(undefined); void draft.generate(); }}>
         {request.pending_question ? "Send a follow-up" : "Ask account lead"}
       </button>
     );
   }
   return (
-    <div className="mt-1 space-y-2 border-t border-line-soft pt-3">
+    <div className="space-y-2">
       {draft.loading && <p role="status">Drafting question…</p>}
       {draft.error && <Failure error={draft.error} />}
       {draft.data?.ai && <AiBadge ai={draft.data.ai} />}
       <label className="block text-[13px] font-medium">
         Question for {request.account_lead.full_name}
         <textarea
-          maxLength={4000} rows={5} value={question} onChange={(event) => setText(event.target.value)}
+          dir="auto" maxLength={4000} rows={4} value={question} onChange={(event) => setText(event.target.value)}
           disabled={draft.loading} placeholder="Write your question…"
-          className="field mt-2 w-full py-3"
+          className="field mt-2 w-full resize-none rounded-xl py-2.5"
         />
       </label>
       <button
@@ -119,29 +119,23 @@ function Question({ request, userId, save }: PanelProps) {
   );
 }
 
-type LinesProps = PanelProps & { selected: number; select: (lineId: number) => void };
-
-export function RequestPanel({ selected, select, ...props }: LinesProps) {
-  const { lines, status, pending_question } = props.request;
+export function WorkspaceDiscussion(props: PanelProps) {
+  const { status } = props.request;
   const canAsk = status === "ready_to_staff" || status === "needs_info";
-  const hasDiscussion = props.request.events.some(isDiscussion);
-  if (!canAsk && !hasDiscussion && lines.length === 1) return null;
-
   return (
-    <div className="space-y-4">
-      {(canAsk || hasDiscussion) && (
-        <div className={status === "needs_info" ? "surface space-y-3 p-5 text-sm" : "space-y-2 text-sm"}>
-          {status === "needs_info" && (
-            <h2 className="font-semibold">
-              {pending_question ? `Awaiting reply from ${props.request.account_lead.full_name}`
-                : hasDiscussion ? "Reply received" : "Missing information"}
-            </h2>
-          )}
-          <Discussion request={props.request} />
-          <MissingDetails request={props.request} />
-          {canAsk && <Question {...props} />}
-        </div>
-      )}
+    <Discussion request={props.request} viewer="staffing_manager">
+      {canAsk && <Question {...props} />}
+    </Discussion>
+  );
+}
+
+type LinesProps = { request: RequestDetail; selected: number; select: (lineId: number) => void };
+
+export function RequestPanel({ selected, select, request }: LinesProps) {
+  const { lines } = request;
+  return (
+    <>
+      <MissingDetails request={request} />
       {lines.length > 1 && (
         <div role="group" aria-label="Staffing needs" className="flex flex-wrap gap-x-6 border-b border-line">
           {lines.map((line) => (
@@ -156,7 +150,7 @@ export function RequestPanel({ selected, select, ...props }: LinesProps) {
           ))}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
