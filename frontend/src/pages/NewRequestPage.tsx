@@ -6,6 +6,7 @@ import type {
   Analysis, AnalyzeIn, Contract, Customer, DraftLine, NewRequestIn, Region, RequestStatusChange, Skill,
 } from "../types";
 import CreationDialog from "./request/CreationDialog";
+import { SearchMenu } from "./SearchMenu";
 import { draftWarning, selectedContractId } from "./request/intake";
 import LineFields, { inputSkills, type LineValues } from "./request/LineFields";
 import {
@@ -151,11 +152,9 @@ function NewRequest({ userId }: { userId: number }) {
                   <span aria-hidden="true">+ </span>New customer
                 </button>
               </div>
-              <select id="customer" className={input} value={customerId} required
-                disabled={!customers.data.length} onChange={(e) => selectCustomer(e.target.value)}>
-                <option value="" disabled>{customers.data.length ? "Choose a customer" : "No customers yet"}</option>
-                {customers.data.map((item) => <option key={item.customer_id} value={item.customer_id}>{item.name}</option>)}
-              </select>
+              <SearchMenu id="customer" label="Customer" value={customerId} onSelect={selectCustomer}
+                placeholder={customers.data.length ? "Choose a customer" : "No customers yet"}
+                options={customers.data.map((item) => ({ value: String(item.customer_id), label: item.name }))} />
             </div>
             <label className={`${label} min-w-0 flex-[1_1_145px]`}>
               Engagement
@@ -172,18 +171,13 @@ function NewRequest({ userId }: { userId: number }) {
                   <span aria-hidden="true">+ </span>New contract
                 </button>
               </div>
-              <select id="contract" className={input} required value={contractId ?? ""}
-                disabled={!contracts.data?.length} onChange={(e) => setContract(e.target.value)}>
-                <option value="" disabled>
-                  {!customerId ? "Choose a customer first" : contracts.error ? "Unavailable"
-                    : !contracts.data ? "Loading…" : contracts.data.length ? "Choose a contract" : "No contracts available"}
-                </option>
-                {contracts.data?.map((item) => (
-                  <option key={item.contract_id} value={item.contract_id}>
-                    {item.name} · {dateLabel(item.start_date)} – {dateLabel(item.end_date)} · {money(item.value_eur)}
-                  </option>
-                ))}
-              </select>
+              <SearchMenu id="contract" label="Contract" value={String(contractId ?? "")} onSelect={setContract}
+                placeholder={!customerId ? "Choose a customer first" : contracts.error ? "Unavailable"
+                  : !contracts.data ? "Loading…" : contracts.data.length ? "Choose a contract" : "No contracts available"}
+                options={(contracts.data ?? []).map((item) => ({
+                  value: String(item.contract_id), label: item.name,
+                  detail: `${dateLabel(item.start_date)} – ${dateLabel(item.end_date)} · ${money(item.value_eur)}`,
+                }))} />
             </div>}
           </div>
           {contracts.error && <LoadError message={contracts.error} retry={contracts.retry} />}
