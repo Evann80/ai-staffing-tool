@@ -17,6 +17,20 @@ type Props = {
   searchLabel?: string;
 };
 
+function focusSearch(input: HTMLInputElement | null) {
+  input?.focus({ preventScroll: true });
+}
+
+// Scroll only the option list. Scrolling the whole page can push the trigger off screen.
+function revealOption(row: HTMLLIElement | null) {
+  const list = row?.parentElement;
+  if (!row || !list) return;
+  const option = row.getBoundingClientRect();
+  const box = list.getBoundingClientRect();
+  if (option.top < box.top) list.scrollTop += option.top - box.top;
+  if (option.bottom > box.bottom) list.scrollTop += option.bottom - box.bottom;
+}
+
 /** Queue filters toggle multiple values. Form fields close after a single choice. */
 export function SearchMenu({ id, label, placeholder, options, value, onSelect, className = "field", children, title, avatars, searchLabel }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -75,12 +89,12 @@ export function SearchMenu({ id, label, placeholder, options, value, onSelect, c
         </svg>
       </button>
       {open && (
-        <div ref={positionMenu} className="absolute top-full left-0 z-30 mt-2 w-full min-w-[min(18rem,92vw)] rounded-[15px] border border-line bg-surface p-2 font-normal shadow-[0_8px_30px_#3823091c]">
+        <div ref={positionMenu} className="absolute top-full left-0 z-30 w-full min-w-[min(18rem,92vw)] rounded-[15px] border border-line bg-surface p-2 font-normal shadow-[0_8px_30px_#3823091c]">
           <div className="flex items-center gap-2 rounded-lg border border-input bg-white px-3 text-muted focus-within:border-action">
             <svg aria-hidden="true" width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6">
               <circle cx="7.5" cy="7.5" r="5.5" /><path d="m12 12 4 4" strokeLinecap="round" />
             </svg>
-            <input autoFocus type="search" role="combobox" autoComplete="off" aria-autocomplete="list"
+            <input ref={focusSearch} type="search" role="combobox" autoComplete="off" aria-autocomplete="list"
               aria-expanded="true" aria-controls={listId} aria-activedescendant={rows[active] ? `${listId}-${active}` : undefined}
               aria-label={search} placeholder={`${search}…`}
               className="h-10 min-w-0 flex-1 text-ink outline-none focus-visible:outline-none"
@@ -99,7 +113,7 @@ export function SearchMenu({ id, label, placeholder, options, value, onSelect, c
             onMouseDown={(event) => event.preventDefault()}>
             {rows.map((item, index) => (
               <li key={item.value} id={`${listId}-${index}`} role="option" aria-selected={isSelected(item)}
-                ref={index === active ? (row) => row?.scrollIntoView({ block: "nearest" }) : undefined}
+                ref={index === active ? revealOption : undefined}
                 onClick={() => choose(index)}
                 className={`flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 hover:bg-action-tint aria-selected:font-semibold aria-selected:text-action ${index === active ? "bg-page" : ""}`}>
                 {avatars && item.value && <Avatar name={item.label} tone="peach" small />}

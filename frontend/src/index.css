@@ -153,6 +153,8 @@
   }
   .request-table tbody tr {
     @apply relative hover:bg-action-tint focus-within:bg-action-tint;
+    /* Keep the stretched link inside its own table row in WebKit. */
+    transform: translate(0);
   }
   .request-table tbody :is(th, td) {
     @apply border-t border-line-soft px-3 py-3.5 align-middle font-normal wrap-anywhere xl:px-5;

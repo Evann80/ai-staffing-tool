@@ -1,26 +1,42 @@
-/** Align a popup with its field and keep it reachable on narrow screens. */
+/** Fit the popup before focusing a search result or navigating to a taller month. */
 export function positionMenu(menu: HTMLDivElement | null) {
-  if (!menu || !menu.parentElement) return;
-  const width = document.documentElement.clientWidth;
-  const { right, height } = menu.getBoundingClientRect();
-  const overflow = right - width + 10;
-  if (overflow > 0) menu.style.left = `-${overflow}px`;
-  if (menu.closest("dialog")) {
-    // A scrollable dialog clips an absolutely positioned calendar or search field.
-    const { left, width: menuWidth } = menu.getBoundingClientRect();
-    Object.assign(menu.style, {
-      position: "fixed", margin: "0", width: `${menuWidth}px`, left: `${left}px`,
-      maxHeight: "calc(100dvh - 16px)", overflowY: "auto",
-    });
-    const field = menu.parentElement.getBoundingClientRect();
-    const top = field.bottom + height + 12 > window.innerHeight ? field.top - height - 8 : field.bottom + 8;
-    menu.style.top = `${Math.max(8, top)}px`;
-    return;
-  }
-  const field = menu.parentElement.getBoundingClientRect();
-  const below = window.innerHeight - field.bottom;
-  if (below < height + 12 && field.top > below) {
-    menu.style.top = "auto";
-    menu.style.bottom = "calc(100% + 0.5rem)";
-  }
+  const field = menu?.parentElement;
+  if (!menu || !field) return;
+  const modal = !!menu.closest("dialog");
+  const gap = 8;
+  menu.style.maxHeight = "calc(100dvh - 16px)";
+  menu.style.overflowY = "auto";
+
+  const place = () => {
+    const rect = field.getBoundingClientRect();
+    const { width, height } = menu.getBoundingClientRect();
+    const left = Math.max(gap, Math.min(rect.left, document.documentElement.clientWidth - width - gap));
+    const below = window.innerHeight - rect.bottom;
+    const above = below < height + 2 * gap && rect.top > below && rect.top + window.scrollY > height + gap;
+    if (modal) {
+      // A scrollable dialog clips an absolutely positioned menu.
+      const top = above ? rect.top - height - gap : rect.bottom + gap;
+      Object.assign(menu.style, {
+        position: "fixed", width: `${width}px`, left: `${left}px`,
+        top: `${Math.max(gap, Math.min(top, window.innerHeight - height - gap))}px`,
+      });
+    } else {
+      menu.style.left = `${left - rect.left}px`;
+      menu.style.top = above ? `${-height - gap}px` : "calc(100% + 8px)";
+      const bounds = menu.getBoundingClientRect();
+      if (bounds.top < gap) window.scrollBy(0, Math.floor(bounds.top) - gap);
+      else if (bounds.bottom + gap > window.innerHeight) {
+        window.scrollBy(0, Math.ceil(bounds.bottom) + gap - window.innerHeight);
+      }
+    }
+  };
+
+  place();
+  const resize = new ResizeObserver(place);
+  resize.observe(menu);
+  window.addEventListener("resize", place);
+  return () => {
+    resize.disconnect();
+    window.removeEventListener("resize", place);
+  };
 }

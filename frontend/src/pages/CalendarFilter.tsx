@@ -104,7 +104,7 @@ export default function CalendarFilter({ kind, value, onChange, field, min, requ
       )}
       {cursor && page && (
         <div id={id} ref={positionMenu} role="dialog" aria-label={label} onMouseDown={(event) => event.preventDefault()}
-          className={`absolute top-full z-30 mt-2 w-76 max-w-[92vw] rounded-[15px] border border-line bg-surface p-3 shadow-[0_8px_30px_#3823091c] ${monthly ? "right-0" : "left-0"}`}>
+          className="absolute top-full left-0 z-30 w-76 max-w-[92vw] rounded-[15px] border border-line bg-surface p-3 shadow-[0_8px_30px_#3823091c]">
           <div className="mb-2 flex items-center justify-between border-b border-line-soft pb-2">
             <button type="button" aria-label={monthly ? "Previous year" : "Previous month"}
               className="grid size-8 place-items-center rounded-lg hover:bg-action-tint hover:text-action"
