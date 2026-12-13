@@ -5,6 +5,7 @@ import { api } from "../api";
 import type {
   Analysis, AnalyzeIn, Contract, Customer, DraftLine, NewRequestIn, Region, RequestStatusChange, Skill,
 } from "../types";
+import CreationDialog from "./request/CreationDialog";
 import { draftWarning, selectedContractId } from "./request/intake";
 import LineFields, { inputSkills, type LineValues } from "./request/LineFields";
 import {
@@ -42,6 +43,7 @@ function NewRequest({ userId }: { userId: number }) {
   const skills = useApi<Skill[]>(userId, "/skills");
   const [customer, setCustomer] = useState("");
   const [contract, setContract] = useState("");
+  const [creating, setCreating] = useState<"customer" | "contract" | null>(null);
   const [delivery, setDelivery] = useState(true);
   const [text, setText] = useState("");
   const [title, setTitle] = useState("");
@@ -115,10 +117,10 @@ function NewRequest({ userId }: { userId: number }) {
   const failed = [customers, regions, skills].find((item) => item.error);
   if (failed?.error) return <LoadError message={failed.error} retry={failed.retry} />;
   if (!customers.data || !regions.data || !skills.data) return <p role="status">Loading request form…</p>;
-  if (!customers.data.length) return <p>No customers are assigned to you.</p>;
+  const selectedCustomer = customers.data.find((item) => String(item.customer_id) === customerId);
   const options = { skills: skills.data, regions: regions.data };
 
-  return (
+  const requestForm = (
     <form className="mx-auto max-w-[860px] wrap-anywhere" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <fieldset disabled={busy !== null} className="flex min-w-0 flex-col gap-5">
         <header>
@@ -141,14 +143,20 @@ function NewRequest({ userId }: { userId: number }) {
             placeholder="For example, we need two people in France to forecast energy demand from March to April. We’ll also need part-time help to scope the work."
             className="w-full resize-y rounded-md text-[17px] leading-relaxed placeholder:text-muted/80" />
           <div className="flex flex-wrap gap-4 border-t border-line pt-5">
-            <label className={`${label} min-w-0 flex-[1_1_240px]`}>
-              Customer
-              <select className={input} value={customerId} required
-                onChange={(e) => selectCustomer(e.target.value)}>
-                <option value="" disabled>Choose a customer</option>
+            <div className={`${label} min-w-0 flex-[1_1_240px]`}>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <label htmlFor="customer">Customer</label>
+                <button type="button" className={textButton} aria-haspopup="dialog"
+                  onClick={() => setCreating("customer")}>
+                  <span aria-hidden="true">+ </span>New customer
+                </button>
+              </div>
+              <select id="customer" className={input} value={customerId} required
+                disabled={!customers.data.length} onChange={(e) => selectCustomer(e.target.value)}>
+                <option value="" disabled>{customers.data.length ? "Choose a customer" : "No customers yet"}</option>
                 {customers.data.map((item) => <option key={item.customer_id} value={item.customer_id}>{item.name}</option>)}
               </select>
-            </label>
+            </div>
             <label className={`${label} min-w-0 flex-[1_1_145px]`}>
               Engagement
               <select className={input} value={delivery ? "delivery" : "pre_sales"} onChange={(e) => setDelivery(e.target.value === "delivery")}>
@@ -156,9 +164,15 @@ function NewRequest({ userId }: { userId: number }) {
                 <option value="pre_sales">Pre-sales</option>
               </select>
             </label>
-            {delivery && <label className={`${label} min-w-0 basis-full`}>
-              Contract
-              <select className={input} required value={contractId ?? ""}
+            {delivery && <div className={`${label} min-w-0 basis-full`}>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <label htmlFor="contract">Contract</label>
+                <button type="button" className={textButton} aria-haspopup="dialog" disabled={!selectedCustomer}
+                  onClick={() => setCreating("contract")}>
+                  <span aria-hidden="true">+ </span>New contract
+                </button>
+              </div>
+              <select id="contract" className={input} required value={contractId ?? ""}
                 disabled={!contracts.data?.length} onChange={(e) => setContract(e.target.value)}>
                 <option value="" disabled>
                   {!customerId ? "Choose a customer first" : contracts.error ? "Unavailable"
@@ -170,7 +184,7 @@ function NewRequest({ userId }: { userId: number }) {
                   </option>
                 ))}
               </select>
-            </label>}
+            </div>}
           </div>
           {contracts.error && <LoadError message={contracts.error} retry={contracts.retry} />}
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -255,5 +269,25 @@ function NewRequest({ userId }: { userId: number }) {
         )}
       </fieldset>
     </form>
+  );
+
+  return (
+    <>
+      {requestForm}
+      {creating === "customer" && (
+        <CreationDialog kind="customer" userId={userId} onClose={() => setCreating(null)}
+          onCreated={(id) => {
+            selectCustomer(String(id));
+            customers.retry();
+          }} />
+      )}
+      {creating === "contract" && selectedCustomer && (
+        <CreationDialog kind="contract" userId={userId} customer={selectedCustomer} onClose={() => setCreating(null)}
+          onCreated={(id) => {
+            setContract(String(id));
+            contracts.retry();
+          }} />
+      )}
+    </>
   );
 }
