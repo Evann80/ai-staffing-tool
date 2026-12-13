@@ -1,12 +1,15 @@
 import { useApi } from "../layout/useApi";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, ConflictError } from "../api";
 import type { Conflict, Region, RequestDetail } from "../types";
 import { Assignments } from "./workspace/Assignments";
 import { Failure, link, messageOf } from "./workspace/common";
 import { Matching } from "./workspace/Matching";
-import { Activity, RequestHeader, RequestPanel, WorkspaceDiscussion } from "./workspace/RequestPanel";
+import { MissingDetails } from "./request/Discussion";
+import { planStep, type Step } from "./workspace/plan";
+import { StaffingPlan } from "./workspace/StaffingPlan";
+import { Activity, RequestHeader, WorkspaceDiscussion } from "./workspace/RequestPanel";
 
 type Props = { userId: number; today: string };
 
@@ -21,11 +24,34 @@ export default function WorkspacePage({ userId, today }: Props) {
 function Workspace({ requestId, userId, today }: Props & { requestId: number }) {
   const { data: request, error, retry: refresh } = useApi<RequestDetail>(userId, `/requests/${requestId}`);
   const { data: regions } = useApi<Region[]>(userId, "/regions");
-  const [selected, setSelected] = useState<number>();
+  const [selected, setSelected] = useState<Step | "next">();
+  const content = useRef<HTMLDivElement>(null);
+  const moveFocus = useRef(false);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ message: string; optionLine?: number }>();
   const [notice, setNotice] = useState("");
+
+  // Keep the new task in reach after a choice, including when the plan stacks on mobile.
+  useEffect(() => {
+    if (!request || !moveFocus.current) return;
+    moveFocus.current = false;
+    content.current?.focus({ preventScroll: true });
+    if (content.current && (content.current.getBoundingClientRect().top < 0 || window.innerWidth < 1024)) {
+      content.current.scrollIntoView({ block: "start" });
+    }
+  }, [request, selected, conflict, saveError]);
+
+  function select(step: Step, period: Conflict | null = null) {
+    if (step === selected && period === conflict) {
+      content.current?.focus();
+      return;
+    }
+    moveFocus.current = true;
+    setNotice("");
+    setConflict(period);
+    setSelected(step);
+  }
 
   function reload() {
     setConflict(null);
@@ -35,20 +61,25 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   }
 
   async function save(path: string, body: unknown, message: string, optionLine?: number) {
+    if (saving) return;
     setSaving(true);
     setSaveError(undefined);
     setNotice("");
     try {
       await api(userId, path, body);
       // The write only returns an outcome. Re-read all lines, conflicts and events together.
+      setSelected(optionLine ? "next" : undefined);
       reload();
       setNotice(message);
     } catch (error) {
-      if (error instanceof ConflictError) reload();
+      if (error instanceof ConflictError) {
+        setSelected(optionLine);
+        reload();
+      }
       setSaveError({ message: messageOf(error), optionLine });
     } finally {
       setSaving(false);
-      window.scrollTo(0, 0);
+      moveFocus.current = true;
     }
   }
 
@@ -66,49 +97,46 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const events = [...request.events].sort((a, b) => b.at.localeCompare(a.at) || b.event_id - a.event_id);
   const latestPlan = events.find((event) => event.type === "plan_changed" || event.type === "confirmed");
   const change = latestPlan?.type === "plan_changed" && request.status !== "cancelled" ? latestPlan : undefined;
-  const line = request.lines.find((item) => item.line_id === selected) ?? request.lines[0];
-  const region = regions?.find((item) => item.region_code === line?.region_code);
+  const step = planStep(request, selected);
+  const line = request.lines.find((item) => item.line_id === step);
   const actions = { userId, save };
 
-  function seeCandidates(lineId: number, period: Conflict) {
-    setSelected(lineId);
-    setConflict(period);
-    requestAnimationFrame(() => document.getElementById("workspace-candidates")?.scrollIntoView());
-  }
-
-  const header = (
-    <div className="min-w-0 space-y-5">
-      <RequestHeader request={request} today={today} change={change} refresh={reload} />
-      {saveError && <Failure error={saveError.message} />}
-      {saving && <p role="status">Saving…</p>}
-      {notice && <p className="rounded-xl bg-confirmed-bg px-4 py-3 text-confirmed" role="status">{notice}</p>}
-    </div>
-  );
-
+  const needsInfo = request.status === "needs_info";
   return (
     <fieldset disabled={saving} className="min-w-0 leading-[1.45] wrap-anywhere">
-      <div className="request-columns">
-        {header}
-        <WorkspaceDiscussion {...actions} request={request} />
-        <div className="flex min-w-0 flex-col gap-5">
-          <Assignments {...actions} request={request} seeCandidates={seeCandidates} />
-          <RequestPanel
-            request={request}
-            selected={line?.line_id}
-            select={(id) => { setSelected(id); setConflict(null); }}
-          />
-          {line ? <Matching
-            key={line.line_id}
-            userId={userId}
-            save={(path, body, message) => save(path, body, message, line.line_id)}
-            clearProposalError={saveError?.optionLine === line.line_id ? () => setSaveError(undefined) : undefined}
-            line={line}
-            region={region?.name ?? line.region_code ?? "Region pending"}
-            awaitingInfo={request.status === "needs_info"}
-            cancelled={request.status === "cancelled"}
-            conflict={conflict}
-            clearPeriod={() => setConflict(null)}
-          /> : <p>No staffing lines for this request.</p>}
+      <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_clamp(300px,25vw,350px)] lg:grid-rows-[auto_1fr] xl:gap-x-6">
+        <div className="min-w-0 space-y-4">
+          <RequestHeader request={request} today={today} change={change} refresh={reload} />
+          <MissingDetails request={request} />
+        </div>
+        <div className="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
+          <StaffingPlan request={request} step={step} select={select} />
+          <div className={needsInfo ? "max-lg:row-start-2" : "max-lg:order-last"}>
+            <WorkspaceDiscussion {...actions} request={request} />
+          </div>
+        </div>
+        <div ref={content} tabIndex={-1} aria-label="Staffing workspace" role="region"
+          className="flex min-w-0 scroll-mt-5 flex-col gap-4 focus-visible:outline-none">
+          {saveError && <Failure error={saveError.message} />}
+          {saving && <p role="status">Saving…</p>}
+          {notice && <p className="rounded-xl bg-confirmed-bg px-4 py-3 text-sm text-confirmed" role="status">{notice}</p>}
+          {step === "review" ? (
+            <Assignments {...actions} request={request} choose={select}
+              seeCandidates={(id, period) => select(id, period)} />
+          ) : line && (
+            <Matching
+              key={line.line_id}
+              userId={userId}
+              save={(path, body, message) => save(path, body, message, line.line_id)}
+              clearProposalError={saveError?.optionLine === line.line_id ? () => setSaveError(undefined) : undefined}
+              line={line}
+              region={regions?.find((item) => item.region_code === line.region_code)?.name ?? line.region_code ?? "Region pending"}
+              awaitingInfo={needsInfo}
+              cancelled={request.status === "cancelled"}
+              conflict={conflict}
+              clearPeriod={() => setConflict(null)}
+            />
+          )}
           <Activity request={request} events={events} userId={userId} />
         </div>
       </div>

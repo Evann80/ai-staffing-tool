@@ -1,12 +1,11 @@
 import { useApi } from "../../layout/useApi";
 import { StatusBadge } from "../../layout/StatusBadge";
 import { useState } from "react";
-import { Discussion, isDiscussion, MissingDetails } from "../request/Discussion";
+import { Discussion, isDiscussion } from "../request/Discussion";
 import { Link, useLocation } from "react-router";
 import type { AiCall, DraftText, Event, FieldChange, RequestDetail } from "../../types";
 import {
-  type Actions, AiBadge, card, coverage, day, Failure, label, link, period,
-  primary, smallHeading, useDraft, volume,
+  type Actions, AiBadge, card, day, Failure, label, link, primary, useDraft,
 } from "./common";
 
 function fieldValue(value: string | null) {
@@ -32,30 +31,41 @@ type HeaderProps = {
 
 export function RequestHeader({ request, today, change, refresh }: HeaderProps) {
   const { search } = useLocation();
-  const { staffing, contract } = request;
+  const { contract } = request;
+  const prefix = request.customer.name + ": ";
+  const title = request.title.startsWith(prefix) ? request.title.slice(prefix.length) || request.title : request.title;
   const amount = contract?.value_eur.toLocaleString("en-GB", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
   return (
     <>
       <header>
-        <div className="mb-4 flex flex-wrap justify-between gap-2 text-sm text-muted">
-          <Link to={"/queue" + search} className="hover:text-action">← Requests</Link>
-          <button className="hover:text-action hover:underline" onClick={refresh}>Refresh request</button>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <span className="font-semibold text-action">{request.customer.name} · {contract ? "Delivery" : "Pre-sales"}</span>
-          <div className="flex flex-wrap items-center gap-3">
-            <StatusBadge status={request.status} />
-            <span className="text-[13px] text-muted">
-              {label(staffing.state)} · <span className="font-mono">{coverage(staffing)}</span>
-            </span>
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
+          <div>
+            <Link to={"/queue" + search} className="hover:text-action">← Staffing requests</Link>
+            <span className="mx-2 text-input">/</span>#{request.request_id}
           </div>
+          <button className="inline-flex items-center gap-1.5 hover:text-action" onClick={refresh}>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+              strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M14 6a6 6 0 1 0 0 4M14 2v4h-4" />
+            </svg>
+            Refresh
+          </button>
         </div>
-        <h1 className="request-title mt-1.5">{request.title}</h1>
-        <p className="mt-2 text-sm text-muted">
-          Requested by {request.requested_by.full_name} on <span className="font-mono">{day(request.created_at, true)}</span>
-          {request.account_lead.user_id !== request.requested_by.user_id && ` · Account lead: ${request.account_lead.full_name}`}
-          {contract && <> · {contract.name} · <span className="font-mono">{amount}</span></>}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 className="request-title">{title}</h1>
+          <StatusBadge status={request.status} />
+        </div>
+        <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-muted">
+          <span className="font-semibold text-ink-soft">{request.customer.name}</span>
+          <span>· {contract ? "Delivery" : "Pre-sales"}</span>
+          {contract && <span>· {contract.name !== title && contract.name + " · "}{amount}</span>}
+          <span>· {request.account_lead.full_name}</span>
+          <details className="basis-full pt-1">
+            <summary className="w-fit cursor-pointer font-medium hover:text-action">Original request</summary>
+            <p className="mt-2 text-xs">From {request.requested_by.full_name} on {day(request.created_at, true)}</p>
+            <p dir="auto" className="mt-2 whitespace-pre-wrap text-ink-soft">{request.raw_text}</p>
+          </details>
+        </div>
       </header>
       {change && (
         <section className="flex gap-3 rounded-[15px] border border-line bg-surface px-[18px] py-4">
@@ -129,31 +139,6 @@ export function WorkspaceDiscussion(props: PanelProps) {
   );
 }
 
-type LinesProps = { request: RequestDetail; selected: number; select: (lineId: number) => void };
-
-export function RequestPanel({ selected, select, request }: LinesProps) {
-  const { lines } = request;
-  return (
-    <>
-      <MissingDetails request={request} />
-      {lines.length > 1 && (
-        <div role="group" aria-label="Staffing needs" className="flex flex-wrap gap-x-6 border-b border-line">
-          {lines.map((line) => (
-            <button key={line.line_id} aria-pressed={selected === line.line_id} onClick={() => select(line.line_id)}
-              className="filter flex-col items-start gap-1 text-left whitespace-normal" title={volume(line) + " · " + period(line, true)}>
-              <span>{line.label}</span>
-              <span className="text-xs font-normal text-muted">
-                {coverage(line.staffing)}
-                {line.assignments.some((a) => a.status === "proposed") && <span className="text-proposed"> · Proposed</span>}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
 function Audit({ userId, requestId }: { userId: number; requestId: number }) {
   const { data, error, retry: refresh } = useApi<AiCall[]>(userId, `/requests/${requestId}/ai-calls`);
   if (error) return <Failure error={error} retry={refresh} />;
@@ -176,8 +161,8 @@ function Audit({ userId, requestId }: { userId: number; requestId: number }) {
 export function Activity({ request, events, userId }: { request: RequestDetail; events: Event[]; userId: number }) {
   const [auditOpen, setAuditOpen] = useState(false);
   return (
-    <section className={card + " space-y-3 p-5 text-sm"}>
-      <h2 className={smallHeading}>Activity</h2>
+    <details className={card + " space-y-3 px-5 py-4 text-sm"}>
+      <summary className="cursor-pointer font-semibold text-ink-soft">Activity & AI calls</summary>
       {!events.length && <p className="text-muted">No activity recorded yet.</p>}
       {events.filter((event) => !isDiscussion(event)).map((event) => (
         <div key={event.event_id}>
@@ -193,10 +178,6 @@ export function Activity({ request, events, userId }: { request: RequestDetail; 
         </div>
       ))}
       <details>
-        <summary className="cursor-pointer font-medium">Original text</summary>
-        <p className="mt-2 whitespace-pre-line text-muted">{request.raw_text}</p>
-      </details>
-      <details>
         <summary className="cursor-pointer font-medium">Status history</summary>
         {request.status_history.map((step, index) => (
           <p key={index} className="mt-1 text-muted">{day(step.at, true)} · {label(step.status)}</p>
@@ -207,6 +188,6 @@ export function Activity({ request, events, userId }: { request: RequestDetail; 
         <summary className="cursor-pointer font-medium">What the AI did</summary>
         {auditOpen && <Audit userId={userId} requestId={request.request_id} />}
       </details>
-    </section>
+    </details>
   );
 }

@@ -1,15 +1,16 @@
 import { useEffect } from "react";
 import { useApi } from "../../layout/useApi";
 import { Avatar } from "../../layout/icons";
-import type { Conflict, ConflictFixDraft, LineAssignment, RequestDetail } from "../../types";
+import type { Conflict, ConflictFixDraft, LineAssignment, RequestDetail, RequestLine } from "../../types";
 import {
-  type Actions, card, Failure, heading, label, link, period,
-  primary, secondary, table, tableHeader,
+  type Actions, coverage, Failure, label, link, period, primary, secondary, volume,
 } from "./common";
+import { hasProposal, reviewRows } from "./plan";
 import { Person } from "./Person";
 
 type Props = Actions & {
   request: RequestDetail;
+  choose: (lineId: number) => void;
   seeCandidates: (lineId: number, conflict: Conflict) => void;
 };
 
@@ -21,7 +22,7 @@ const fixIssues = {
 
 type FixPreview = ConflictFixDraft | "generating" | keyof typeof fixIssues | null;
 
-function SuggestedFix({ userId, request, save }: Omit<Props, "seeCandidates">) {
+function SuggestedFix({ userId, request, save }: Actions & { request: RequestDetail }) {
   const path = `/requests/${request.request_id}/conflict-fix`;
   const { data: preview, error, loading, retry } = useApi<FixPreview>(userId, path);
   useEffect(() => {
@@ -78,9 +79,9 @@ function SuggestedFix({ userId, request, save }: Omit<Props, "seeCandidates">) {
           <div className="flex flex-wrap items-center gap-3">
             <button
               className={primary}
-              onClick={() => save(`/proposals/${data.proposal_id}/apply`, {}, "Fix proposed. Review the assignments before confirming.")}
+              onClick={() => save(`/proposals/${data.proposal_id}/apply`, {}, "Fix added to the proposal. Review the revised team before booking.")}
             >
-              Propose this fix
+              Add fix to proposal
             </button>
             <button
               className={secondary}
@@ -107,28 +108,7 @@ function ConflictReason({ conflict }: { conflict: Conflict }) {
   );
 }
 
-// Keep a person's original dates next to their proposal, separately for each line.
-function assignmentRows(request: RequestDetail) {
-  return request.lines.flatMap((line) => {
-    const people = new Map<number, LineAssignment[]>();
-    for (const item of line.assignments) {
-      if (item.status === "released") continue;
-      const id = item.person.person_id;
-      const items = people.get(id) ?? [];
-      items.push(item);
-      people.set(id, items);
-    }
-    return [...people.values()].map((items) => ({
-      line,
-      person: items[0].person,
-      items,
-      conflicts: request.conflicts.filter((c) => items.some((item) => item.assignment_id === c.assignment_id)),
-    }));
-  });
-}
-
 function Dates({ items }: { items: LineAssignment[] }) {
-  if (!items.length) return <span className="text-muted">—</span>;
   return items.map((item) => (
     <p key={item.assignment_id} className="font-mono text-[13px]">
       {period(item, true)} · <span className="whitespace-nowrap">{item.fte} FTE</span>
@@ -136,113 +116,122 @@ function Dates({ items }: { items: LineAssignment[] }) {
   ));
 }
 
-function ConfirmationCoverage({ request }: { request: RequestDetail }) {
-  const { staffing, confirmation_coverage: projection } = request;
-  if (!projection) return null;
-
+function ReviewNeed({ line, userId, request, choose, seeCandidates }: Omit<Props, "save"> & { line: RequestLine }) {
+  const rows = reviewRows(line);
+  const staged = hasProposal(line);
+  const revising = request.status === "proposed";
+  const label = staged ? "Proposed" : !rows.length ? "Open" : revising ? "Unchanged" : "Booked";
+  const tone = staged ? "text-proposed" : rows.length ? "text-confirmed" : "text-needs-info";
   return (
-    <p id="confirmation-coverage" className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
-      <span className="text-muted">
-        Now <span className="font-mono">{staffing.covered_fte_days} / {staffing.demand_fte_days} FTE-days</span>
-      </span>
-      <span className="font-medium">
-        After confirmation <span className="font-mono">{projection.covered_fte_days} / {staffing.demand_fte_days} FTE-days</span>
-      </span>
-      {projection.remaining_fte_days > 0
-        ? <span className="rounded-md bg-needs-info-bg px-2 py-1 font-medium text-needs-info">
-            {projection.remaining_fte_days} FTE-days still open
-          </span>
-        : <span className="rounded-md bg-confirmed-bg px-2 py-1 font-medium text-confirmed">Fully covered</span>}
-    </p>
+    <section className="surface overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h3 className="text-base font-semibold">{line.label}</h3>
+            <span className={`text-[13px] font-medium ${tone}`}>{label}</span>
+          </div>
+          <p className="mt-1 text-[13px] text-muted">{volume(line)} · {period(line, true)}</p>
+        </div>
+        {request.status !== "cancelled" && (
+          <button className={link} onClick={() => choose(line.line_id)}>
+            {rows.length ? "Change team" : "Choose team"}<span className="sr-only"> for {line.label}</span> →
+          </button>
+        )}
+      </div>
+      {rows.map(({ person, current, proposed }) => {
+        const conflicts = request.conflicts.filter((c) =>
+          [...current, ...proposed].some((item) => item.assignment_id === c.assignment_id));
+        return (
+          <div key={person.person_id} className={`flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-line-soft px-5 py-3 ${conflicts.length ? "bg-conflict-bg" : ""}`}>
+            <div className="flex items-center gap-2.5">
+              <Avatar name={person.full_name} tone={conflicts.length ? "peach" : "blue"} />
+              <div>
+                <div className="text-sm font-semibold"><Person person={person} userId={userId} range={line} /></div>
+                <p className="text-xs text-muted">{person.city}</p>
+              </div>
+            </div>
+            <div className="sm:text-right">
+              {staged && current.length > 0 && (
+                <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted sm:justify-end">
+                  Booked now <div><Dates items={current} /></div>
+                </div>
+              )}
+              {staged && !proposed.length ? <span className="text-sm text-conflict">Removed on confirmation</span> : (
+                <div className="flex flex-wrap items-center gap-2 text-xs sm:justify-end">
+                  {staged && current.length > 0 && <span className="text-proposed">After</span>}
+                  <div><Dates items={staged ? proposed : current} /></div>
+                </div>
+              )}
+            </div>
+            {conflicts.map((conflict, index) => (
+              <div key={index} className="flex w-full flex-wrap justify-between gap-2 text-[13px]">
+                <ConflictReason conflict={conflict} />
+                <button className={link} onClick={() => seeCandidates(line.line_id, conflict)}>See other candidates</button>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      {!staged && line.uncovered.length > 0 && (
+        <div className="space-y-1 bg-needs-info-bg px-5 py-3 text-[13px] text-needs-info">
+          {line.uncovered.map((gap) => <p key={gap.start_date}>{gap.fte} FTE open · {period(gap, true)}</p>)}
+        </div>
+      )}
+    </section>
   );
 }
 
-export function Assignments({ request, userId, save, seeCandidates }: Props) {
-  const rows = assignmentRows(request);
-  const proposed = request.status === "proposed";
+function Confirm({ request, save }: Pick<Props, "request" | "save">) {
+  const { staffing, confirmation_coverage: projection } = request;
   const blocked = request.conflicts.length > 0;
-  if (!rows.length && !proposed && !blocked) return null;
-
+  const partial = !!projection?.remaining_fte_days;
   return (
-    <>
-      {blocked && request.status !== "cancelled" && <SuggestedFix userId={userId} request={request} save={save} />}
-      <section className={card + " overflow-hidden"}>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft px-4 py-3.5">
-          <div>
-            <h2 className={heading}>Review assignments</h2>
-            <ConfirmationCoverage request={request} />
-          </div>
-          {proposed && (
-            <button
-              className={primary}
-              aria-describedby={request.confirmation_coverage ? "confirmation-coverage" : undefined}
-              disabled={blocked || request.event_id === null}
-              onClick={() => save(
-                `/requests/${request.request_id}/confirm`, { event_id: request.event_id }, "Staffing confirmed.",
-              )}
-            >
-              Confirm staffing
-            </button>
-          )}
-        </div>
-        {rows.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className={table + " min-w-[700px]"}>
-              <thead className={tableHeader}>
-                <tr>
-                  <th className="w-[32%]">Person · line</th>
-                  <th className="w-[30%]">Confirmed</th>
-                  <th>Proposed</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(({ line, person, items, conflicts }) => (
-                  <tr key={`${line.line_id}-${person.person_id}`} className={conflicts.length ? "bg-conflict-bg" : ""}>
-                    <td>
-                      <div className="flex items-center gap-3">
-                        <Avatar name={person.full_name} tone={conflicts.length ? "peach" : "blue"} />
-                        <div>
-                          <div className="font-semibold"><Person person={person} userId={userId} range={line} /></div>
-                          <p className="text-[13px] text-muted">{person.city} · {line.label}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td><Dates items={items.filter((item) => item.status === "confirmed")} /></td>
-                    <td>
-                      {proposed && !line.assignments.some((item) => item.status === "proposed")
-                        ? <span className="text-sm text-muted">Unchanged</span>
-                        : <Dates items={items.filter((item) => item.status === "proposed")} />}
-                      {conflicts.map((conflict, index) => (
-                        <div key={index} className="mt-1 text-[13px]">
-                          <ConflictReason conflict={conflict} />
-                          <div>
-                            <button className={link} onClick={() => seeCandidates(line.line_id, conflict)}>
-                              See other candidates
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+    <section className="surface flex flex-wrap items-center justify-between gap-4 p-5">
+      <div id="confirmation-coverage" className="space-y-1.5 text-sm">
+        {projection && (
+          <>
+            <p className="font-semibold">
+              After confirmation · {projection.covered_fte_days} of {staffing.demand_fte_days} FTE-days
+            </p>
+            <p className="text-muted">
+              {staffing.covered_fte_days} booked now · {partial
+                ? <span className="font-medium text-needs-info">{projection.remaining_fte_days} FTE-days will stay open</span>
+                : <span className="font-medium text-confirmed">Full coverage</span>}
+            </p>
+          </>
         )}
-        {blocked && (
-          <div className="border-t border-conflict-line bg-conflict-bg px-4 py-3 text-[13px] text-conflict">
-            {request.conflicts.filter((c) => !rows.some((row) => row.conflicts.includes(c))).map((conflict, index) => (
-              <p key={index}>{conflict.person.full_name} · <ConflictReason conflict={conflict} /></p>
-            ))}
-            Resolve conflicts before confirming. Use a fix for the affected dates or replace a full line below.
-          </div>
-        )}
-        {proposed && !blocked && (
-          <p className="border-t border-line-soft px-4 py-3 text-[13px] text-muted">
-            Confirmation applies to all proposed assignments. Only confirmed work counts toward coverage.
-          </p>
-        )}
-      </section>
-    </>
+        {!blocked && !projection && <p>Choose a team before confirming this plan.</p>}
+        {blocked && <p className="font-medium text-conflict">Resolve conflicts before confirming.</p>}
+      </div>
+      <button className={primary + " max-sm:w-full"} aria-describedby="confirmation-coverage"
+        disabled={blocked || request.event_id === null || !projection}
+        onClick={() => save(
+          `/requests/${request.request_id}/confirm`, { event_id: request.event_id },
+          partial ? "Staffing confirmed. The remaining work is listed in Open seats." : "Staffing confirmed. All needs are covered.",
+        )}>
+        {partial ? "Confirm partial staffing" : "Confirm staffing"}
+      </button>
+    </section>
+  );
+}
+
+export function Assignments({ request, userId, save, ...actions }: Props) {
+  const reviewing = request.status === "proposed";
+  if (request.status === "cancelled") return <p>This request has been cancelled.</p>;
+  return (
+    <div className="space-y-4">
+      {request.conflicts.length > 0 && <SuggestedFix userId={userId} request={request} save={save} />}
+      <div>
+        <h2 className="section-title">{reviewing ? "Review & confirm" : "Booked team"}</h2>
+        <p className="mt-1 text-sm text-muted">
+          {reviewing ? "Confirming books all proposed assignments together. They replace previous bookings for the same need."
+            : `${coverage(request.staffing)} covered. Choose a need to change its team.`}
+        </p>
+      </div>
+      {request.lines.map((line) => (
+        <ReviewNeed key={line.line_id} request={request} userId={userId} line={line} {...actions} />
+      ))}
+      {reviewing && <Confirm request={request} save={save} />}
+    </div>
   );
 }

@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { planStep, reviewRows } from "../src/pages/workspace/plan.ts";
+
+function booking(person_id, status) {
+  return { person: { person_id }, status };
+}
+
+function need(line_id, state, ...assignments) {
+  return { line_id, staffing: { state }, assignments, missing_fields: [] };
+}
+
+const delivery = need(1, "not_staffed", booking(7, "proposed"));
+const scoping = need(2, "not_staffed");
+const booked = need(3, "fully_staffed", booking(4, "confirmed"));
+const proposal = { status: "proposed", lines: [delivery, booked, scoping], conflicts: [] };
+
+test("adding a team advances past saved choices and bookings, then opens review", () => {
+  assert.equal(planStep(proposal, "next"), 2);
+  assert.equal(planStep({ ...proposal, lines: [delivery, booked] }, "next"), "review");
+  const partial = need(2, "partially_staffed", booking(4, "confirmed"));
+  assert.equal(planStep({ ...proposal, lines: [delivery, partial] }, "next"), 2);
+});
+
+test("reopening a proposal, a conflict or a confirmed plan shows the review", () => {
+  assert.equal(planStep(proposal), "review");
+  assert.equal(planStep({ ...proposal, conflicts: [{}] }, "next"), "review");
+  assert.equal(planStep({ ...proposal, status: "confirmed" }), "review");
+  assert.equal(planStep(proposal, 1), 1);
+  assert.equal(planStep({ ...proposal, status: "cancelled" }, 1), "review");
+});
+
+test("clarification still opens the first complete preview and stale selections are ignored", () => {
+  const incomplete = { ...scoping, missing_fields: ["Allocation"] };
+  const request = { ...proposal, status: "needs_info", lines: [incomplete, booked] };
+  assert.equal(planStep(request), 3);
+  assert.equal(planStep(request, 2), 2);
+  assert.equal(planStep(request, 99), 3);
+  assert.equal(planStep({ ...request, lines: [incomplete] }), 2);
+});
+
+test("review keeps removed people and split periods, ignoring released history", () => {
+  const rows = reviewRows(need(1, "fully_staffed",
+    booking(1, "released"), booking(2, "confirmed"), booking(3, "proposed"),
+    booking(4, "confirmed"), booking(4, "proposed"), booking(4, "proposed")));
+  assert.deepEqual(rows.map(({ person, current, proposed }) =>
+    [person.person_id, current.length, proposed.length]), [[2, 1, 0], [3, 0, 1], [4, 1, 2]]);
+});
