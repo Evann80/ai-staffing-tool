@@ -45,20 +45,24 @@ Open [Staffstral](http://127.0.0.1:5173/requests) or the [interactive API](http:
 
 The default seed (42) at the date above gives 421 people across five regions, 42 customers, 89 contracts and 104 existing requests. The following request is created during the walkthrough.
 
-1. As **Claire**, open **New request**. Choose **Orvane Energy** and the **Load forecasting pilot** contract. Use **Try an example** to fill in the message below. Choose **Draft with Mistral** or enter the two needs manually.
+1. As **Claire**, open **New request** and choose **Try an example**. Check **Orvane Energy** and the **Load forecasting pilot** contract. Choose **Draft with Mistral** or **Enter manually**.
 
    > Two full-time people in France for time series analysis from March 1 to April 30, plus one person part time in France for scoping before delivery.
 
-2. Review the extracted lines. Use **Forecasting** for delivery and **Use-case discovery** for scoping, both at **advanced** level (2 of 3). Keep both in France. Submit the incomplete request. As **Sofia**, find it under **Needs info**. Compare delivery teams in **Team preview**. Scoping has no preview yet. Use **Ask account lead** to request the missing details. As **Claire**, set scoping to 0.4 FTE from 1 to 26 February 2027 and send the answer.
-3. As **Marc**, set **As of** to 15 February 2027 to see March demand. France has two more open FTE than before submission. The value month is an independent control.
-4. As **Sofia**, open the request. Delivery options appear automatically. With a successful model call, **Mistral’s pick** appears first. Compare coverage and handovers, inspect a profile and check any cited excerpts. Propose **Coverage and continuity** for delivery. Scoping options refresh to account for the proposed team. Propose a full-coverage option for scoping. Confirm the team. Check the same report as Marc. France's gap has fallen by two FTE.
-5. As **Claire**, choose **Change plan** on the same request. Review the new delivery dates (15 March to 14 May) and the contract warning, then confirm the change.
+2. Review the two needs in France. Use **Forecasting** for two full-time people from 1 March to 30 April 2027 and **Use-case discovery** for one person on scoping. Set both skills to **Advanced**. Leave the scoping dates and FTE blank. **Submit request** and **Open as Staffing Manager**.
+3. As **Sofia**, preview the delivery teams. **Ask account lead** for the missing details and **Send question**. Choose **Reply as Claire Vasseur**, then **Update details**. Set scoping to 0.4 FTE from 1 to 26 February 2027, add a note and **Save and send reply**.
+4. Switch to **Marc**. Set **As of** to 15 February 2027 and look at March demand in France. The value month is independent. Use **Back to request** and **Open as Staffing Manager**.
+5. Compare coverage and handovers in **Team options**. Click a name for the profile. A successful recommendation puts **Mistral’s pick** first. To start from a person, choose **Browse people**, search for Karim Haddad and check his fit. **Review team A** shows Karim followed by Inès Marchetti. Choose **Add team A to proposal**.
+6. Scoping opens next. Choose **Search people**, search for Thomas Guérin and select **Check fit**. **Add Thomas Guérin to proposal** opens **Review & confirm**. Check all 96 FTE-days and choose **Confirm staffing**. Switch to Marc again. The reporting dates stay selected and France’s gap has fallen by two FTE.
+7. Go back to the request and switch to **Claire**. Choose **Change plan**, enter the message below and select **Review changes**. Check the new delivery dates (15 March to 14 May) and the contract warning, then **Confirm change**.
 
    > Please push the delivery back by two weeks, keeping the duration and leaving scoping unchanged.
 
-6. As **Sofia**, check Karim's leave from 12 to 23 April. Review the suggested cover by Inès, choose **Propose this fix** and then **Confirm staffing**. Check the activity history, coverage and unchanged scoping dates. The contract still ends on 30 April.
+8. **Open as Staffing Manager**. Check Karim’s leave from 12 to 23 April. Review the suggested cover by Inès, choose **Add fix to proposal** and then **Confirm staffing**. Check the activity history, coverage and unchanged scoping dates. The contract still ends on 30 April.
 
-On the scoping line, open **Find a person** and type a name. Checking skills and availability leaves the request unchanged. A qualified person can cover a single-seat line for the full period, even after a team option has been proposed. **Propose replacement** updates the proposal for that line only. Existing bookings stay in place until **Confirm staffing**. The server rechecks availability at both steps. Use team options for multiple seats, partial coverage and handovers.
+**Review a partial proposal.** After step 5, **Review proposal** shows what would remain open by need and date. **Choose person** returns to scoping. **Confirm partial staffing** books only the proposed work. Use **Open seats** to find confirmed requests with gaps.
+
+**Change a choice.** Checking a fit leaves bookings and proposals untouched. For a single seat, a qualified person available for the full period can replace the proposal for that need. Use **Change person** and **Replace with** followed by the name. For multiple seats, partial coverage and handovers, choose a team. Existing bookings stay in place until confirmation. The server rechecks availability at proposal and confirmation.
 
 For a separate case, choose **Pre-sales** and ask for one expert in France for a one-hour workshop on retrieval-augmented generation on 19 January 2027. The workload is 0.125 FTE for one day. It contributes to pre-sales figures separately from contract staffing.
 
@@ -93,7 +97,7 @@ Review the new dates, 15 to 26 March. Staffstral accepts multilingual briefs and
 
 The API saves a pending preview for each manager in the same transaction as the request event. FastAPI `BackgroundTasks` then runs [the matching and recommendation step](backend/app/suggestions.py) one line at a time after the response. A slow or invalid Mistral reply leaves the calculated teams available. The workspace reads `GET /lines/{line_id}/options` while generation is in progress. A new request event makes old previews unusable.
 
-Once the request is ready, the manager can use **Generate options** if matching failed or a text-only reply closed the last question. If the server stops before it can record the failure, the preview expires one minute after scheduling. Reopening the workspace does not restart this timer.
+On a ready request, use **Find teams** if there is no saved preview or **Retry search** after a failure. **Compare with Mistral** checks the experience of people in those teams. The selected schedule remains visible during the comparison. If the server stops before it can record the failure, the preview expires one minute after scheduling. Reopening the workspace does not restart this timer.
 
 Another request can book someone without changing the current request. When a manager opens a saved team or proposes it, the server recomputes the options locally and compares the people, dates and FTE by option key. A change hides the old choices and prompts a fresh search. Final confirmation still checks conflicts under lock.
 
