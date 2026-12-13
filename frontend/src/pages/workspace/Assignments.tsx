@@ -120,6 +120,7 @@ function ReviewNeed({ line, userId, request, choose, seeCandidates }: Omit<Props
   const rows = reviewRows(line);
   const staged = hasProposal(line);
   const revising = request.status === "proposed";
+  const who = line.headcount === 1 && rows.length <= 1 ? "person" : "team";
   const label = staged ? "Proposed" : !rows.length ? "Open" : revising ? "Unchanged" : "Booked";
   const tone = staged ? "text-proposed" : rows.length ? "text-confirmed" : "text-needs-info";
   return (
@@ -134,7 +135,7 @@ function ReviewNeed({ line, userId, request, choose, seeCandidates }: Omit<Props
         </div>
         {request.status !== "cancelled" && (
           <button className={link} onClick={() => choose(line.line_id)}>
-            {rows.length ? "Change team" : "Choose team"}<span className="sr-only"> for {line.label}</span> →
+            {rows.length ? "Change" : "Choose"} {who}<span className="sr-only"> for {line.label}</span> →
           </button>
         )}
       </div>

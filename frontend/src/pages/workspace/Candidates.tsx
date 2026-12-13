@@ -72,7 +72,7 @@ function Ranking({ data, userId, fte, check }: RankingProps) {
     return (
       <div className="space-y-1 p-5 text-sm" role="status">
         <p className="font-semibold">No available match for {period(data, true)}.</p>
-        <p className="text-muted">Candidates need every required skill and some availability. Search a name above to see what’s missing.</p>
+        <p className="text-muted">Candidates need every required skill and some availability.{check && " Search by name to check an individual."}</p>
       </div>
     );
   }
@@ -160,7 +160,7 @@ export function Candidates({ userId, line, remote, conflict, clearPeriod, check 
           <div className="flex flex-wrap justify-between gap-2 border-t border-line-soft px-4 py-3 text-[13px] text-muted">
             <span>
               {data.hidden_out_of_region > 0 && !line.remote_ok && !remote
-                ? `${data.hidden_out_of_region} outside the region hidden. Allow remote work above to include them.`
+                ? `${data.hidden_out_of_region} outside the region hidden. Select “Include remote candidates” to see them.`
                 : "Select a name for the profile or a bar for dates and free FTE."}
             </span>
             <button className={link} onClick={refresh}>Refresh candidates</button>

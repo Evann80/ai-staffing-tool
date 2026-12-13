@@ -1,6 +1,6 @@
 import type { RequestDetail, RequestLine } from "../../types";
 import { coverage, volume } from "./common";
-import { hasProposal, type Step } from "./plan";
+import { hasProposal, plannedPeople, type Step } from "./plan";
 
 type Props = {
   request: RequestDetail;
@@ -26,16 +26,14 @@ export function StaffingPlan({ request, step, select }: Props) {
   const preview = status === "needs_info";
   const summary = confirmed ? "Booked team" : "Review proposal";
   return (
-    <nav aria-label="Staffing plan" className="surface min-w-0 p-3.5">
+    <nav id="staffing-plan" aria-label="Staffing plan" className="surface min-w-0 scroll-mt-5 p-3.5">
       <div className="flex items-center justify-between gap-2 px-1.5 pt-1 pb-3">
         <h2 className="text-base font-semibold tracking-tight">Staffing plan</h2>
         <span className="text-[13px] text-muted">{lines.length} {lines.length === 1 ? "need" : "needs"}</span>
       </div>
       <ol className="grid gap-1 min-[600px]:max-lg:grid-cols-2">
         {lines.map((line, index) => {
-          const proposed = hasProposal(line);
-          const team = line.assignments.filter((a) => a.status === (proposed ? "proposed" : "confirmed"));
-          const names = [...new Set(team.map((a) => a.person.full_name))];
+          const { names } = plannedPeople(line);
           const conflict = conflicts.some((c) => line.assignments.some((a) => a.assignment_id === c.assignment_id));
           return (
             <li key={line.line_id}>
@@ -70,7 +68,7 @@ export function StaffingPlan({ request, step, select }: Props) {
         ) : (
           <p className="px-1.5 pb-1 text-[13px] leading-relaxed text-muted">
             {preview ? "Resolve missing details to start a proposal." :
-              "Choose a team for each need. Review the proposal before booking anyone."}
+              lines.length === 1 ? "Review the proposal before booking anyone." : "Choose people for each need, then review and confirm the proposal."}
           </p>
         )}
         {(proposed || confirmed) && (

@@ -6,6 +6,14 @@ export function hasProposal(line: RequestLine) {
   return line.assignments.some((a) => a.status === "proposed");
 }
 
+/** A handover can give the same person several periods. Show each person once. */
+export function plannedPeople(line: RequestLine) {
+  const proposed = hasProposal(line);
+  const team = line.assignments.filter((a) => a.status === (proposed ? "proposed" : "confirmed"));
+  const names = new Map(team.map(({ person }) => [person.person_id, person.full_name]));
+  return { proposed, names: [...names.values()] };
+}
+
 /** After a write, use the refreshed request. A proposal only replaces its own need. */
 export function planStep(request: RequestDetail, choice?: Step | "next"): Step {
   const { lines, status, conflicts } = request;

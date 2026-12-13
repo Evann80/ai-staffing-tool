@@ -127,6 +127,9 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
           {saveError && <Failure error={saveError.message} />}
           {saving && <p role="status">Saving…</p>}
           {notice && <p className="rounded-xl bg-confirmed-bg px-4 py-3 text-sm text-confirmed" role="status">{notice}</p>}
+          {request.status !== "cancelled" && (
+            <a href="#staffing-plan" className="text-action-link self-start lg:hidden">↑ Staffing plan</a>
+          )}
           {step === "review" ? (
             <Assignments {...actions} request={request} choose={select}
               seeCandidates={(id, period) => select(id, period)} />

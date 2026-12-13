@@ -18,6 +18,49 @@ type Props = {
   save?: Actions["save"];
 };
 
+function Schedule({ line, team, colours }: {
+  line: RequestLine;
+  team: StaffingOption;
+  colours: Map<number, string>;
+}) {
+  const people = new Map(team.assignments.map((a) => [a.person_id, a.full_name]));
+  const rows = timeline(line, team.assignments);
+  return (
+    <>
+      <span className="flex w-full flex-col gap-1">
+        {[...people].slice(0, 4).map(([id, name]) => {
+          const slots = team.assignments.filter((a) => a.person_id === id);
+          const first = slots[0];
+          const whole = first.start_date === line.start_date && first.end_date === line.end_date;
+          return (
+            <span key={id} className="flex flex-wrap items-baseline justify-between gap-x-1 text-[13px]">
+              <span className="flex items-center gap-1.5 font-medium">
+                <span className={`size-2 shrink-0 rounded-sm ${colours.get(id)}`} />
+                {name}
+              </span>
+              <span className="text-xs text-muted @max-[220px]:w-full @max-[220px]:pl-3.5">
+                {slots.length > 1 ? `${slots.length} periods` : whole ? "Full period" : period(first)}
+              </span>
+            </span>
+          );
+        })}
+        {people.size > 4 && <span className="text-xs text-muted">+ {people.size - 4} more</span>}
+      </span>
+      <span aria-hidden="true" className="mt-auto flex w-full flex-col gap-1">
+        {rows.map((row, i) => (
+          <span key={i} className="relative block h-1.5 rounded bg-line-soft">
+            {row.map(({ assignment, left, width }, j) => (
+              <span key={j} title={`${assignment.full_name} · ${period(assignment, true)} · ${assignment.fte} FTE`}
+                className={`absolute inset-y-0 min-w-px rounded-xs ${colours.get(assignment.person_id)}`}
+                style={{ left: `${left}%`, width: `${width}%` }} />
+            ))}
+          </span>
+        ))}
+      </span>
+    </>
+  );
+}
+
 export function TeamOptions(props: Props) {
   const { data, line } = props;
   const [selected, setSelected] = useState(data.options[0]);
@@ -36,44 +79,28 @@ export function TeamOptions(props: Props) {
       <div role="group" aria-label="Team options"
         className="grid gap-2.5 [grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr))]">
         {data.options.map((team, index) => {
-          const people = new Map(team.assignments.map((a) => [a.person_id, a.full_name]));
-          const rows = timeline(line, team.assignments);
+          const person = line.headcount === 1 && team.assignments.length === 1 ? team.assignments[0] : null;
           return (
             <button key={team.key} aria-pressed={option === team} onClick={() => setSelected(team)}
-              className="group flex min-w-0 flex-col gap-2.5 rounded-xl border border-input bg-surface p-3.5 text-left text-sm hover:border-action/60 aria-pressed:border-action aria-pressed:bg-action-tint aria-pressed:ring-1 aria-pressed:ring-action">
+              className="group @container flex min-w-0 flex-col gap-2.5 rounded-xl border border-input bg-surface p-3.5 text-left text-sm hover:border-action/60 aria-pressed:border-action aria-pressed:bg-action-tint aria-pressed:ring-1 aria-pressed:ring-action">
               <span className="flex w-full flex-wrap items-center justify-between gap-1">
                 <span className="inline-flex items-center gap-2 font-semibold">
                   <span className="grid size-4 place-items-center rounded-full border border-[#948b7d] group-aria-pressed:border-action group-aria-pressed:bg-action" aria-hidden="true">
                     {option === team && <span className="size-1.5 rounded-full bg-white" />}
                   </span>
-                  Team {team.key}
+                  {person?.full_name ?? `Team ${team.key}`}
                 </span>
                 <span className={`text-[13px] font-semibold ${team.short_days ? "text-needs-info" : "text-confirmed"}`}>
                   {team.coverage_pct}% covered
                 </span>
               </span>
-              <span className="flex flex-col gap-1">
-                {[...people].map(([id, name]) => (
-                  <span key={id} className="flex items-center gap-2 text-[13px] font-medium">
-                    <span className={`size-2 shrink-0 rounded-sm ${colours.get(id)}`} />
-                    {name}
-                  </span>
-                ))}
-              </span>
-              <span aria-hidden="true" className="mt-auto flex w-full flex-col gap-1">
-                {rows.map((row, i) => (
-                  <span key={i} className="relative block h-1.5 rounded bg-line-soft">
-                    {row.map(({ assignment, left, width }, j) => (
-                      <span key={j} title={`${assignment.full_name} · ${period(assignment, true)} · ${assignment.fte} FTE`}
-                        className={`absolute inset-y-0 min-w-px rounded-xs ${colours.get(assignment.person_id)}`}
-                        style={{ left: `${left}%`, width: `${width}%` }} />
-                    ))}
-                  </span>
-                ))}
-              </span>
+              {person ? (
+                <span className="font-mono text-[13px] text-ink-soft">{period(person, true)} · {person.fte} FTE</span>
+              ) : <Schedule line={line} team={team} colours={colours} />}
               <span className="flex w-full flex-wrap items-center gap-1 text-xs font-medium text-muted">
+                {person && <span>Option {team.key}{(data.ai && index === 0 || team.short_days > 0) ? " ·" : ""}</span>}
                 {data.ai && index === 0 ? <span className="inline-flex items-center gap-1 text-action"><Spark size={14} /> Mistral’s pick</span>
-                  : team.short_days ? <span className="text-needs-info">{team.short_days} FTE-days open</span> : team.title}
+                  : team.short_days ? <span className="text-needs-info">{team.short_days} FTE-days open</span> : !person && team.title}
               </span>
             </button>
           );
@@ -91,14 +118,16 @@ export function TeamOptions(props: Props) {
 function TeamDetails({ userId, line, data, busy, save, option, remote }: Props & { option: StaffingOption }) {
   const recommended = !!data.ai && option === data.options[0];
   const replacing = hasProposal(line);
-  const choice = option.assignments.length === 1 ? option.assignments[0].full_name : `team ${option.key}`;
+  const individual = line.headcount === 1 && option.assignments.length === 1;
+  const name = individual ? option.assignments[0].full_name : `Team ${option.key}`;
+  const choice = individual ? name : `team ${option.key}`;
   return (
     <article className="surface text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft px-5 py-3.5">
         <div>
-          <h4 className="text-base font-semibold">Team {option.key} · {option.title}</h4>
+          <h4 className="text-base font-semibold">{individual ? "Option" : "Team"} {option.key} · {option.title}</h4>
           {save && <p className="mt-1 text-[13px] text-muted">
-            {replacing ? "Replaces this need’s proposal only." : "Only confirmation books people."}
+            {replacing ? "Replaces this need’s proposal only." : "Review before booking. You can still change this choice."}
           </p>}
           {save && remote && <p className="text-[13px] font-medium text-needs-info">Adding this team enables remote work for this need.</p>}
         </div>
@@ -107,7 +136,7 @@ function TeamDetails({ userId, line, data, busy, save, option, remote }: Props &
             onClick={() => save(
               `/proposals/${data.proposal_id}/apply`,
               { option_key: option.key },
-              `Team ${option.key} added to the proposal for ${line.label}.`,
+              `${name} added to the proposal for ${line.label}.`,
             )}>
             {replacing ? `Replace with ${choice}` : `Add ${choice} to proposal`} <span aria-hidden="true">→</span>
           </button>

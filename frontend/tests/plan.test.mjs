@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { planStep, reviewRows } from "../src/pages/workspace/plan.ts";
+import { plannedPeople, planStep, reviewRows } from "../src/pages/workspace/plan.ts";
 
 function booking(person_id, status) {
-  return { person: { person_id }, status };
+  return { person: { person_id, full_name: `Person ${person_id}` }, status };
 }
 
 function need(line_id, state, ...assignments) {
@@ -37,6 +37,13 @@ test("clarification still opens the first complete preview and stale selections 
   assert.equal(planStep(request, 2), 2);
   assert.equal(planStep(request, 99), 3);
   assert.equal(planStep({ ...request, lines: [incomplete] }), 2);
+});
+
+test("a replacement shows only the proposed people and counts a split schedule once", () => {
+  const replacement = need(1, "fully_staffed", booking(1, "confirmed"), booking(2, "proposed"), booking(2, "proposed"));
+  assert.deepEqual(plannedPeople(replacement), { proposed: true, names: ["Person 2"] });
+  assert.deepEqual(plannedPeople(booked), { proposed: false, names: ["Person 4"] });
+  assert.deepEqual(plannedPeople(scoping), { proposed: false, names: [] });
 });
 
 test("review keeps removed people and split periods, ignoring released history", () => {

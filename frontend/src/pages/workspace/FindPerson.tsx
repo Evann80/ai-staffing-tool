@@ -38,7 +38,7 @@ export function FindPerson({ conflict, clearPeriod, showTeams, ...props }: Picke
               className="field w-full sm:max-w-xs" value={name}
               onChange={(event) => { setName(event.target.value); setSelected(undefined); }} />
             {selected !== undefined
-              ? <button className={link} onClick={() => setSelected(undefined)}>← Back to {searching ? "matches" : "candidates"}</button>
+              ? <button className={link} onClick={() => setSelected(undefined)}><span aria-hidden="true">←</span> Back to {searching ? "matches" : "candidates"}</button>
               : <p className="text-[13px] text-muted">{multiple ? "Search by name across all regions." : "Check skills and availability before choosing."}</p>}
           </div>
           {selected !== undefined ? (
@@ -121,7 +121,7 @@ function Fit({ userId, line, remote, save, personId }: Props & { personId: numbe
           <button className={primary + " max-sm:w-full"} onClick={() => save(
             path + "/propose", { event_id: data.event_id, include_remote: remote },
             `${person.full_name} added to the proposal for ${line.label}.`,
-          )}>{replacing ? `Replace with ${person.full_name}` : `Add ${person.full_name} to proposal`} →</button>
+          )}>{replacing ? `Replace with ${person.full_name}` : `Add ${person.full_name} to proposal`} <span aria-hidden="true">→</span></button>
         </div>
       ) : (
         <ul className="list-disc space-y-1 pl-5 text-ink-soft">
