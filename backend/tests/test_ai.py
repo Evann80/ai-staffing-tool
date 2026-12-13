@@ -461,6 +461,37 @@ def test_fixed_deadline_changes_only_delivery_start(conn, post, detail):
     ]
 
 
+def test_start_after_deadline_blocks_headcount_until_a_shift_is_requested(
+    conn, post, detail, audit
+):
+    text = (
+        "El trabajo previo se queda como estaba. Para la entrega necesitamos ahora tres "
+        "personas a partir del 1 de marzo del año que viene, con la misma duración."
+    )
+    start = mention("1 de marzo del año que viene", 3, 1, "next", "año que viene")
+    today = date(2027, 1, 15)
+    contract = date(2027, 3, 1), date(2027, 4, 30)
+    # A start-only edit would leave the end in 2027. Never silently reinterpret it.
+    wrong = edit(source_quote=text, headcount=3, start_date=start)
+    post.return_value = reply({"edits": [wrong]})
+    with pytest.raises(HTTPException) as error:
+        ai.plan_change(conn, detail, text, today, contract)
+    assert error.value.status_code == 422
+    assert "end precedes the start" in error.value.detail
+    assert detail.lines[0].headcount == 2
+    post.assert_awaited_once()
+    assert audit.call_args.args[1][-4:] == (320, 92, 0, False)
+
+    shift = edit(source_quote=text, headcount=3, shift=start)
+    post.return_value = reply({"edits": [shift]})
+    changes, _ = ai.plan_change(conn, detail, text, today, contract)
+    assert [(c.line_id, c.field, c.after) for c in changes] == [
+        (10, "start_date", "2028-03-01"),
+        (10, "end_date", "2028-04-30"),
+        (10, "headcount", "3"),
+    ]
+
+
 def test_conflicting_shift_and_boundary_reject_the_whole_plan(conn, post, detail, audit):
     text = "Move scoping one week later and delay delivery by two weeks."
     scope = edit(

@@ -6,7 +6,7 @@ set MISTRAL_PLAN_MODEL to a dated model ID and select `-k change` (three calls).
 
 Run just the two contrasting instructions with English intake labels (two calls):
     ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k 'shift or extension'
-Use -k 'delivery_dates or approximate_start' for all four extra calls instead.
+Use -k 'delivery_dates or approximate_start' for all five extra calls instead.
 """
 
 import os
@@ -158,8 +158,19 @@ def english_plan(plan: RequestDetail) -> RequestDetail:
             ),
             [(10, "start_date", "2027-03-01", "2027-03-15")],
         ),
+        (
+            (
+                "El trabajo previo se queda como estaba. Para la entrega necesitamos ahora tres "
+                "personas a partir del 1 de marzo del año que viene, con la misma duración."
+            ),
+            [
+                (10, "start_date", "2027-03-01", "2028-03-01"),
+                (10, "end_date", "2027-04-30", "2028-04-30"),
+                (10, "headcount", "2", "3"),
+            ],
+        ),
     ],
-    ids=["shift", "extension", "fixed-deadline"],
+    ids=["shift", "extension", "fixed-deadline", "same-duration-and-headcount"],
 )
 def test_delivery_dates(
     english_plan: RequestDetail, message: str, expected: list[tuple[int, str, str, str]]

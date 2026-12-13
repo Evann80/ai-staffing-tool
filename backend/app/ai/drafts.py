@@ -92,8 +92,9 @@ Keep an approximate month as a date with day=null so the reviewer can clarify it
 For other unclear targets or unsupported changes return an empty edits list.
 Never silently drop part of a requested change.
 Choose the date operation separately for each affected phase:
-- Moving a phase while keeping its duration moves BOTH dates. Use shift alone with
-  the signed offset or new start date. Leave start_date and end_date null.
+- Same duration means BOTH dates move. Put the new start date or signed offset in
+  shift, even when the user gives a start date alongside a new headcount or effort.
+  Leave start_date and end_date null. Keep the requested staffing edits on this line.
 - An extension or shortening with the same start changes end_date alone.
 - Moving the start while keeping the deadline changes start_date alone.
 Treat a delayed start as a shift unless the user fixes the end of that phase.
