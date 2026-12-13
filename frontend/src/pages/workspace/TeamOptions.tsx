@@ -1,15 +1,18 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { RequestLine, StaffingOption, StaffingOptions } from "../../types";
 import { Spark } from "../request/RequestUi";
 import { type Actions, AiBadge, link, period, primary } from "./common";
-import { selectedTeam } from "./comparison";
+import { selectedTeam, teamsWithPerson } from "./comparison";
 import { Person } from "./Person";
 import { hasProposal } from "./plan";
 import { timeline } from "./timeline";
 
 const markers = ["bg-[#5587d6]", "bg-[#d58c35]", "bg-[#3d997a]", "bg-[#976cc3]", "bg-[#c76c73]"];
 
+export type TeamLookup = { personId: number; showTeams: () => void };
+
 type Props = {
+  lookup?: TeamLookup;
   userId: number;
   line: RequestLine;
   data: StaffingOptions;
@@ -62,9 +65,54 @@ function Schedule({ line, team, colours }: {
 }
 
 export function TeamOptions(props: Props) {
-  const { data, line } = props;
+  const { data, line, lookup } = props;
   const [selected, setSelected] = useState(data.options[0]);
   const option = selectedTeam(selected, data.options);
+  const details = useRef<HTMLDivElement>(null);
+
+  function inspect(team: StaffingOption) {
+    setSelected(team);
+    lookup?.showTeams();
+    // Stacked options can put the selected schedule several screens below a tap.
+    if (lookup || window.innerWidth < 640) {
+      requestAnimationFrame(() => {
+        const panel = details.current;
+        if (!panel) return;
+        panel.focus({ preventScroll: true });
+        if (panel.getBoundingClientRect().top > window.innerHeight / 2) panel.scrollIntoView();
+      });
+    }
+  }
+
+  if (lookup) {
+    const matches = teamsWithPerson(data.options, lookup.personId);
+    return (
+      <div className="surface space-y-3 p-4 text-sm">
+        {matches.length ? (
+          <>
+            <h3 className="font-semibold">Teams with {matches[0].slots[0].full_name}</h3>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {matches.map(({ team, slots }) => (
+                <button key={team.key} className="rounded-lg border border-input p-3 text-left hover:border-action hover:bg-action-tint"
+                  onClick={() => inspect(team)}>
+                  <span className="block font-semibold text-action">Review team {team.key} →</span>
+                  <span className="text-[13px] text-muted">{team.coverage_pct}% of the need covered</span>
+                  {slots.map((slot) => (
+                    <span key={slot.start_date} className="mt-1 block font-mono text-xs">{period(slot, true)} · {slot.fte} FTE</span>
+                  ))}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <p>No suggested team includes this person.</p>
+            <button className={link} onClick={lookup.showTeams}>View all team options →</button>
+          </>
+        )}
+      </div>
+    );
+  }
 
   // The same colours follow each person across options, even after re-ranking.
   const colours = new Map<number, string>();
@@ -81,7 +129,7 @@ export function TeamOptions(props: Props) {
         {data.options.map((team, index) => {
           const person = line.headcount === 1 && team.assignments.length === 1 ? team.assignments[0] : null;
           return (
-            <button key={team.key} aria-pressed={option === team} onClick={() => setSelected(team)}
+            <button key={team.key} aria-pressed={option === team} onClick={() => inspect(team)}
               className="group @container flex min-w-0 flex-col gap-2.5 rounded-xl border border-input bg-surface p-3.5 text-left text-sm hover:border-action/60 aria-pressed:border-action aria-pressed:bg-action-tint aria-pressed:ring-1 aria-pressed:ring-action">
               <span className="flex w-full flex-wrap items-center justify-between gap-1">
                 <span className="inline-flex items-center gap-2 font-semibold">
@@ -107,7 +155,9 @@ export function TeamOptions(props: Props) {
         })}
       </div>
       {option ? (
-        <TeamDetails key={option.key} {...props} option={option} />
+        <div ref={details} tabIndex={-1} className="scroll-mt-4 rounded-[15px]">
+          <TeamDetails key={option.key} {...props} option={option} />
+        </div>
       ) : (
         <p role="status" className="text-sm text-needs-info">Your selected team has changed. Choose an option to review it again.</p>
       )}

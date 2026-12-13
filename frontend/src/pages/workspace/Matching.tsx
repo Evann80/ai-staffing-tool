@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ConflictError } from "../../api";
 import { useApi } from "../../layout/useApi";
 import type { Conflict, RequestLine, StaffingOptions } from "../../types";
@@ -7,7 +7,7 @@ import {
   type Actions, coverage, Failure, levels, link, messageOf, period, primary, secondary, volume,
 } from "./common";
 import { FindPerson } from "./FindPerson";
-import { TeamOptions } from "./TeamOptions";
+import { TeamOptions, type TeamLookup } from "./TeamOptions";
 import { plannedPeople } from "./plan";
 
 type LineProps = Actions & { line: RequestLine; clearProposalError?: () => void };
@@ -16,9 +16,10 @@ type OptionsProps = LineProps & {
   remote: boolean;
   readOnly: boolean;
   browse: () => void;
+  lookup?: TeamLookup;
 };
 
-function Options({ userId, save, line, remote, readOnly, browse, clearProposalError }: OptionsProps) {
+function Options({ userId, save, line, remote, readOnly, browse, lookup, clearProposalError }: OptionsProps) {
   const base = `/lines/${line.line_id}/options`;
   const path = `${base}?include_remote=${remote}`;
   // Keep the last review visible while comparing. Only read the saved preview before a manual action.
@@ -86,13 +87,13 @@ function Options({ userId, save, line, remote, readOnly, browse, clearProposalEr
                 {busy ? "Finding teams…" : empty || data?.issue ? "Retry search" : "Find teams"}
               </button>
             )}
-            {(empty || readOnly || failure) && <button className={link} onClick={browse}>Browse people →</button>}
+            {!lookup && (empty || readOnly || failure) && <button className={link} onClick={browse}>Browse people →</button>}
           </div>
         </div>
       )}
       {data && available && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2" hidden={!!lookup}>
             <h3 className="text-sm font-medium text-ink-soft">
               {readOnly ? "Team preview" : line.headcount === 1 ? "Select an option to review the fit" : "Choose a team to see its schedule"}
             </h3>
@@ -102,10 +103,10 @@ function Options({ userId, save, line, remote, readOnly, browse, clearProposalEr
               </button>
             )}
           </div>
-          {!data.ai && !busy && compared && !failure && (
+          {!lookup && !data.ai && !busy && compared && !failure && (
             <p role="status" className="text-[13px] text-muted">No recommendation available. You can still choose a team based on skills and availability.</p>
           )}
-          <TeamOptions userId={userId} line={line} data={data} busy={busy} remote={remote} save={readOnly ? undefined : save} />
+          <TeamOptions lookup={lookup} userId={userId} line={line} data={data} busy={busy} remote={remote} save={readOnly ? undefined : save} />
         </>
       )}
     </section>
@@ -123,9 +124,20 @@ export function Matching({ region, awaitingInfo, conflict, clearPeriod, ...optio
   const { line } = options;
   const [remote, setRemote] = useState(false);
   const [people, setPeople] = useState(!!conflict);
+  const [selected, setSelected] = useState<number>();
+  const teamTab = useRef<HTMLButtonElement>(null);
   const complete = !line.missing_fields.length;
   const multiple = line.headcount !== 1;
   const { proposed, names } = plannedPeople(line);
+
+  function showTeams() {
+    setPeople(false);
+    teamTab.current?.focus();
+  }
+
+  const lookup = people && multiple && !conflict && selected !== undefined
+    ? { personId: selected, showTeams }
+    : undefined;
   return (
     <div className="min-w-0 space-y-4">
       <div className="space-y-2">
@@ -163,7 +175,7 @@ export function Matching({ region, awaitingInfo, conflict, clearPeriod, ...optio
         <>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
             <div role="group" aria-label="Staffing method" className="inline-flex max-w-full rounded-[11px] bg-line-soft p-1">
-              <button className="segment" aria-pressed={!people} onClick={() => setPeople(false)}>
+              <button ref={teamTab} className="segment" aria-pressed={!people} onClick={showTeams}>
                 <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
                   <circle cx="7" cy="6" r="3" /><path d="M1.5 17v-1a5.5 4 0 0 1 11 0v1M13 3a3 3 0 0 1 0 6m2 3a4 4 0 0 1 3.5 4v1" />
                 </svg>
@@ -184,12 +196,13 @@ export function Matching({ region, awaitingInfo, conflict, clearPeriod, ...optio
           </div>
           {awaitingInfo && <p className="text-sm text-needs-info">Preview only. You can propose a team once the account lead clarifies this request.</p>}
           {/* Switching methods keeps a reviewed schedule. Changing remote permission invalidates it. */}
-          <div hidden={people}>
-            <Options key={String(remote)} {...options} remote={remote} readOnly={awaitingInfo} browse={() => setPeople(true)} />
-          </div>
           <div hidden={!people}>
             <FindPerson {...options} remote={remote} conflict={conflict} clearPeriod={clearPeriod}
-              showTeams={() => setPeople(false)} />
+              showTeams={showTeams} selected={selected} setSelected={setSelected} />
+          </div>
+          <div hidden={people && !lookup}>
+            <Options key={String(remote)} {...options} remote={remote} readOnly={awaitingInfo}
+              lookup={lookup} browse={() => setPeople(true)} />
           </div>
         </>
       )}

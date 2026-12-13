@@ -11,11 +11,12 @@ type PickerProps = Props & {
   conflict: Conflict | null;
   clearPeriod: () => void;
   showTeams: () => void;
+  selected?: number;
+  setSelected: (personId?: number) => void;
 };
 
-export function FindPerson({ conflict, clearPeriod, showTeams, ...props }: PickerProps) {
+export function FindPerson({ conflict, clearPeriod, showTeams, selected, setSelected, ...props }: PickerProps) {
   const [name, setName] = useState("");
-  const [selected, setSelected] = useState<number>();
   const searching = !!name.trim();
   const { data, error, retry } = useApi<PersonRef[]>(props.userId, searching ? "/people" : null);
   const matches = searchPeople(data ?? [], name);
@@ -23,7 +24,7 @@ export function FindPerson({ conflict, clearPeriod, showTeams, ...props }: Picke
 
   return (
     <section aria-label="Find a person" className="space-y-3 text-sm">
-      {multiple && (
+      {multiple && selected === undefined && (
         <p className="rounded-lg bg-ready-bg px-4 py-3 text-ready">
           This need has {props.line.headcount} seats. Check individual profiles here, then{" "}
           <button className="font-semibold underline underline-offset-2" onClick={showTeams}>choose a team</button> to staff them together.
