@@ -243,9 +243,15 @@ class Edit(Output):
 
     line_id: int
     source_quote: str = Field(description="Verbatim change instruction including the new values.")
-    shift: DateMention | Offset | None
-    start_date: DateMention | Offset | None
-    end_date: DateMention | Offset | None
+    shift: DateMention | Offset | None = Field(
+        description="New start date or offset for the same duration. Both boundaries move."
+    )
+    start_date: DateMention | Offset | None = Field(
+        description="New start when the end is fixed or separately specified. Null for a shift."
+    )
+    end_date: DateMention | Offset | None = Field(
+        description="New end for an extension, shortening or explicit range. Null for a shift."
+    )
     effort: Effort | None
     headcount: int | None
     headcount_delta: int | None

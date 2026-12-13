@@ -80,7 +80,7 @@ def conn() -> Mock:
 def detail() -> s.RequestDetail:
     line = s.RequestLine.model_construct(
         line_id=10,
-        label="Delivery",
+        label="Time series analysis delivery",
         start_date=date(2027, 3, 1),
         end_date=date(2027, 4, 30),
         fte=1.0,
@@ -89,7 +89,16 @@ def detail() -> s.RequestDetail:
         remote_ok=False,
         skills=[],
     )
-    scope = line.model_copy(update={"line_id": 11, "label": "Scoping"})
+    scope = line.model_copy(
+        update={
+            "line_id": 11,
+            "label": "Scoping phase",
+            "start_date": date(2027, 2, 1),
+            "end_date": date(2027, 2, 26),
+            "fte": 0.4,
+            "headcount": 1,
+        }
+    )
     return s.RequestDetail.model_construct(
         request_id=71, title="Forecasting", raw_text="Forecast grid load.", lines=[line, scope]
     )
@@ -437,7 +446,68 @@ def test_rejected_plan_keeps_usage_without_retry(conn, post, detail, audit, answ
 def test_extension_changes_end_only(conn, post, detail):
     post.return_value = reply({"edits": [edit(end_date=TWO_WEEKS, source_quote="two weeks")]})
     changes, _ = ai.plan_change(conn, detail, "Extend delivery two weeks.", TODAY)
-    assert [(c.field, c.after) for c in changes] == [("end_date", "2027-05-14")]
+    assert [(c.line_id, c.field, c.before, c.after) for c in changes] == [
+        (10, "end_date", "2027-04-30", "2027-05-14")
+    ]
+
+
+def test_fixed_deadline_changes_only_delivery_start(conn, post, detail):
+    text = "Start delivery on March 15, 2027 but keep the April 30 deadline. Leave discovery alone."
+    change = edit(source_quote=text, start_date=mention("March 15, 2027", 3, 15, 2027, "2027"))
+    post.return_value = reply({"edits": [change]})
+    changes, _ = ai.plan_change(conn, detail, text, TODAY)
+    assert [(c.line_id, c.field, c.before, c.after) for c in changes] == [
+        (10, "start_date", "2027-03-01", "2027-03-15")
+    ]
+
+
+def test_start_after_deadline_blocks_headcount_until_a_shift_is_requested(
+    conn, post, detail, audit
+):
+    text = (
+        "El trabajo previo se queda como estaba. Para la entrega necesitamos ahora tres "
+        "personas a partir del 1 de marzo del año que viene, con la misma duración."
+    )
+    start = mention("1 de marzo del año que viene", 3, 1, "next", "año que viene")
+    today = date(2027, 1, 15)
+    contract = date(2027, 3, 1), date(2027, 4, 30)
+    # A start-only edit would leave the end in 2027. Never silently reinterpret it.
+    wrong = edit(source_quote=text, headcount=3, start_date=start)
+    post.return_value = reply({"edits": [wrong]})
+    with pytest.raises(HTTPException) as error:
+        ai.plan_change(conn, detail, text, today, contract)
+    assert error.value.status_code == 422
+    assert "end precedes the start" in error.value.detail
+    assert detail.lines[0].headcount == 2
+    post.assert_awaited_once()
+    assert audit.call_args.args[1][-4:] == (320, 92, 0, False)
+
+    shift = edit(source_quote=text, headcount=3, shift=start)
+    post.return_value = reply({"edits": [shift]})
+    changes, _ = ai.plan_change(conn, detail, text, today, contract)
+    assert [(c.line_id, c.field, c.after) for c in changes] == [
+        (10, "start_date", "2028-03-01"),
+        (10, "end_date", "2028-04-30"),
+        (10, "headcount", "3"),
+    ]
+
+
+def test_conflicting_shift_and_boundary_reject_the_whole_plan(conn, post, detail, audit):
+    text = "Move scoping one week later and delay delivery by two weeks."
+    scope = edit(
+        line_id=11,
+        source_quote="Move scoping one week later",
+        shift={"quote": "one week", "amount": 1, "unit": "weeks"},
+    )
+    delivery = edit(source_quote="delay delivery by two weeks", shift=TWO_WEEKS, end_date=TWO_WEEKS)
+    post.return_value = reply({"edits": [scope, delivery]})
+    with pytest.raises(HTTPException) as error:
+        ai.plan_change(conn, detail, text, TODAY)
+    assert error.value.status_code == 422
+    assert "move the period or change its dates" in error.value.detail
+    post.assert_awaited_once()
+    audit.assert_called_once()
+    assert audit.call_args.args[1][-4:] == (320, 92, 0, False)
 
 
 def test_volume_and_location_changes_use_only_current_values(conn, post, detail):
