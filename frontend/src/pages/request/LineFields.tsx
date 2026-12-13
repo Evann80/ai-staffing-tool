@@ -111,7 +111,7 @@ export default function LineFields({ line, regions = [], skills = [], matches, m
           {!skills.length && !line.skills.length && <span className="text-muted">No skills available.</span>}
           {matches?.map((match) => match.matched_from && line.skills.some((s) => s.skill_id === match.skill_id) && (
             <span key={match.skill_id} className="text-xs text-muted">
-              “{match.matched_from}” matched to <strong className="font-semibold text-ink-soft">{match.name}</strong>
+              “<bdi>{match.matched_from}</bdi>” matched to <strong className="font-semibold text-ink-soft">{match.name}</strong>
             </span>
           ))}
         </div>

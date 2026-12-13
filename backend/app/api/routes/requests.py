@@ -1,8 +1,8 @@
 """Staffing request queues, request pages and account lead actions."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, BackgroundTasks
 
-from app import access, db, request_actions, requests_data
+from app import access, db, request_actions, requests_data, suggestions
 from app.api.identity import UserId
 from app.api.schemas import (
     AnswerIn,
@@ -37,10 +37,13 @@ def list_requests(user_id: UserId, queue: Queue = "open") -> RequestList:
 
 
 @router.post("/requests", status_code=201)
-def create_request(body: NewRequestIn, user_id: UserId) -> RequestStatusChange:
+def create_request(
+    tasks: BackgroundTasks, body: NewRequestIn, user_id: UserId
+) -> RequestStatusChange:
     """Submit a request with the lines checked by its account lead.
 
     Args:
+        tasks: Prepare suggestions after a complete submission.
         body: Reviewed title, original text, customer, engagement and lines.
         user_id: Account lead responsible for the customer.
 
@@ -52,7 +55,9 @@ def create_request(body: NewRequestIn, user_id: UserId) -> RequestStatusChange:
     """
     with db.connect() as conn:
         access.require_role(conn, user_id, "account_lead")
-        return request_actions.create(conn, user_id, body)
+        result = request_actions.create(conn, user_id, body)
+        suggestions.schedule(conn, tasks, result)
+        return result
 
 
 @router.get("/requests/{request_id}")
@@ -75,10 +80,13 @@ def get_request(request_id: int, user_id: UserId) -> RequestDetail:
 
 
 @router.post("/requests/{request_id}/answers")
-def answer_question(request_id: int, body: AnswerIn, user_id: UserId) -> RequestStatusChange:
+def answer_question(
+    tasks: BackgroundTasks, request_id: int, body: AnswerIn, user_id: UserId
+) -> RequestStatusChange:
     """Answer a question by completing one or more lines in one transaction.
 
     Args:
+        tasks: Prepare suggestions once no fields are missing.
         request_id: Request awaiting information.
         body: Fields completed on each line and an optional note.
         user_id: The customer's account lead.
@@ -92,7 +100,9 @@ def answer_question(request_id: int, body: AnswerIn, user_id: UserId) -> Request
     """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "account_lead")
-        return request_actions.answer(conn, request_id, user_id, body)
+        result = request_actions.answer(conn, request_id, user_id, body)
+        suggestions.schedule(conn, tasks, result)
+        return result
 
 
 @router.post("/requests/{request_id}/cancel")

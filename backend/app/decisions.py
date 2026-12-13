@@ -3,7 +3,7 @@
 from fastapi import HTTPException
 from psycopg import Connection
 
-from app import access, flow, planning
+from app import access, flow, planning, suggestions
 from app.api import schemas as s
 
 
@@ -78,7 +78,7 @@ def propose_team(
         option_key: Key from the reviewed options. A fix already specifies its team.
 
     Raises:
-        HTTPException: 422 for an unknown option or 409 for an empty team.
+        HTTPException: 422 for an unknown option or 409 for an empty or outdated team.
     """
     line_id = payload["line_id"]
     summary = "Proposed a replacement for the conflicting dates"
@@ -87,6 +87,8 @@ def propose_team(
         option = next((o for o in payload["options"] if o["key"] == option_key), None)
         if option is None:
             raise HTTPException(422, "Select an available staffing option.")
+        if not suggestions.is_current(conn, payload):
+            raise HTTPException(409, "Availability changed. Generate fresh options.")
         summary = f"Proposed {option['title']}"
         team = option["assignments"]
         if payload.get("include_remote"):
