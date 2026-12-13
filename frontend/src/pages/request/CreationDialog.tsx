@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from "react";
+import CalendarFilter from "../CalendarFilter";
+import { SearchMenu } from "../SearchMenu";
 import { api } from "../../api";
 import { useApi } from "../../layout/useApi";
 import type { Contract, Country, Customer, NewContractIn, NewCustomerIn } from "../../types";
@@ -16,9 +18,12 @@ type Props = {
 export default function CreationDialog(props: Props) {
   const { kind, userId, onCreated, onClose } = props;
   const countries = useApi<Country[]>(userId, kind === "customer" ? "/countries" : null);
+  const [country, setCountry] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const canSave = !saving && (kind === "contract" || Boolean(countries.data?.length));
+  const canSave = !saving && (kind === "contract" ? !!start && !!end : !!country);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -31,14 +36,14 @@ export default function CreationDialog(props: Props) {
       if (props.kind === "contract") {
         const body: NewContractIn = {
           name, value_eur: String(fields.get("value_eur")),
-          start_date: String(fields.get("start_date")), end_date: String(fields.get("end_date")),
+          start_date: start, end_date: end,
         };
         const path = `/customers/${props.customer.customer_id}/contracts`;
         const contract = await api<Contract>(userId, path, body);
         onCreated(contract.contract_id);
       } else {
         const body: NewCustomerIn = {
-          name, industry: String(fields.get("industry")), country_code: String(fields.get("country_code")),
+          name, industry: String(fields.get("industry")), country_code: country,
         };
         const customer = await api<Customer>(userId, "/customers", body);
         onCreated(customer.customer_id);
@@ -68,21 +73,29 @@ export default function CreationDialog(props: Props) {
             {kind === "contract" ? "Contract name" : "Customer name"}
             <input className={input} name="name" maxLength={200} required />
           </label>
-          {props.kind === "contract" ? <ContractFields /> : (
+          {props.kind === "contract" ? (
+            <>
+              <label className={label}>
+                Value (€)
+                <input className={input} name="value_eur" type="number" min="0.01" max="9999999999.99" step="0.01" required />
+              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <CalendarFilter kind="day" field="Start date" required value={start} onChange={setStart} />
+                <CalendarFilter kind="day" field="End date" required value={end} min={start} onChange={setEnd} />
+              </div>
+            </>
+          ) : (
             <>
               <label className={label}>
                 Industry
                 <input className={input} name="industry" maxLength={200} required />
               </label>
-              <label className={label}>
+              <div className={label}>
                 Country
-                <select className={input} name="country_code" defaultValue="" required disabled={!countries.data?.length}>
-                  <option value="" disabled>{countries.loading ? "Loading…" : "Choose a country"}</option>
-                  {countries.data?.map((country) => (
-                    <option key={country.country_code} value={country.country_code}>{country.name}</option>
-                  ))}
-                </select>
-              </label>
+                <SearchMenu label="Country" searchLabel="Search countries" value={country} onSelect={setCountry}
+                  placeholder={countries.loading ? "Loading…" : "Choose a country"}
+                  options={(countries.data ?? []).map((item) => ({ value: item.country_code, label: item.name, code: item.country_code }))} />
+              </div>
               {countries.error && <LoadError message={countries.error} retry={countries.retry} />}
             </>
           )}
@@ -98,29 +111,5 @@ export default function CreationDialog(props: Props) {
         </fieldset>
       </form>
     </dialog>
-  );
-}
-
-function ContractFields() {
-  const [start, setStart] = useState("");
-
-  return (
-    <>
-      <label className={label}>
-        Value (€)
-        <input className={input} name="value_eur" type="number" min="0.01" max="9999999999.99" step="0.01" required />
-      </label>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className={label}>
-          Start date
-          <input className={input} name="start_date" type="date" required value={start}
-            onChange={(event) => setStart(event.target.value)} />
-        </label>
-        <label className={label}>
-          End date
-          <input className={input} name="end_date" type="date" required min={start} />
-        </label>
-      </div>
-    </>
   );
 }

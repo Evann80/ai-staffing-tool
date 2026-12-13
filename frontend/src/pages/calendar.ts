@@ -7,6 +7,13 @@ export function monthLabel(iso: string) {
   return fullMonth.format(new Date(iso));
 }
 
+/** Reject dates that JavaScript would silently roll into the next month. */
+export function validDay(iso: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso.startsWith("0000")) return false;
+  const date = new Date(iso);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso;
+}
+
 // API values are calendar dates. Use UTC throughout so daylight saving never moves a cell.
 function daysInMonth(date: Date) {
   const end = new Date(date);

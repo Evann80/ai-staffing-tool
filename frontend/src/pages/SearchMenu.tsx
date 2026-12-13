@@ -1,4 +1,5 @@
 import { type ReactNode, useId, useRef, useState } from "react";
+import { positionMenu } from "../layout/positionMenu";
 import { Avatar } from "../layout/icons";
 import { matchingOptions, type FilterOption } from "./search";
 
@@ -13,22 +14,11 @@ type Props = {
   children?: ReactNode;
   title?: string;
   avatars?: boolean;
+  searchLabel?: string;
 };
 
-// The skill picker can wrap to the bottom or right edge of the viewport.
-function keepInView(menu: HTMLDivElement | null) {
-  if (!menu) return;
-  const { top, right, bottom } = menu.getBoundingClientRect();
-  const overflow = right - document.documentElement.clientWidth + 12;
-  if (overflow > 0) menu.style.left = `-${overflow}px`;
-  if (bottom > window.innerHeight && top > window.innerHeight / 2) {
-    menu.style.top = "auto";
-    menu.style.bottom = "calc(100% + 0.5rem)";
-  }
-}
-
 /** Queue filters toggle multiple values. Form fields close after a single choice. */
-export function SearchMenu({ id, label, placeholder, options, value, onSelect, className = "field", children, title, avatars }: Props) {
+export function SearchMenu({ id, label, placeholder, options, value, onSelect, className = "field", children, title, avatars, searchLabel }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
   const listId = useId();
   const [open, setOpen] = useState(false);
@@ -37,7 +27,7 @@ export function SearchMenu({ id, label, placeholder, options, value, onSelect, c
   const multiple = typeof value === "object";
   const choice = options.find((item) => item.value === value);
   const selected = choice?.detail ? `${choice.label} · ${choice.detail}` : choice?.label ?? placeholder;
-  const search = `Search ${label.toLowerCase()}s`;
+  const search = searchLabel ?? `Search ${label.toLowerCase()}s`;
   const choices = multiple ? [{ value: "", label: placeholder }, ...options] : options;
   const rows = query.trim() ? matchingOptions(options, query) : choices;
 
@@ -85,7 +75,7 @@ export function SearchMenu({ id, label, placeholder, options, value, onSelect, c
         </svg>
       </button>
       {open && (
-        <div ref={keepInView} className="absolute top-full left-0 z-30 mt-2 w-full min-w-[min(18rem,92vw)] rounded-[15px] border border-line bg-surface p-2 font-normal shadow-[0_8px_30px_#3823091c]">
+        <div ref={positionMenu} className="absolute top-full left-0 z-30 mt-2 w-full min-w-[min(18rem,92vw)] rounded-[15px] border border-line bg-surface p-2 font-normal shadow-[0_8px_30px_#3823091c]">
           <div className="flex items-center gap-2 rounded-lg border border-input bg-white px-3 text-muted focus-within:border-action">
             <svg aria-hidden="true" width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6">
               <circle cx="7.5" cy="7.5" r="5.5" /><path d="m12 12 4 4" strokeLinecap="round" />
@@ -97,7 +87,7 @@ export function SearchMenu({ id, label, placeholder, options, value, onSelect, c
               value={query} onChange={(event) => { setQuery(event.target.value); setActive(0); }}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing) return;
-                if (event.key === "Escape") close();
+                if (event.key === "Escape") { event.stopPropagation(); close(); }
                 else if (event.key === "Enter") choose(active);
                 else if (event.key === "ArrowDown") setActive(Math.max(0, Math.min(active + 1, rows.length - 1)));
                 else if (event.key === "ArrowUp") setActive(Math.max(active - 1, 0));

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { formatDate } from "../src/layout/format.ts";
-import { calendarPage, monthLabel, moveCursor } from "../src/pages/calendar.ts";
+import { calendarPage, monthLabel, moveCursor, validDay } from "../src/pages/calendar.ts";
 
 test("the triggers and calendar headings use English calendar dates", () => {
   assert.equal(formatDate("2026-12-11"), "11 Dec 2026");
@@ -26,6 +26,14 @@ test("day grids start on Monday and include leap days only in leap years", () =>
   assert.equal(sunday.firstColumn, 7);
   assert.equal(sunday.cells.length, 28);
   assert.equal(calendarPage("day", "2027-02-01").firstColumn, 1);
+});
+
+test("typed calendar days reject truncated values, rollover and invalid months", () => {
+  for (const value of ["", "0000-01-01", "2027-02-29", "2028-04-31", "2027-03", "2027-13-01"]) {
+    assert.equal(validDay(value), false);
+  }
+  assert.equal(validDay("2028-02-29"), true);
+  assert.equal(validDay("2027-05-01"), true);
 });
 
 test("day navigation crosses weeks and years and clamps at month end", () => {

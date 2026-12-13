@@ -5,6 +5,7 @@ import { api } from "../api";
 import type {
   Analysis, AnalyzeIn, Contract, Customer, DraftLine, NewRequestIn, Region, RequestStatusChange, Skill,
 } from "../types";
+import { ConfirmDialog } from "./request/ConfirmDialog";
 import CreationDialog from "./request/CreationDialog";
 import { SearchMenu } from "./SearchMenu";
 import { draftWarning, selectedContractId } from "./request/intake";
@@ -45,6 +46,7 @@ function NewRequest({ userId }: { userId: number }) {
   const [customer, setCustomer] = useState("");
   const [contract, setContract] = useState("");
   const [creating, setCreating] = useState<"customer" | "contract" | null>(null);
+  const [replacing, setReplacing] = useState(false);
   const [delivery, setDelivery] = useState(true);
   const [text, setText] = useState("");
   const [title, setTitle] = useState("");
@@ -72,7 +74,6 @@ function NewRequest({ userId }: { userId: number }) {
 
   async function analyze() {
     if (!ready || busy) return;
-    if (lines.length && !window.confirm("Replace your title and lines with a new analysis?")) return;
     setBusy("analyze");
     setAnalysisError("");
     setSubmitError("");
@@ -156,13 +157,13 @@ function NewRequest({ userId }: { userId: number }) {
                 placeholder={customers.data.length ? "Choose a customer" : "No customers yet"}
                 options={customers.data.map((item) => ({ value: String(item.customer_id), label: item.name }))} />
             </div>
-            <label className={`${label} min-w-0 flex-[1_1_145px]`}>
+            <div role="group" aria-label="Engagement" className={`${label} min-w-0 flex-[1_1_160px]`}>
               Engagement
-              <select className={input} value={delivery ? "delivery" : "pre_sales"} onChange={(e) => setDelivery(e.target.value === "delivery")}>
-                <option value="delivery">Delivery</option>
-                <option value="pre_sales">Pre-sales</option>
-              </select>
-            </label>
+              <div className="grid min-h-[42px] grid-cols-2 rounded-[10px] bg-line-soft p-1">
+                <button type="button" aria-pressed={delivery} className="segment" onClick={() => setDelivery(true)}>Delivery</button>
+                <button type="button" aria-pressed={!delivery} className="segment" onClick={() => setDelivery(false)}>Pre-sales</button>
+              </div>
+            </div>
             {delivery && <div className={`${label} min-w-0 basis-full`}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <label htmlFor="contract">Contract</label>
@@ -187,7 +188,7 @@ function NewRequest({ userId }: { userId: number }) {
                 Enter manually
               </button>
             )}
-            <button type="button" className={lines.length ? secondary : primary} disabled={!ready} onClick={analyze}>
+            <button type="button" className={lines.length ? secondary : primary} disabled={!ready} onClick={() => lines.length ? setReplacing(true) : void analyze()}>
               <Spark /> {busy === "analyze" ? "Drafting…" : lines.length || analysisError ? "Draft again" : "Draft with Mistral"}
             </button>
           </div>
@@ -233,11 +234,11 @@ function NewRequest({ userId }: { userId: number }) {
                     {missing > 0 && (
                       <span className="text-xs font-medium text-needs-info">ⓘ {missing} {missing === 1 ? "field" : "fields"} missing</span>
                     )}
-                    {source === value && !missing && <span className="text-xs font-medium text-confirmed">✓ Complete</span>}
+                    {!missing && <span className="text-xs font-medium text-confirmed">✓ Complete</span>}
                     {lines.length > 1 && <button type="button" className={textButton} aria-label={`Remove need ${index + 1}`}
                       onClick={() => setLines(lines.filter((_, i) => i !== index))}>Remove</button>}
                   </div>
-                  {source?.source_quote && <p className="text-[13px] text-muted italic">From your text: “<bdi>{source.source_quote}</bdi>”</p>}
+                  {source?.source_quote && <p className="text-[13px] text-muted italic">From your text · “<bdi>{source.source_quote}</bdi>”</p>}
                   <LineFields {...options} mode="request" line={value} matches={source?.skills} onChange={update} />
                   {missing > 0 && source?.question && (
                     <div className="flex items-start gap-3 rounded border border-[#ffdccf] bg-[#fff7f3] px-3.5 py-3 font-medium">
@@ -251,11 +252,11 @@ function NewRequest({ userId }: { userId: number }) {
             <div className={`${card} flex flex-wrap items-center justify-between gap-4 px-5 py-4`}>
               <button type="button" className={secondary} onClick={() => setLines([...lines, emptyLine()])}>+ Add need</button>
               {incomplete ? (
-                <span role="status" className="rounded bg-needs-info-bg px-3 py-2 text-[13px] text-needs-info">
+                <span role="status" className="flex-1 basis-60 rounded bg-needs-info-bg px-3 py-2 text-[13px] text-needs-info">
                   <strong className="font-semibold">Missing details.</strong> You can submit now and answer later.
                 </span>
-              ) : <span className="text-[13px] text-muted">Once complete, your request will be matched automatically. A staffing manager reviews the options.</span>}
-              <button className={`${primary} min-h-10 px-4`} type="submit" disabled={!ready}>
+              ) : <span className="flex-1 basis-60 text-[13px] text-muted">Matching starts after submission. A staffing manager reviews the teams.</span>}
+              <button className={`${primary} min-h-10 px-4 max-sm:w-full`} type="submit" disabled={!ready}>
                 {busy === "submit" ? "Submitting…" : "Submit request"}
               </button>
             </div>
@@ -268,6 +269,11 @@ function NewRequest({ userId }: { userId: number }) {
   return (
     <>
       {requestForm}
+      {replacing && (
+        <ConfirmDialog title="Replace the current draft?" action="Draft again"
+          detail="A new analysis will replace the request title, needs and any edits you made."
+          onConfirm={analyze} onClose={() => setReplacing(false)} />
+      )}
       {creating === "customer" && (
         <CreationDialog kind="customer" userId={userId} onClose={() => setCreating(null)}
           onCreated={(id) => {

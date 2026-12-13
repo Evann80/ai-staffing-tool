@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { api } from "../api";
 import type { AnswerIn, Region, RequestDetail, RequestStatusChange } from "../types";
+import { ConfirmDialog } from "./request/ConfirmDialog";
 import { ChangePlan, RequestBody } from "./request/RequestActions";
 import RequestActivity from "./request/RequestActivity";
 import RequestCoverage, { CoverageBadge } from "./request/RequestCoverage";
@@ -21,6 +22,7 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
   const detail = useApi<RequestDetail>(userId, `/requests/${id}`);
   const regions = useApi<Region[]>(userId, "/regions");
   const [notice, setNotice] = useState("");
+  const [cancelling, setCancelling] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [saving, setSaving] = useState<"answers" | "cancel" | null>(null);
   const [error, setError] = useState("");
@@ -33,7 +35,6 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
 
   async function save(action: "answers" | "cancel", answer?: AnswerIn) {
     if (saving || planning) return;
-    if (action === "cancel" && !window.confirm("Cancel this request and release its assignments? This cannot be undone.")) return;
     setNotice("");
     setSaving(action);
     setError("");
@@ -106,8 +107,13 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
         retryRegions={regions.retry} saving={saving} onSend={(body) => save("answers", body)}>
         {planning && <ChangePlan userId={userId} request={request} onDone={reload} onClose={() => setPlanning(false)} />}
         <RequestCoverage userId={userId} request={request} regions={regions.data ?? []} />
+        {cancelling && (
+          <ConfirmDialog title="Cancel this request?" action="Cancel request"
+            detail={`Cancelling “${request.title}” releases all its assignments. This cannot be undone.`}
+            onConfirm={() => save("cancel")} onClose={() => setCancelling(false)} />
+        )}
         {active && !planning && (
-          <button disabled={!!saving} className={`${textButton} self-start text-muted hover:text-conflict`} onClick={() => save("cancel")}>
+          <button disabled={!!saving} className={`${textButton} self-start text-muted hover:text-conflict`} onClick={() => setCancelling(true)}>
             {saving === "cancel" ? "Cancelling…" : "Cancel request"}
           </button>
         )}

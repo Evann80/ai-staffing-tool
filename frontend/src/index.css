@@ -59,7 +59,7 @@
     @apply outline-2 outline-offset-2 outline-action;
   }
 
-  button:enabled, summary, select:enabled {
+  button:enabled, summary {
     cursor: pointer;
   }
 
@@ -113,8 +113,18 @@
   .field {
     @apply min-h-[42px] min-w-0 rounded-lg border border-input bg-white px-2.5 text-sm font-normal text-ink disabled:bg-page disabled:text-muted;
   }
+  .counter {
+    @apply grid size-7 shrink-0 place-items-center rounded-md text-base font-medium text-action hover:bg-action-tint disabled:bg-transparent disabled:text-input;
+  }
+  input[type="number"] {
+    appearance: textfield;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    appearance: none;
+  }
   .segment {
-    @apply flex min-h-9 min-w-0 items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-muted hover:text-ink aria-pressed:bg-surface aria-pressed:text-action aria-pressed:shadow-sm sm:text-sm;
+    @apply flex min-h-9 min-w-0 items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-ink-soft hover:text-ink aria-pressed:bg-surface aria-pressed:text-action aria-pressed:shadow-sm sm:text-sm;
   }
   .segment svg {
     @apply shrink-0 max-sm:hidden;

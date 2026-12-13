@@ -5,6 +5,7 @@ import type {
   AnswerIn, LineAnswerIn, PlanChangeDraft, ProposalOutcome, Region, RequestDetail,
   RequestLine, Skill,
 } from "../../types";
+import { SearchMenu } from "../SearchMenu";
 import { Discussion, MissingDetails } from "./Discussion";
 import LineFields, { inputSkills, type LineValues } from "./LineFields";
 import {
@@ -260,17 +261,18 @@ export function ChangePlan({ userId, request, onDone, onClose }: Props & { onDon
           <fieldset disabled={!!busy} className="flex min-w-0 flex-col gap-3.5">
             {manual ? (
               <>
-                <label className={label}>
+                <div className={label}>
                   Which need changed?
-                  <select className={input} value={line.line_id} onChange={(e) => {
-                    const next = request.lines[e.target.selectedIndex];
-                    setLine(next);
-                    setEdited(next);
-                    setError("");
-                  }}>
-                    {request.lines.map((item) => <option key={item.line_id} value={item.line_id}>{item.label}</option>)}
-                  </select>
-                </label>
+                  <SearchMenu label="Need" placeholder="Choose a need" value={String(line.line_id)}
+                    options={request.lines.map((item) => ({ value: String(item.line_id), label: item.label }))}
+                    onSelect={(value) => {
+                      const next = request.lines.find((item) => item.line_id === Number(value));
+                      if (!next) return;
+                      setLine(next);
+                      setEdited(next);
+                      setError("");
+                    }} />
+                </div>
                 <LineFields mode="plan" line={edited} onChange={setEdited} />
               </>
             ) : (
