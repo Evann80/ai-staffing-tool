@@ -1,3 +1,4 @@
+import { useNavigation } from "../layout/AppLayout";
 import { useApi } from "../layout/useApi";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
@@ -31,6 +32,12 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ message: string; optionLine?: number }>();
   const [notice, setNotice] = useState("");
+
+  const { setRequestLead } = useNavigation();
+  useEffect(() => {
+    setRequestLead(request?.account_lead);
+    return () => setRequestLead(undefined);
+  }, [setRequestLead, request]);
 
   // Keep the new task in reach after a choice, including when the plan stacks on mobile.
   useEffect(() => {

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { Link, useOutletContext, useSearchParams } from "react-router";
+import { useNavigation } from "../layout/AppLayout";
+import { Link, useSearchParams } from "react-router";
 import LoadError from "../layout/LoadError";
 import { Sunrise } from "../layout/icons";
 import RequestTable, { LeadRequests } from "../layout/RequestTable";
@@ -24,9 +25,10 @@ const leadFilters = [
 ] as const;
 
 const managerFilters = [
+  { id: "open", label: "In progress", color: "text-ink" },
   { id: "needs_info", label: "Needs info", color: "text-needs-info" },
   { id: "to_staff", label: "To staff", color: "text-ready" },
-  { id: "to_approve", label: "To approve", color: "text-proposed" },
+  { id: "to_approve", label: "To review", color: "text-proposed" },
   { id: "open_seats", label: "Open seats", color: "text-needs-info" },
   { id: "confirmed", label: "Confirmed", color: "text-confirmed" },
 ] as const;
@@ -37,7 +39,7 @@ function overview(counts: QueueCounts, manager: boolean) {
   if (manager) {
     return counts.conflicts
       ? `${counts.conflicts} ${counts.conflicts === 1 ? "request has" : "requests have"} a staffing conflict. Review before confirming.`
-      : "Find teams and review proposed assignments across all regions.";
+      : "Choose a request to staff a team or review a proposal.";
   }
   if (!counts.all) return "Describe the team you need to get started.";
   if (!counts.open) return "You have no open requests.";
@@ -55,30 +57,18 @@ type FiltersProps = {
 
 function ManagerFilters({ counts, queue, onSelect }: FiltersProps) {
   return (
-    <>
-      <select aria-label="Staffing queue" className="field w-full sm:hidden" value={queue}
-        onChange={(e) => onSelect(e.target.value as Queue)}>
-        <option value="open">All open requests ({counts.open})</option>
-        {managerFilters.map(({ id, label }) => <option key={id} value={id}>{label} ({counts[id]})</option>)}
-      </select>
-      <div role="group" aria-label="Staffing queues" className="hidden gap-3 sm:grid sm:grid-cols-5">
-        {managerFilters.map(({ id, label, color }) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={id === queue}
-            onClick={() => onSelect(id === queue ? "open" : id)}
-            className="surface flex flex-col gap-1 px-3 py-3 text-left lg:px-5 lg:py-4 hover:border-action aria-pressed:border-action aria-pressed:bg-action-tint"
-          >
-            <span className={`text-[13px] font-medium ${color}`}>{label}</span>
-            <span className="font-mono text-2xl font-medium">{counts[id]}</span>
-            {id === "to_approve" && counts.conflicts > 0 && (
-              <span className="text-[12px] font-medium text-conflict">{counts.conflicts} with a conflict</span>
-            )}
-          </button>
-        ))}
-      </div>
-    </>
+    <div role="group" aria-label="Staffing queues" className="grid grid-cols-3 gap-2 sm:grid-cols-6 sm:gap-3">
+      {managerFilters.map(({ id, label, color }) => (
+        <button key={id} type="button" aria-pressed={id === queue} onClick={() => onSelect(id)}
+          className="surface flex flex-col items-start gap-1 px-2.5 py-3 text-left hover:border-action/60 aria-pressed:border-action aria-pressed:bg-action-tint aria-pressed:ring-1 aria-pressed:ring-action sm:px-3 lg:px-4">
+          <span className={`text-[13px] font-medium ${color}`}>{label}</span>
+          <span className="font-mono text-2xl font-medium">{counts[id]}</span>
+          {id === "to_approve" && counts.conflicts > 0 && (
+            <span className="text-xs font-medium text-conflict">{counts.conflicts} with a conflict</span>
+          )}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -119,16 +109,17 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
 
   const list = useApi<RequestList>(userId, `/requests?queue=${queue}`);
   const regions = useApi<Region[]>(userId, manager ? "/regions" : null);
-  const setOpenCount = useOutletContext<((count: number) => void) | null>();
+  const { setOpenCount } = useNavigation();
+  const query = params.get("q") ?? "";
   const counts = (list.data ?? list.previous)?.counts;
   const rows = list.loading || list.error ? undefined : list.data?.requests;
-  const visible = manager && rows ? visibleRequests(rows, selectedRegions, selectedLeads, latest) : rows;
-  const refined = manager && !!(selectedRegions.size || selectedLeads.size);
+  const visible = manager && rows ? visibleRequests(rows, selectedRegions, selectedLeads, latest, query) : rows;
+  const refined = manager && !!(selectedRegions.size || selectedLeads.size || query.trim());
   const toggleStart = () => update("sort", latest ? "" : "latest");
   const Filters = manager ? ManagerFilters : LeadFilters;
 
   useEffect(() => {
-    if (manager && counts) setOpenCount?.(counts.open);
+    if (manager && counts) setOpenCount(counts.open);
   }, [manager, counts, setOpenCount]);
 
   return (
@@ -155,7 +146,7 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h2 className="section-title">
-              {selected?.label ?? "All open requests"}{" "}
+              {queue === "open_seats" ? "Confirmed with gaps" : selected?.label ?? "In progress"}{" "}
               <span role="status" className="text-sm font-normal text-muted">
                 · {refined && visible ? `${visible.length} of ` : ""}{counts[queue]}
               </span>
@@ -166,7 +157,14 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
               </button>
             )}
           </div>
-          <div role="group" aria-label="Refine requests" className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+          <div role="group" aria-label="Refine requests" className="grid w-full grid-cols-2 gap-2 sm:flex sm:flex-wrap lg:w-auto">
+            <label className="field col-span-2 flex items-center gap-2 bg-surface! text-muted focus-within:ring-2 focus-within:ring-action sm:min-w-48 sm:flex-1">
+              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                <circle cx="8" cy="8" r="5.8" /><path d="m12.5 12.5 5.2 5.2" />
+              </svg>
+              <input type="search" aria-label="Search this queue by request, customer or lead" placeholder="Search this queue…"
+                className="min-w-0 flex-1 text-ink focus-visible:outline-none" value={query} onChange={(e) => update("q", e.target.value)} />
+            </label>
             <QueueFilter kind="region" values={selectedRegions} onToggle={(value) => update("region", value)}
               options={(regions.data ?? []).map(({ region_code, name }) => ({ value: region_code, code: region_code, label: name }))} />
             <QueueFilter kind="lead" values={selectedLeads} onToggle={(value) => update("lead", value)}
@@ -192,7 +190,14 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
           ) : queue === "all" ? "No requests yet. Create a new request to get started." : "No requests in this view."}
         </div>
       ) : manager ? (
-        <RequestTable requests={visible} manager regions={regions.data ?? []} today={today} latest={latest} toggleStart={toggleStart} />
+        <>
+          <RequestTable requests={visible} manager regions={regions.data ?? []} today={today} latest={latest} toggleStart={toggleStart} />
+          {queue === "open" && !!counts?.open_seats && (
+            <button type="button" className="text-action-link self-start" onClick={() => update("queue", "open_seats")}>
+              View confirmed requests with open seats →
+            </button>
+          )}
+        </>
       ) : <LeadRequests requests={visible} today={today} />)}
     </div>
   );

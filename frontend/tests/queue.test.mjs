@@ -11,6 +11,14 @@ function filter(list, regions, leads, latest = false) {
   return visibleRequests(list, new Set(regions), new Set(leads), latest);
 }
 
+test("search matches the request number, project, customer and account lead within the filtered queue", () => {
+  const request = { ...pilot, request_id: 43, title: "Pilot", customer: { name: "Rivière" }, account_lead: { user_id: 3, full_name: "Claire Vasseur" } };
+  const search = (query, region) => visibleRequests([request], new Set([region]), new Set(), false, query);
+  assert.deepEqual(search("claire #43 RIVIERE  pil", "FR"), [request]);
+  assert.deepEqual(search("claire", "NA"), []);
+  assert.deepEqual(search("unknown", "FR"), []);
+});
+
 test("filters intersect across regions and current owners, including multi-region needs", () => {
   assert.deepEqual(filter(rows, ["UKI"], ["3"]), [pilot]);
   assert.deepEqual(filter(rows, ["FR"], []), [demo, pilot]);

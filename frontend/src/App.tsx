@@ -33,10 +33,10 @@ export default function App() {
     localStorage.setItem(ROLE_KEY, current.id);
   }, [current.id]);
 
-  function switchLead(id: number) {
+  function switchLead(id: number, path = "/requests") {
     sessionStorage.setItem(LEAD_KEY, String(id));
     setLeadId(id);
-    navigate("/requests");
+    navigate(path);
   }
 
   if (meta.error) return <LoadError message={meta.error} retry={meta.retry} />;

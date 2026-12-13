@@ -99,7 +99,7 @@ function Question({ request, userId, save }: PanelProps) {
   const question = text ?? draft.data?.text ?? "";
   if (!editing) {
     return (
-      <button className="btn btn-secondary w-full text-action" onClick={() => { setEditing(true); setText(undefined); void draft.generate(); }}>
+      <button className={request.status === "needs_info" && !request.pending_question ? "btn btn-primary w-full" : "btn btn-secondary w-full text-action"} onClick={() => { setEditing(true); setText(undefined); void draft.generate(); }}>
         {request.pending_question ? "Send a follow-up" : "Ask account lead"}
       </button>
     );

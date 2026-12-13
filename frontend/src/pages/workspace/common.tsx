@@ -69,7 +69,10 @@ export function volume(line: RequestLine) {
   if (line.start_date && line.start_date === line.end_date && line.fte === 0.125) {
     return `${line.headcount ?? "?"} × 1 hour`;
   }
-  return `${line.headcount ?? "?"} × ${line.fte === 1 ? "1.0" : line.fte ?? "?"} FTE`;
+  if (line.headcount == null && line.fte == null) return "Volume pending";
+  if (line.headcount == null) return `Headcount pending · ${line.fte} FTE each`;
+  if (line.fte == null) return `${line.headcount} ${line.headcount === 1 ? "person" : "people"} · FTE pending`;
+  return `${line.headcount} × ${line.fte === 1 ? "1.0" : line.fte} FTE`;
 }
 
 export function coverage(staffing: Staffing) {

@@ -29,12 +29,10 @@ export function QueueFilter({ kind, values, options, onToggle }: Props) {
   const selected = values.size > 1 ? `${values.size} ${lead ? "account leads" : "regions"}` : names[0] ?? all;
   return (
     <SearchMenu label={label} placeholder={all} options={options} value={values} onSelect={onToggle}
-      title={names.join(", ") || all} avatars={lead}
+      title={values.size > 1 ? `${selected} · ${names.join(", ")}` : selected} avatars={lead}
       className={`min-h-[42px] rounded-[10px] border px-3 font-medium ${lead ? "sm:w-52" : "sm:w-44"} ${values.size ? "border-brand/40 bg-action-tint text-action" : "border-input bg-surface text-ink-soft"}`}>
       <FilterIcon lead={lead} />
-      <span className="flex-1 truncate">
-        {lead && values.size > 1 ? <>{values.size} <span className="hidden sm:inline">account </span>leads</> : selected}
-      </span>
+      <span className="min-w-0 flex-1 leading-tight wrap-anywhere sm:truncate">{selected}</span>
     </SearchMenu>
   );
 }

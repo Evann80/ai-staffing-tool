@@ -49,31 +49,33 @@ function attentionNotice(request: RequestSummary) {
           <path d="M8 2l6.5 11.5h-13z" strokeLinejoin="round" />
           <path d="M8 6.5v3M8 11.6h.01" strokeLinecap="round" />
         </svg>
-        {countLabel(request.conflict_count, "conflict")}
+        Resolve {countLabel(request.conflict_count, "conflict")}
       </span>
     );
   }
   if (request.pending_question) return <span className="text-needs-info">Awaiting reply</span>;
   if (request.last_event?.type === "question_answered") {
-    return <span className="text-ready">{request.status === "needs_info" ? "Reply received · details missing" : "Reply received"}</span>;
+    return <span className="text-ready">{request.status === "needs_info" ? "Check reply · details missing" : "Review reply"}</span>;
   }
   if (request.missing_fields.length) {
-    return <span className="text-needs-info">{request.missing_fields.join(", ")}</span>;
+    return <span className="text-needs-info">Clarify {request.missing_fields.join(", ").toLowerCase()}</span>;
   }
-  return null;
+  if (request.status === "ready_to_staff") return "Choose team";
+  if (request.status === "proposed") return "Review proposal";
+  if (request.status === "needs_info") return "Clarify details";
+  return request.open_seat_from ? "Fill gap" : "View team";
 }
 
 function Attention({ request }: { request: RequestSummary }) {
   const notice = attentionNotice(request);
   const gap = openWork(request);
-  if (!notice && !gap) return <span className="text-muted max-xl:hidden">—</span>;
   return (
-    <div className="space-y-1">
+    <span className="space-y-1">
       {notice}
       {gap && (
         <span className={`block text-[13px] ${request.status === "confirmed" ? "text-needs-info" : "text-muted"}`}>{gap}</span>
       )}
-    </div>
+    </span>
   );
 }
 
@@ -198,13 +200,13 @@ export default function RequestTable({ requests, manager = false, regions = [], 
             <th scope="col" aria-sort={manager ? (latest ? "descending" : "ascending") : undefined}>
               {manager ? (
                 <button type="button" className="hidden items-center gap-1 font-semibold text-action xl:inline-flex"
-                  onClick={toggleStart} aria-label={latest ? "Sort by earliest start" : "Sort by latest start"}>
+                  onClick={toggleStart} aria-label={latest ? "Starts · Sort by earliest start" : "Starts · Sort by latest start"}>
                   Starts <span aria-hidden="true">{latest ? "↓" : "↑"}</span>
                 </button>
               ) : "Starts"}
             </th>
-            {manager && <th scope="col" className="w-[16%]">Attention</th>}
             <th scope="col" className={manager ? "w-[18%]" : "w-[15%]"}>Status{manager && " & staffing"}</th>
+            {manager && <th scope="col" className="w-[17%]">Next step</th>}
             {!manager && <th scope="col">Staffing</th>}
             {!manager && <th scope="col" className="w-[21%]">Last updated</th>}
           </tr>
@@ -241,13 +243,20 @@ export default function RequestTable({ requests, manager = false, regions = [], 
                   <span className="font-sans text-muted xl:hidden">Starts · </span>
                   {date ? <time dateTime={date}>{formatDate(date)}</time> : <span className="text-needs-info">Missing</span>}
                 </td>
-                {manager && <td><Attention request={row} /></td>}
                 <td>
-                  <StatusBadge status={row.status} compact />
+                  <StatusBadge status={row.status} compact={!manager} />
                   {manager && row.status !== "cancelled" && (
-                    <span className="ml-2 text-[13px] xl:ml-0 xl:block"><StaffingBadge staffing={row.staffing} manager /></span>
+                    <span className="ml-2 text-[13px] xl:mt-1 xl:ml-0 xl:block"><StaffingBadge staffing={row.staffing} manager /></span>
                   )}
                 </td>
+                {manager && (
+                  <td>
+                    <span className="flex items-center justify-between gap-2 text-[13px] font-medium text-action">
+                      <span><Attention request={row} /></span>
+                      <span aria-hidden="true">→</span>
+                    </span>
+                  </td>
+                )}
                 {!manager && <td>{row.status === "cancelled" ? "—" : <StaffingBadge staffing={row.staffing} />}</td>}
                 {!manager && <td><LastUpdate request={row} today={today} /></td>}
               </tr>
