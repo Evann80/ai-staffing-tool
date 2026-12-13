@@ -67,3 +67,23 @@ def conn(test_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[psycopg.Con
     monkeypatch.setenv("MISTRAL_API_KEY", "")
     with psycopg.connect(test_url) as db, db.transaction(force_rollback=True):
         yield db
+
+
+@pytest.fixture
+def database(test_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[psycopg.Connection]:
+    """Allow real commits between HTTP calls and restore the seed after the test.
+
+    Args:
+        test_url: Connection string for the disposable database.
+        monkeypatch: Redirects the API to that database and disables live model calls.
+
+    Yields:
+        An autocommit connection for checking the effects of completed API calls.
+    """
+    monkeypatch.setenv("DATABASE_URL", test_url)
+    monkeypatch.setenv("MISTRAL_API_KEY", "")
+    with psycopg.connect(test_url, autocommit=True) as db:
+        try:
+            yield db
+        finally:
+            reset_and_load(db, generate(42, date(2026, 12, 11)))

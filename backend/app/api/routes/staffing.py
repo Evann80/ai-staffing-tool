@@ -182,6 +182,26 @@ def confirm_request(request_id: int, user_id: UserId) -> s.RequestStatusChange:
         return decisions.confirm(conn, request_id, user_id)
 
 
+@router.get("/requests/{request_id}/conflict-fix")
+def get_conflict_fix(request_id: int, user_id: UserId) -> suggestions.FixPreview:
+    """Read the current replacement without running a new search.
+
+    Args:
+        request_id: Request under review.
+        user_id: Staffing manager reviewing the conflict.
+
+    Returns:
+        A checked replacement, a preparation state, or null if no preview is pending.
+
+    Raises:
+        HTTPException: If the caller cannot review this request.
+    """
+    with db.connect() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        access.request_role(conn, user_id, request_id, "staffing_manager")
+        return suggestions.latest_fix(conn, request_id, user_id)
+
+
 @router.post("/requests/{request_id}/conflict-fix")
 def draft_conflict_fix(request_id: int, user_id: UserId) -> s.ConflictFixDraft:
     """Prepare a replacement for the first conflicting period.
@@ -199,8 +219,19 @@ def draft_conflict_fix(request_id: int, user_id: UserId) -> s.ConflictFixDraft:
     """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "staffing_manager")
+        flow.lock_request(conn, request_id)
+        current = suggestions.latest_fix(conn, request_id, user_id)
+        if isinstance(current, s.ConflictFixDraft):
+            return current
+        if current == "generating":
+            raise HTTPException(409, "A replacement is already being prepared.")
         version = flow.version(conn, request_id)
         payload = planning.propose_fix(conn, requests_data.detail(conn, request_id))
+        conn.execute(
+            """UPDATE proposals SET status='rejected'
+               WHERE request_id=%s AND user_id=%s AND kind='fix' AND status='pending'""",
+            (request_id, user_id),
+        )
         pid = flow.save(conn, request_id, user_id, "fix", payload, version)
         return s.ConflictFixDraft(proposal_id=pid, ai=None, **payload)
 

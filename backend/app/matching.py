@@ -369,6 +369,35 @@ def person_fit(conn: Connection, line_id: int, person_id: int, include_remote: b
     )
 
 
+def can_replace(
+    conn: Connection, line_id: int, person_id: int, start: date, end: date, fte: float
+) -> bool:
+    """Recheck only the saved replacement, without searching the candidate pool again.
+
+    Args:
+        conn: Connection reading current capacity, skills and leave.
+        line_id: Line under review.
+        person_id: Person suggested for this conflict.
+        start: First day of the gap.
+        end: Last day of the gap.
+        fte: Allocation needed on each working day.
+
+    Returns:
+        Whether the person still meets the line constraints and covers the entire gap.
+    """
+    line, pool, _ = _load(conn, line_id, False, start, end, person_id=person_id)
+    match = pool.get(person_id)
+    if not match:
+        return False
+    # A named lookup also returns people outside the region or below the required level.
+    if not line.remote_ok and match.candidate.person.region_code != line.region:
+        return False
+    if any(s.required and s.level < s.min_level for s in match.candidate.skill_matches):
+        return False
+    required = Decimal(str(fte))
+    return all(match.capacity.get(day, 0) >= required for day in line.days)
+
+
 def replacements(
     conn: Connection, line_id: int, start: date, end: date, fte: float
 ) -> list[Candidate]:

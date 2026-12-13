@@ -268,10 +268,16 @@ def propose_fix(conn: Connection, request: s.RequestDetail) -> dict:
                         **person.model_dump(), start_date=first, end_date=last, fte=a.fte
                     )
                 )
+    reason = (
+        "Keeping the same person on adjacent dates avoids an extra handover."
+        if replacement.person_id in adjacent
+        else "The other assignments stay in place."
+    )
     return {
         "line_id": line.line_id,
+        "conflict": gap.model_dump(mode="json"),
         "assignments": [a.model_dump(mode="json") for a in team],
         "changes": [c.model_dump(mode="json") for c in changes],
-        "rationale": f"{replacement.full_name} can cover the affected dates. "
-        "Other assignments stay in place.",
+        "rationale": f"{replacement.full_name} meets the skill requirements and has "
+        f"{old.fte:g} FTE available on every affected working day. {reason}",
     }

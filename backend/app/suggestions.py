@@ -1,13 +1,14 @@
-"""Prepare versioned staffing options for managers without reserving anyone."""
+"""Prepare versioned teams and conflict fixes without reserving anyone."""
 
 import logging
 from collections import defaultdict
+from typing import Literal
 
 from fastapi import BackgroundTasks, HTTPException
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from app import ai, db, flow, matching, requests_data
+from app import ai, db, flow, matching, planning, requests_data
 from app.api import schemas as s
 
 logger = logging.getLogger(__name__)
@@ -43,10 +44,10 @@ def build(
 def schedule(
     conn: Connection, tasks: BackgroundTasks, result: s.RequestStatusChange | s.ProposalOutcome
 ) -> None:
-    """Schedule one calculation per complete, unstaffed line for all managers.
+    """Schedule shared previews for the first conflict and complete, unstaffed lines.
 
-    A staged team changes the request version and the capacity available to sibling
-    lines. Only prepare the remaining needs, using the new version.
+    Each proposed team changes the request version. Handle the first remaining
+    conflict before starting any slower recommendations on unstaffed lines.
 
     Args:
         conn: Transaction recording the event that triggered the suggestions.
@@ -61,6 +62,18 @@ def schedule(
     # Discussion advances the version, but only field edits warrant a new ranking.
     if request.pending_question or (event.type == "question_answered" and not event.diff):
         return
+    if request.conflicts:
+        rows = conn.execute(
+            """INSERT INTO proposals(request_id, user_id, kind, event_id, payload)
+               SELECT %s, user_id, 'fix', %s,
+                      jsonb_build_object('generating_until', now() + interval '1 minute')
+               FROM users WHERE role='staffing_manager'
+               RETURNING proposal_id""",
+            (rid, event.event_id),
+        )
+        ids = [row[0] for row in rows]
+        if ids:
+            tasks.add_task(_prepare, rid, event.event_id, None, ids)
     line_ids = [
         line.line_id for line in request.lines if not line.missing_fields and not line.assignments
     ]
@@ -84,13 +97,13 @@ def schedule(
         tasks.add_task(_prepare, rid, event.event_id, line_id, ids)
 
 
-def _prepare(request_id: int, version: int, line_id: int, ids: list[int]) -> None:
-    """Fill one line's previews without holding a transaction during inference.
+def _prepare(request_id: int, version: int, line_id: int | None, ids: list[int]) -> None:
+    """Fill a shared preview without holding a transaction during inference.
 
     Args:
         request_id: Committed request.
         version: Triggering event, checked before and after generation.
-        line_id: Need shared by all reviewers.
+        line_id: Line for staffing options, or None for the request's first conflict.
         ids: One pending proposal per manager.
     """
     try:
@@ -100,15 +113,25 @@ def _prepare(request_id: int, version: int, line_id: int, ids: list[int]) -> Non
                 return
             request = requests_data.detail(conn, request_id)
             try:
-                payload = build(conn, request, line_id, include_remote=False, recommend=True)
+                if line_id is None:
+                    payload = (
+                        planning.propose_fix(conn, request)
+                        if request.conflicts
+                        else {"issue": "stale"}
+                    )
+                else:
+                    payload = build(conn, request, line_id, include_remote=False, recommend=True)
             except HTTPException as exc:
-                # A complete line may still have no working days.
-                if exc.status_code != 422:
+                if line_id is None and exc.status_code == 409:
+                    payload = {"issue": "unavailable"}
+                elif line_id is not None and exc.status_code == 422:
+                    # A complete line may still have no working days.
+                    payload = {"line_id": line_id, "options": [], "ai": None}
+                else:
                     raise
-                payload = {"line_id": line_id, "options": [], "ai": None}
     except Exception:
         # Starlette stops subsequent tasks on unhandled errors. Keep other lines independent.
-        logger.exception("Could not prepare staffing options for line %s", line_id)
+        logger.exception("Could not prepare suggestions for request %s", request_id)
         payload = {"line_id": line_id, "options": [], "ai": None, "issue": "failed"}
 
     # A failed query may have invalidated the original connection.
@@ -122,7 +145,7 @@ def _prepare(request_id: int, version: int, line_id: int, ids: list[int]) -> Non
             )
     except Exception:
         # If even this write fails, the stored deadline still frees the manager to retry.
-        logger.exception("Could not save staffing options for line %s", line_id)
+        logger.exception("Could not save suggestions for request %s", request_id)
 
 
 def is_current(conn: Connection, payload: dict) -> bool:
@@ -185,3 +208,65 @@ def latest(conn: Connection, line_id: int, user_id: int) -> s.StaffingOptions | 
         options=payload["options"],
         issue=payload.get("issue"),
     )
+
+
+FixPreview = s.ConflictFixDraft | Literal["generating", "failed", "unavailable", "stale"] | None
+
+
+def fix_is_current(conn: Connection, request_id: int, payload: dict) -> bool:
+    """Check that the original conflict and its proposed cover are still valid.
+
+    Args:
+        conn: Connection reading the current commitments.
+        request_id: Request whose event version has already been checked.
+        payload: Saved fix or an unfinished preview.
+
+    Returns:
+        Whether the fix still covers the first conflict on the reviewed request.
+    """
+    if not payload.get("conflict"):
+        return False
+    conflicts = flow.conflicts(conn, request_id)
+    if not conflicts or conflicts[0].model_dump(mode="json") != payload["conflict"]:
+        return False
+    gap = conflicts[0]
+    replacement = next(c for c in payload["changes"] if c["action"] == "add")
+    return matching.can_replace(
+        conn,
+        payload["line_id"],
+        replacement["person"]["person_id"],
+        gap.start_date,
+        gap.end_date,
+        replacement["fte"],
+    )
+
+
+def latest_fix(conn: Connection, request_id: int, user_id: int) -> FixPreview:
+    """Read the manager's saved fix without starting another search.
+
+    Args:
+        conn: Authorized workspace connection.
+        request_id: Request with a proposed team.
+        user_id: Manager reviewing the suggestion.
+
+    Returns:
+        A verified fix, its preparation state, or None after dismissal or a version change.
+    """
+    row = conn.execute(
+        """SELECT proposal_id, payload, (payload->>'generating_until')::timestamptz > now()
+           FROM proposals p WHERE request_id=%s AND user_id=%s AND kind='fix'
+             AND status='pending'
+             AND event_id=(SELECT max(event_id) FROM request_events WHERE request_id=p.request_id)
+           ORDER BY proposal_id DESC LIMIT 1""",
+        (request_id, user_id),
+    ).fetchone()
+    if not row:
+        return None
+    pid, payload, waiting = row
+    if "generating_until" in payload:
+        return "generating" if waiting else "failed"
+    if payload.get("issue"):
+        return payload["issue"]
+    if not fix_is_current(conn, request_id, payload):
+        return "stale"
+    return s.ConflictFixDraft(proposal_id=pid, ai=None, **payload)

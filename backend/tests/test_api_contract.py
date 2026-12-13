@@ -1,11 +1,9 @@
 """Contract checks and end-to-end flows against the isolated Postgres test database."""
 
 import json
-from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -14,32 +12,10 @@ from app.ai import client
 from app.api.export_openapi import OPENAPI_FILE, contract_as_json
 from app.api.export_types import TYPES_FILE, contract_as_types
 from app.api.main import app
-from app.seed.generate import generate
-from app.seed.load import reset_and_load
 
 manager = TestClient(app, headers={"X-User-Id": "1"})
 lead = TestClient(app, headers={"X-User-Id": "3"})
 leadership = TestClient(app, headers={"X-User-Id": "2"})
-
-
-@pytest.fixture
-def database(test_url, monkeypatch):
-    """Allow real commits between HTTP calls and restore the seed after the test.
-
-    Args:
-        test_url: Connection string for the disposable database.
-        monkeypatch: Redirects the API to that database and disables live model calls.
-
-    Yields:
-        An autocommit connection for checking the effects of completed API calls.
-    """
-    monkeypatch.setenv("DATABASE_URL", test_url)
-    monkeypatch.setenv("MISTRAL_API_KEY", "")
-    with psycopg.connect(test_url, autocommit=True) as db:
-        try:
-            yield db
-        finally:
-            reset_and_load(db, generate(42, date(2026, 12, 11)))
 
 
 def test_contract_files_are_current():
@@ -313,7 +289,8 @@ def test_line_preview_cannot_be_applied_during_clarification(database):
     choice = {"option_key": preview["options"][0]["key"]}
     assert manager.post(apply, json=choice).status_code == 409
     assert manager.post(line + "/options?include_remote=true").status_code == 409
-    assert manager.post(path + "/confirm").status_code == 409
+    review = {"event_id": request["events"][-1]["event_id"]}
+    assert manager.post(path + "/confirm", json=review).status_code == 409
     assert manager.get(path).json() == request
     assert manager.get(line + "/options").json() == preview
     assert manager.get(line + "/candidates").json() == candidates
