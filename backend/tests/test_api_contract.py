@@ -124,6 +124,10 @@ def test_named_proposal_is_separate_from_check_and_confirmation(database):
     path = f"/api/requests/{rid}"
     before = manager.get(path).json()
     delivery, scoping = before["lines"]
+    delivery_options = f"/api/lines/{delivery['line_id']}/options"
+    previous = manager.get(delivery_options).json()
+    assert previous["options"]
+    kpis = leadership.get("/api/kpis?as_of=2027-02-15").json()
     line = f"/lines/{scoping['line_id']}"
     assert lead.get("/api/people").status_code == 403
     people = {p["full_name"]: p["person_id"] for p in manager.get("/api/people").json()}
@@ -146,6 +150,12 @@ def test_named_proposal_is_separate_from_check_and_confirmation(database):
     assert database.execute("SELECT count(*) FROM proposals").fetchone() == count
 
     assert manager.post(propose, json=review).json()["status"] == "proposed"
+    refreshed = manager.get(delivery_options).json()
+    assert refreshed and refreshed["proposal_id"] != previous["proposal_id"]
+    assert len(refreshed["options"]) == len(previous["options"])
+    assert manager.get("/api" + line + "/options").json() is None
+    old = f"/api/proposals/{previous['proposal_id']}/apply"
+    assert manager.post(old, json={"option_key": "A"}).status_code == 409
     request = manager.get(path).json()
     assert request["lines"][0] == delivery
     [booking] = request["lines"][1]["assignments"]
@@ -155,6 +165,8 @@ def test_named_proposal_is_separate_from_check_and_confirmation(database):
     occupied = manager.get(check).json()
     assert occupied["assignment"] is None
     assert manager.post(propose, json={"event_id": occupied["event_id"]}).status_code == 409
+    assert manager.get(delivery_options).json() == refreshed
+    assert leadership.get("/api/kpis?as_of=2027-02-15").json() == kpis
     assert confirm(request).json()["status"] == "confirmed"
     assert manager.get(check).json()["assignment"] is None
     assert manager.get(path).json()["lines"][1]["staffing"]["state"] == "fully_staffed"
