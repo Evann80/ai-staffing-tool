@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { positionMenu } from "../layout/positionMenu";
 import { useNavigation } from "../layout/AppLayout";
 import { formatDate } from "../layout/format";
@@ -38,10 +38,19 @@ export default function CalendarFilter({ kind, value, onChange, field, min, requ
   const label = field ?? (monthly ? "Value month" : "As of");
   const display = monthly ? monthLabel : formatDate;
   const trigger = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const id = useId();
   // Browsing the calendar must not refresh the dashboard until a date is chosen.
   const [cursor, setCursor] = useState<string | null>(null);
   const page = cursor && calendarPage(kind, cursor);
+
+  // Select the ISO text before the next keystroke or paste can reach an existing date.
+  useLayoutEffect(() => {
+    if (typing) input.current?.select();
+  }, [typing]);
+  useLayoutEffect(() => {
+    input.current?.setCustomValidity(error);
+  }, [error]);
   const toggle = () => cursor ? close() : setCursor(initial);
 
   function close() {
@@ -72,13 +81,15 @@ export default function CalendarFilter({ kind, value, onChange, field, min, requ
             <input id={id + "-input"} type="text" required={required} placeholder="YYYY-MM-DD" autoComplete="off"
               aria-invalid={!!error} aria-describedby={error && !typing ? id + "-error" : undefined}
               className="h-10 min-w-0 flex-1 pl-2.5 font-mono text-[13px] text-ink focus-visible:outline-none"
-              ref={(input) => input?.setCustomValidity(error)}
+              ref={input}
               value={typing || !valid ? value : formatDate(value)}
-              onFocus={(event) => {
-                setTyping(true);
-                const input = event.currentTarget;
-                requestAnimationFrame(() => input.select());
+              onMouseDown={(event) => {
+                if (typing || event.button !== 0) return;
+                // Keep the first click from moving the caret inside the selected ISO date.
+                event.preventDefault();
+                event.currentTarget.focus();
               }}
+              onFocus={() => setTyping(true)}
               onBlur={() => setTyping(false)} onChange={(event) => onChange(event.target.value)} />
             <button type="button" ref={trigger} aria-haspopup="dialog" aria-expanded={!!cursor} aria-label={`Choose ${label.toLowerCase()}`}
               aria-controls={cursor ? id : undefined} onClick={toggle} className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-action-tint">

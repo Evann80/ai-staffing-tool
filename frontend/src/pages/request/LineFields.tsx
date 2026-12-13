@@ -28,6 +28,7 @@ function Amount({ label, value, onChange }: {
   label: "People" | "FTE each"; value: number | null; onChange: (value: number | null) => void;
 }) {
   const id = useId();
+  const allocation = label === "FTE each";
   const range = label === "People" ? { min: 1, max: undefined, step: 1 } : fteInputRange(value);
 
   function step(up: boolean) {
@@ -38,11 +39,19 @@ function Amount({ label, value, onChange }: {
 
   return (
     <div className="min-w-0 space-y-1.5">
-      <label htmlFor={id} className={`block text-[13px] font-medium ${value == null ? "text-needs-info" : "text-muted"}`}>{label}</label>
+      <div className="flex items-center justify-between gap-1">
+        <label htmlFor={id} className={`text-[13px] font-medium ${value == null ? "text-needs-info" : "text-muted"}`}>{label}</label>
+        {allocation && (
+          <span id={id + "-percent"} className="text-xs text-muted">
+            {value == null ? "1 = 100%" : value.toLocaleString("en-GB", { style: "percent", maximumFractionDigits: 1 })}
+          </span>
+        )}
+      </div>
       <div className={`flex min-h-[42px] items-center gap-0.5 rounded-lg border px-1 focus-within:ring-2 focus-within:ring-action ${value == null ? "border-leave bg-[#fffaea]" : "border-input bg-white"}`}>
         <button type="button" className="counter" aria-label={`Decrease ${label}`} disabled={value == null || value <= range.min} onClick={() => step(false)}>−</button>
         <input id={id} type="number" className="h-10 min-w-0 flex-1 text-center font-mono text-[13px] focus-visible:outline-none"
-          {...range} placeholder={label === "People" ? "–" : "0.4"} value={value ?? ""}
+          {...range} placeholder="—" value={value ?? ""} inputMode={allocation ? "decimal" : "numeric"}
+          aria-describedby={allocation ? id + "-percent" : undefined}
           onChange={(e) => onChange(e.target.value ? e.target.valueAsNumber : null)} />
         <button type="button" className="counter" aria-label={`Increase ${label}`} disabled={range.max != null && value != null && value + range.step > range.max} onClick={() => step(true)}>+</button>
       </div>
@@ -68,22 +77,28 @@ export default function LineFields({ line, regions = [], skills = [], matches, m
 
   return (
     <>
-      <div className={`grid gap-3 sm:grid-cols-2 ${plan ? "xl:grid-cols-4" : "xl:grid-cols-[1fr_1.1fr_1.3fr_1.3fr_1.35fr]"}`}>
-        <Amount label="People" value={line.headcount} onChange={(headcount) => onChange({ ...line, headcount })} />
-        <Amount label="FTE each" value={line.fte} onChange={(fte) => onChange({ ...line, fte })} />
-        <CalendarFilter kind="day" field="Start" value={line.start_date ?? ""}
-          onChange={(start) => onChange({ ...line, start_date: start || null })} />
-        <CalendarFilter kind="day" field="End" value={line.end_date ?? ""} min={line.start_date ?? undefined}
-          onChange={(end) => onChange({ ...line, end_date: end || null })} />
-        {!plan && (
-          <div className={`min-w-0 space-y-1.5 text-[13px] font-medium ${line.region_code ? "text-muted" : "text-needs-info"}`}>
-            <span className="block">Based in</span>
-            <SearchMenu label="Based in" searchLabel="Search regions" value={line.region_code ?? ""}
-              placeholder="Missing" className={line.region_code ? "field" : "field border-leave! bg-[#fffaea]!"}
-              options={[{ value: "", label: "Not specified" }, ...regions.map((r) => ({ value: r.region_code, label: r.name, code: r.region_code }))]}
-              onSelect={(value) => onChange({ ...line, region_code: value || null })} />
+      <div className="@container">
+        <div className={`grid grid-cols-2 gap-3 ${plan ? "@min-[620px]:grid-cols-4" : "@min-[760px]:grid-cols-[1fr_1.1fr_1.3fr_1.3fr_1.35fr]"}`}>
+          <Amount label="People" value={line.headcount} onChange={(headcount) => onChange({ ...line, headcount })} />
+          <Amount label="FTE each" value={line.fte} onChange={(fte) => onChange({ ...line, fte })} />
+          <div className="min-w-0 @max-[306px]:col-span-2">
+            <CalendarFilter kind="day" field="Start" value={line.start_date ?? ""}
+              onChange={(start) => onChange({ ...line, start_date: start || null })} />
           </div>
-        )}
+          <div className="min-w-0 @max-[306px]:col-span-2">
+            <CalendarFilter kind="day" field="End" value={line.end_date ?? ""} min={line.start_date ?? undefined}
+              onChange={(end) => onChange({ ...line, end_date: end || null })} />
+          </div>
+          {!plan && (
+            <div className={`min-w-0 space-y-1.5 text-[13px] font-medium @max-[760px]:col-span-2 ${line.region_code ? "text-muted" : "text-needs-info"}`}>
+              <span className="block">Based in</span>
+              <SearchMenu label="Based in" searchLabel="Search regions" value={line.region_code ?? ""}
+                placeholder="Missing" className={line.region_code ? "field" : "field border-leave! bg-[#fffaea]!"}
+                options={[{ value: "", label: "Not specified" }, ...regions.map((r) => ({ value: r.region_code, label: r.name, code: r.region_code }))]}
+                onSelect={(value) => onChange({ ...line, region_code: value || null })} />
+            </div>
+          )}
+        </div>
       </div>
       {mode !== "answer" && (
         <button type="button" className="switch self-start text-left" role="switch" aria-checked={line.remote_ok}

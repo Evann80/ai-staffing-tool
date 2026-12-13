@@ -104,9 +104,9 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
               {" · "}Requested by {request.requested_by.full_name}
             </p>
           </div>
-          {(request.status === "confirmed" || request.status === "ready_to_staff") && request.lines.length > 0 && (
+          {!planning && (request.status === "confirmed" || request.status === "ready_to_staff") && request.lines.length > 0 && (
             <button className={request.status === "confirmed" ? "btn bg-ink text-white enabled:hover:bg-ink-soft" : secondary}
-              disabled={planning || !!saving} onClick={() => { setError(""); setNotice(""); setPlanning(true); }} aria-expanded={planning}>
+              disabled={!!saving} onClick={() => { setError(""); setNotice(""); setPlanning(true); }}>
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
                 <path d="M2.5 5h9l-2.5-2.5M13.5 11h-9L7 13.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
