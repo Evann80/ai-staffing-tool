@@ -184,7 +184,12 @@ def test_one_hour_pre_sales_follows_customer_ownership(
         assert rows["counts"]["to_staff"] == len(rows["requests"])
         assert (rid in {r["request_id"] for r in rows["requests"]}) == visible
     assert client.get(f"/requests/{rid}", headers=CLAIRE).status_code == 404
-    assert client.get(f"/requests/{rid}", headers=TOM).status_code == 200
+    transferred = client.get(f"/requests/{rid}", headers=TOM).json()
+    assert transferred["requested_by"]["full_name"] == "Claire Vasseur"
+    assert transferred["account_lead"]["full_name"] == "Tom Gallagher"
+    queue = client.get("/requests?queue=to_staff", headers=SOFIA).json()
+    row = next(item for item in queue["requests"] if item["request_id"] == rid)
+    assert row["account_lead"] == transferred["account_lead"]
 
 
 def test_one_answer_updates_two_lines_and_records_one_diff(
@@ -433,6 +438,10 @@ def test_approximate_change_saves_nothing_until_clarified(
     created = client.post("/requests", headers=CLAIRE, json=delivery).json()
     rid = created["request_id"]
     [original] = detail(conn, rid).lines
+    # A complete request already has staffing options before the first plan change.
+    query = "SELECT proposal_id, kind FROM proposals WHERE request_id=%s ORDER BY proposal_id"
+    existing = conn.execute(query, (rid,)).fetchall()
+    assert all(kind == "options" for _, kind in existing)
     phrase = "début mars de l’année prochaine"
     text = f"Passe à 3 personnes et fais commencer la livraison {phrase}."
     shift = {
@@ -459,7 +468,7 @@ def test_approximate_change_saves_nothing_until_clarified(
     path = f"/requests/{rid}/plan-change"
     response = client.post(path, headers=CLAIRE, json={"text": text})
     assert response.status_code == 422 and "March 2028" in response.json()["detail"]
-    assert not conn.execute("SELECT 1 FROM proposals WHERE request_id=%s", (rid,)).fetchone()
+    assert conn.execute(query, (rid,)).fetchall() == existing
 
     exact = "le 1er mars de l’année prochaine"
     clarified = text.replace(phrase, exact)
@@ -474,9 +483,7 @@ def test_approximate_change_saves_nothing_until_clarified(
         "headcount": "3",
     }
     assert "outside the contract" in proposal["warning"]
-    assert conn.execute(
-        "SELECT proposal_id FROM proposals WHERE request_id=%s", (rid,)
-    ).fetchall() == [(proposal["proposal_id"],)]
+    assert conn.execute(query, (rid,)).fetchall() == [*existing, (proposal["proposal_id"], "plan")]
     assert detail(conn, rid).lines == [original]
 
 

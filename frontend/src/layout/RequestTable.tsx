@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { Region, RequestSummary, Staffing } from "../types";
 import { countLabel, formatDate } from "./format";
 import { StatusBadge } from "./StatusBadge";
@@ -61,13 +61,17 @@ function Attention({ request }: { request: RequestSummary }) {
       </span>
     );
   }
+  if (request.pending_question) return <span className="text-needs-info">Awaiting reply</span>;
+  if (request.last_event?.type === "question_answered") {
+    return <span className="text-ready">{request.status === "needs_info" ? "Reply received · details missing" : "Reply received"}</span>;
+  }
   if (request.missing_fields.length) {
     return <span className="text-needs-info">{request.missing_fields.join(", ")}</span>;
   }
   if (request.status === "confirmed" && request.open_seat_from) {
     return <span className="text-needs-info">Staffing gap from {formatDate(request.open_seat_from, false)}</span>;
   }
-  return <span className="text-muted">—</span>;
+  return <span className="text-muted max-xl:hidden">—</span>;
 }
 
 function activityDate(at: string, today: string) {
@@ -99,9 +103,10 @@ function LastUpdate({ request, today }: { request: RequestSummary; today: string
 }
 
 function OpenRequest({ request, today }: { request: RequestSummary; today: string }) {
+  const { search } = useLocation();
   const question = request.pending_question;
   return (
-    <Link to={`/requests/${request.request_id}`} className="surface group block p-5 hover:border-action sm:px-6">
+    <Link to={`/requests/${request.request_id}${search}`} className="surface group block p-5 hover:border-action sm:px-6">
       <div className="grid items-center gap-4 sm:grid-cols-[1fr_auto] lg:grid-cols-[minmax(0,2.4fr)_1fr_1fr_150px]">
         <div className="flex items-center gap-3">
           <span className="hidden size-11 shrink-0 place-items-center rounded-xl bg-ready-bg text-ready sm:grid">
@@ -164,53 +169,80 @@ type Props = {
   requests: RequestSummary[];
   manager?: boolean;
   regions?: Region[];
+  latest?: boolean;
+  toggleStart?: () => void;
   today: string;
 };
 
-export default function RequestTable({ requests, manager = false, regions = [], today }: Props) {
+export default function RequestTable({ requests, manager = false, regions = [], today, latest, toggleStart }: Props) {
+  const { search } = useLocation();
   const names = new Map(regions.map((region) => [region.region_code, region.name]));
   const base = manager ? "/queue" : "/requests";
 
   return (
     <div className="surface overflow-x-auto">
-      <table className={`request-table ${manager ? "min-w-[1100px]" : "min-w-[780px]"}`}>
+      <table className="request-table">
         <thead>
           <tr>
-            <th scope="col" className={manager ? "w-[21%]" : "w-[32%]"}>{manager ? "Request" : "Project"}</th>
-            {manager && <th scope="col" className="w-[11%]">Regions</th>}
-            {manager && <th scope="col" className="w-[14%]">Need</th>}
-            <th scope="col">Starts</th>
-            {manager && <th scope="col" className="w-[14%]">Needs attention</th>}
-            <th scope="col" className="w-[12%]">Status</th>
-            <th scope="col">Staffing</th>
+            <th scope="col" className={manager ? "w-[25%]" : "w-[32%]"}>{manager ? "Request" : "Project"}</th>
+            {manager && <th scope="col" className="w-[15%]">Account lead</th>}
+            {manager && <th scope="col" className="w-[17%]">Region & need</th>}
+            <th scope="col" aria-sort={manager ? (latest ? "descending" : "ascending") : undefined}>
+              {manager ? (
+                <button type="button" className="hidden items-center gap-1 font-semibold text-action xl:inline-flex"
+                  onClick={toggleStart} aria-label={latest ? "Sort by earliest start" : "Sort by latest start"}>
+                  Starts <span aria-hidden="true">{latest ? "↓" : "↑"}</span>
+                </button>
+              ) : "Starts"}
+            </th>
+            {manager && <th scope="col" className="w-[15%]">Attention</th>}
+            <th scope="col" className="w-[15%]">Status{manager && " & staffing"}</th>
+            {!manager && <th scope="col">Staffing</th>}
             {!manager && <th scope="col" className="w-[21%]">Last updated</th>}
           </tr>
         </thead>
         <tbody>
-          {requests.map((row) => (
-            <tr key={row.request_id} className={manager && row.conflict_count ? "bg-[#fff8f7]" : undefined}>
-              <th scope="row">
-                <Link
-                  to={`${base}/${row.request_id}`}
-                  title={row.title}
-                  className="font-semibold after:absolute after:inset-0 hover:text-action"
-                >
-                  {requestTitle(row)}
-                </Link>
-                <Project request={row} />
-                {!manager && row.line_count > 1 && <span className="text-xs text-muted">{need(row, false)}</span>}
-              </th>
-              {manager && <td>{row.regions.map((code) => names.get(code) ?? code).join(", ") || "—"}</td>}
-              {manager && <td className="text-ink-soft">{need(row, true)}</td>}
-              <td className="font-mono text-[13px] whitespace-nowrap">
-                {row.start_date ? formatDate(row.start_date) : <span className="text-needs-info">Missing</span>}
-              </td>
-              {manager && <td><Attention request={row} /></td>}
-              <td><StatusBadge status={row.status} compact /></td>
-              <td>{row.status === "cancelled" ? "—" : <StaffingBadge staffing={row.staffing} />}</td>
-              {!manager && <td><LastUpdate request={row} today={today} /></td>}
-            </tr>
-          ))}
+          {requests.map((row) => {
+            const date = row.start_date;
+            return (
+              <tr key={row.request_id} className={manager && row.conflict_count ? "bg-[#fff8f7]" : undefined}>
+                <th scope="row">
+                  <Link
+                    to={`${base}/${row.request_id}${search}`}
+                    title={row.title}
+                    className="font-semibold after:absolute after:inset-0 hover:text-action"
+                  >
+                    {requestTitle(row)}
+                  </Link>
+                  <Project request={row} />
+                  {!manager && row.line_count > 1 && <span className="text-xs text-muted">{need(row, false)}</span>}
+                </th>
+                {manager && (
+                  <td>
+                    <span className="text-muted xl:hidden">Account lead · </span>
+                    {row.account_lead.full_name}
+                  </td>
+                )}
+                {manager && (
+                  <td>
+                    {row.regions.map((code) => names.get(code) ?? code).join(", ") || "Region pending"}
+                    <span className="text-[13px] text-muted xl:block"><span className="xl:hidden"> · </span>{need(row, true)}</span>
+                  </td>
+                )}
+                <td className="font-mono text-[13px] whitespace-nowrap">
+                  <span className="font-sans text-muted xl:hidden">Starts · </span>
+                  {date ? <time dateTime={date}>{formatDate(date)}</time> : <span className="text-needs-info">Missing</span>}
+                </td>
+                {manager && <td><Attention request={row} /></td>}
+                <td>
+                  <StatusBadge status={row.status} compact />
+                  {manager && <span className="ml-2 text-[13px] xl:ml-0 xl:block"><StaffingBadge staffing={row.staffing} /></span>}
+                </td>
+                {!manager && <td>{row.status === "cancelled" ? "—" : <StaffingBadge staffing={row.staffing} />}</td>}
+                {!manager && <td><LastUpdate request={row} today={today} /></td>}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

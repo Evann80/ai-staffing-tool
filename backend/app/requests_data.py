@@ -207,12 +207,15 @@ def _requests(
                    CASE WHEN t.contract_id IS NOT NULL THEN jsonb_build_object(
                        'contract_id', t.contract_id, 'name', t.name, 'value_eur', t.value_eur
                    ) END AS contract,
+                   jsonb_build_object('user_id', lead.user_id, 'full_name', lead.full_name,
+                                      'role', lead.role) AS account_lead,
                    jsonb_build_object('user_id', u.user_id, 'full_name', u.full_name,
                                       'role', u.role) AS requested_by
             FROM staffing_requests r
             JOIN customers c USING (customer_id)
             LEFT JOIN contracts t ON t.contract_id = r.contract_id
             JOIN users u ON u.user_id = r.requested_by
+            JOIN users lead ON lead.user_id = c.account_lead_id
             WHERE (%s::int IS NULL OR c.account_lead_id = %s)
               AND (%s::int IS NULL OR r.request_id = %s)
             ORDER BY r.created_at DESC, r.request_id DESC
@@ -287,6 +290,7 @@ def _summary(request: RequestDetail) -> RequestSummary:
         request_id=request.request_id,
         title=request.title,
         customer=request.customer,
+        account_lead=request.account_lead,
         engagement_type=request.engagement_type,
         status=request.status,
         staffing=request.staffing,

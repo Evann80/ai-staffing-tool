@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { DemoRole } from "../roles";
 import type { Meta } from "../types";
 import { formatDate } from "./format";
@@ -15,13 +15,15 @@ export type HeaderProps = {
 const tones = { account_lead: "peach", staffing_manager: "lilac", leadership: "green" } as const;
 
 export default function Header({ meta, roles, current, onLeadChange, openCount }: HeaderProps) {
+  const { pathname, search } = useLocation();
+  const back = pathname === current.home ? current.home : current.home + search;
   return (
     <header className="border-b border-line bg-surface">
       <div className="mx-auto flex w-[92%] max-w-[1280px] flex-wrap items-center gap-x-4 gap-y-3 py-3">
         <Link to={current.home} className="flex items-center gap-2.5 text-[19px] font-bold tracking-[-0.045em]">
           <BrandMark /> {meta.app_name}
         </Link>
-        <Link to={current.home} className="border-l border-line pl-4 text-sm text-muted hover:text-action sm:pl-5">
+        <Link to={back} className="border-l border-line pl-4 text-sm text-muted hover:text-action sm:pl-5">
           {current.section}
           {current.id === "staffing_manager" && openCount !== undefined && <span className="ml-2 font-mono text-xs">{openCount}</span>}
         </Link>

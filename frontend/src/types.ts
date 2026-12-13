@@ -379,6 +379,7 @@ export type RegionDemand = {
 export type RequestDetail = {
   request_id: number;
   title: string;
+  account_lead: User;
   customer: CustomerRef;
   contract: ContractRef | null;
   engagement_type: "delivery" | "pre_sales";
@@ -425,6 +426,7 @@ export type RequestStatusChange = {
 export type RequestSummary = {
   request_id: number;
   title: string;
+  account_lead: User;
   customer: CustomerRef;
   engagement_type: "delivery" | "pre_sales";
   status: "submitted" | "needs_info" | "ready_to_staff" | "proposed" | "confirmed" | "cancelled";
