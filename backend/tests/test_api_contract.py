@@ -296,6 +296,30 @@ def test_named_proposal_rechecks_pending_questions_and_new_leave(database):
     assert manager.get(f"/api/requests/{rid}").json()["status"] == "ready_to_staff"
 
 
+def test_line_preview_cannot_be_applied_during_clarification(database):
+    rid = post(lead, "/requests", new_request())["request_id"]
+    path = f"/api/requests/{rid}"
+    request = manager.get(path).json()
+    delivery, scoping = request["lines"]
+    line = f"/api/lines/{delivery['line_id']}"
+    preview = manager.get(line + "/options").json()
+    assert preview["options"] and preview["ai"] is None
+    assert manager.get(f"/api/lines/{scoping['line_id']}/options").json() is None
+    candidates = manager.get(line + "/candidates").json()
+    report = "/api/kpis?as_of=2027-02-15"
+    kpis = leadership.get(report).json()
+
+    apply = f"/api/proposals/{preview['proposal_id']}/apply"
+    choice = {"option_key": preview["options"][0]["key"]}
+    assert manager.post(apply, json=choice).status_code == 409
+    assert manager.post(line + "/options?include_remote=true").status_code == 409
+    assert manager.post(path + "/confirm").status_code == 409
+    assert manager.get(path).json() == request
+    assert manager.get(line + "/options").json() == preview
+    assert manager.get(line + "/candidates").json() == candidates
+    assert leadership.get(report).json() == kpis
+
+
 def test_request_clarification_staffing_change_and_repair(database):
     initial = france()
     created = post(lead, "/requests", new_request())
@@ -304,12 +328,15 @@ def test_request_clarification_staffing_change_and_repair(database):
     assert france() == pytest.approx(initial + 2)
     assert leadership.get("/api" + path).status_code == 403
     assert lead.get("/api" + path, headers={"X-User-Id": "6"}).status_code == 404
+    delivery, scoping = lead.get("/api" + path).json()["lines"]
+    first_path = f"/api/lines/{delivery['line_id']}/options"
+    preview = manager.get(first_path).json()
+    assert preview["options"]
     question = post(manager, path + "/question-draft")
     post(manager, path + "/questions", {"text": question["text"]})
     request = lead.get("/api" + path).json()
     assert request["pending_question"]["text"] == question["text"]
-    delivery, scoping = request["lines"]
-    assert manager.get(f"/api/lines/{delivery['line_id']}/options").json() is None
+    assert manager.get(first_path).json() is None
     answer = post(
         lead,
         path + "/answers",
@@ -325,6 +352,9 @@ def test_request_clarification_staffing_change_and_repair(database):
         },
     )
     assert answer["status"] == "ready_to_staff"
+    assert manager.get(first_path).json()["proposal_id"] != preview["proposal_id"]
+    expired = f"/api/proposals/{preview['proposal_id']}/apply"
+    assert manager.post(expired, json={"option_key": "A"}).status_code == 409
     second_path = f"/api/lines/{scoping['line_id']}/options"
     original = manager.get(second_path).json()
     assert original["options"]
@@ -369,7 +399,10 @@ def test_request_clarification_staffing_change_and_repair(database):
     assert france() == pytest.approx(initial)
 
 
-def test_submission_ranks_once_for_all_managers_before_any_workspace_read(database, monkeypatch):
+@pytest.mark.parametrize("complete_request", [True, False])
+def test_submission_ranks_once_for_all_managers_before_any_workspace_read(
+    database, monkeypatch, complete_request
+):
     other = database.execute(
         """INSERT INTO users(full_name, email, role)
            VALUES ('Alex', 'alex@example.org', 'staffing_manager') RETURNING user_id"""
@@ -387,14 +420,15 @@ def test_submission_ranks_once_for_all_managers_before_any_workspace_read(databa
     complete = AsyncMock(return_value=response)
     monkeypatch.setattr(client, "_complete", complete)
     body = new_request()
-    body["lines"] = body["lines"][:1]
+    if complete_request:
+        body["lines"] = body["lines"][:1]
     created = post(lead, "/requests", body)
-    assert created["status"] == "ready_to_staff"
+    assert created["status"] == ("ready_to_staff" if complete_request else "needs_info")
     rid = created["request_id"]
     assert database.execute(
         "SELECT purpose, succeeded FROM ai_calls WHERE request_id=%s", (rid,)
     ).fetchall() == [("staffing_options", True)]
-    [line] = lead.get(f"/api/requests/{rid}").json()["lines"]
+    line = lead.get(f"/api/requests/{rid}").json()["lines"][0]
     assert not line["assignments"]
     path = f"/api/lines/{line['line_id']}/options"
     for caller in (lead, leadership):
@@ -409,6 +443,30 @@ def test_submission_ranks_once_for_all_managers_before_any_workspace_read(databa
     assert manager.post(apply, json={"option_key": "B"}).status_code == 404
     post(lead, f"/requests/{rid}/cancel")
     assert manager.get(path).json() is None
+
+
+@pytest.mark.parametrize("complete_request", [True, False])
+def test_discussion_invalidates_the_preview_without_ranking_again(
+    database, monkeypatch, complete_request
+):
+    monkeypatch.setenv("MISTRAL_API_KEY", "offline")
+    complete = AsyncMock(side_effect=TimeoutError)
+    monkeypatch.setattr(client, "_complete", complete)
+    body = new_request()
+    if complete_request:
+        body["lines"] = body["lines"][:1]
+    created = post(lead, "/requests", body)
+    rid = created["request_id"]
+    delivery = manager.get(f"/api/requests/{rid}").json()["lines"][0]
+    path = f"/api/lines/{delivery['line_id']}/options"
+    preview = manager.get(path).json()
+    assert preview["options"] and preview["ai"] is None
+    post(manager, f"/requests/{rid}/questions", {"text": "Still on site?"})
+    assert manager.get(path).json() is None
+    reply = post(lead, f"/requests/{rid}/answers", {"lines": [], "note": "Yes."})
+    assert reply["status"] == created["status"]
+    assert manager.get(path).json() is None
+    complete.assert_awaited_once()
 
 
 def test_clarification_during_generation_discards_the_late_result(database, monkeypatch):
@@ -427,6 +485,11 @@ def test_clarification_during_generation_discards_the_late_result(database, monk
     assert preview["generating"] and preview["options"] == []
     request = manager.get(f"/api/requests/{rid}").json()
     assert request["status"] == "needs_info"
+    assert request["pending_question"]["text"] == "Still on site?"
+    assert not request["lines"][0]["missing_fields"]
+    assert database.execute(
+        "SELECT payload->'options' FROM proposals WHERE proposal_id=%s", (preview["proposal_id"],)
+    ).fetchone() == ([],)
     line_id = request["lines"][0]["line_id"]
     assert manager.get(f"/api/lines/{line_id}/options").json() is None
     apply = f"/api/proposals/{preview['proposal_id']}/apply"

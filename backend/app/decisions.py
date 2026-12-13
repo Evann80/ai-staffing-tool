@@ -51,6 +51,10 @@ def decide(
         if kind == "plan":
             status = planning.change_plan(conn, request_id, user_id, payload)
         else:
+            if status not in {"ready_to_staff", "proposed", "confirmed"}:
+                raise HTTPException(
+                    409, "Complete the outstanding information before proposing a team."
+                )
             propose_team(conn, request_id, user_id, kind, payload, option_key)
             status = "proposed"
     outcome = "applied" if apply else "rejected"
