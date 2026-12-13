@@ -1409,6 +1409,216 @@
         }
       }
     },
+    "/api/people": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "List People",
+        "description": "Load names and cities for the on-demand person picker.\n\nArgs:\n    user_id: Staffing manager searching across all regions.\n\nReturns:\n    Lightweight references in a stable order, including unranked people.\n\nRaises:\n    HTTPException: If the user is not a staffing manager.",
+        "operationId": "list_people_api_people_get",
+        "parameters": [
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonRef"
+                  },
+                  "title": "Response List People Api People Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lines/{line_id}/people/{person_id}": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Check Person",
+        "description": "Preview a person's fit and availability without changing the request.\n\nArgs:\n    line_id: Line to check over its entire period.\n    person_id: Person selected by name.\n    user_id: Staffing manager viewing the check.\n    include_remote: Consider a person outside the requested region.\n\nReturns:\n    Fit details and any reasons preventing a direct proposal.\n\nRaises:\n    HTTPException: If access is denied, data is missing or demand is invalid.",
+        "operationId": "check_person_api_lines__line_id__people__person_id__get",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Line Id"
+            }
+          },
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Person Id"
+            }
+          },
+          {
+            "name": "include_remote",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Remote"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonFit"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lines/{line_id}/people/{person_id}/propose": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Propose Person",
+        "description": "Propose a checked person for one vacant seat without booking capacity.\n\nArgs:\n    line_id: Line with a single vacant seat.\n    person_id: Selected person.\n    user_id: Staffing manager making the proposal.\n    body: Reviewed version and remote preference.\n\nReturns:\n    The request id and proposed status.\n\nRaises:\n    HTTPException: If access is denied, the review is stale or the person cannot cover the line.",
+        "operationId": "propose_person_api_lines__line_id__people__person_id__propose_post",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Line Id"
+            }
+          },
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Person Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposePersonIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestStatusChange"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/people/{person_id}": {
       "get": {
         "tags": [
@@ -1861,6 +2071,11 @@
             "title": "Free Days",
             "description": "Working days of the period with enough FTE free."
           },
+          "partial_days": {
+            "type": "integer",
+            "title": "Partial Days",
+            "description": "Working days with some free FTE below the requested rate."
+          },
           "total_days": {
             "type": "integer",
             "title": "Total Days",
@@ -1886,6 +2101,7 @@
           "score",
           "skill_matches",
           "free_days",
+          "partial_days",
           "total_days",
           "free_fte",
           "availability"
@@ -3332,6 +3548,55 @@
         "title": "PersonDetail",
         "description": "Everything the person drawer shows."
       },
+      "PersonFit": {
+        "properties": {
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "candidate": {
+            "$ref": "#/components/schemas/Candidate"
+          },
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Blockers"
+          },
+          "assignment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposedAssignment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enable_remote": {
+            "type": "boolean",
+            "title": "Enable Remote"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id",
+          "candidate",
+          "blockers",
+          "assignment",
+          "enable_remote"
+        ],
+        "title": "PersonFit",
+        "description": "Read-only check for one person, including people outside the ranking."
+      },
       "PersonRef": {
         "properties": {
           "person_id": {
@@ -3519,6 +3784,32 @@
         ],
         "title": "ProposalOutcome",
         "description": "What happened to a proposal, and the status of its request afterwards."
+      },
+      "ProposePersonIn": {
+        "properties": {
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "include_remote": {
+            "type": "boolean",
+            "title": "Include Remote",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id"
+        ],
+        "title": "ProposePersonIn",
+        "description": "Version and remote preference reviewed by the manager."
       },
       "ProposedAssignment": {
         "properties": {
@@ -4275,6 +4566,13 @@
             "type": "number",
             "title": "Short Days",
             "description": "FTE-days of the line that stay uncovered."
+          },
+          "uncovered": {
+            "items": {
+              "$ref": "#/components/schemas/UncoveredPeriod"
+            },
+            "type": "array",
+            "title": "Uncovered"
           },
           "assignments": {
             "items": {

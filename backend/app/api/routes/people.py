@@ -5,12 +5,79 @@ from datetime import date, timedelta
 from fastapi import APIRouter, HTTPException
 from psycopg.rows import dict_row
 
+from app import db, decisions, matching
 from app.access import require_role, today
 from app.api.identity import UserId
-from app.api.schemas import PersonDetail
-from app.db import connect
+from app.api.schemas import PersonDetail, PersonFit, PersonRef, ProposePersonIn, RequestStatusChange
 
 router = APIRouter(tags=["people"])
+
+
+@router.get("/people")
+def list_people(user_id: UserId) -> list[PersonRef]:
+    """Load names and cities for the on-demand person picker.
+
+    Args:
+        user_id: Staffing manager searching across all regions.
+
+    Returns:
+        Lightweight references in a stable order, including unranked people.
+
+    Raises:
+        HTTPException: If the user is not a staffing manager.
+    """
+    with db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        require_role(conn, user_id, "staffing_manager")
+        rows = cur.execute(
+            "SELECT person_id, full_name, city FROM people ORDER BY full_name, person_id"
+        )
+        return [PersonRef.model_validate(row) for row in rows]
+
+
+@router.get("/lines/{line_id}/people/{person_id}")
+def check_person(
+    line_id: int, person_id: int, user_id: UserId, include_remote: bool = False
+) -> PersonFit:
+    """Preview a person's fit and availability without changing the request.
+
+    Args:
+        line_id: Line to check over its entire period.
+        person_id: Person selected by name.
+        user_id: Staffing manager viewing the check.
+        include_remote: Consider a person outside the requested region.
+
+    Returns:
+        Fit details and any reasons preventing a direct proposal.
+
+    Raises:
+        HTTPException: If access is denied, data is missing or demand is invalid.
+    """
+    with db.connect() as conn:
+        require_role(conn, user_id, "staffing_manager")
+        return matching.person_fit(conn, line_id, person_id, include_remote)
+
+
+@router.post("/lines/{line_id}/people/{person_id}/propose")
+def propose_person(
+    line_id: int, person_id: int, user_id: UserId, body: ProposePersonIn
+) -> RequestStatusChange:
+    """Propose a checked person for one vacant seat without booking capacity.
+
+    Args:
+        line_id: Line with a single vacant seat.
+        person_id: Selected person.
+        user_id: Staffing manager making the proposal.
+        body: Reviewed version and remote preference.
+
+    Returns:
+        The request id and proposed status.
+
+    Raises:
+        HTTPException: If access is denied, the review is stale or the person cannot cover the line.
+    """
+    with db.connect() as conn:
+        require_role(conn, user_id, "staffing_manager")
+        return decisions.propose_person(conn, line_id, person_id, user_id, body)
 
 
 @router.get("/people/{person_id}")
@@ -32,7 +99,7 @@ def get_person(
     Raises:
         HTTPException: If access is denied, the person is missing or the dates are invalid.
     """
-    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+    with db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
         require_role(conn, user_id, "staffing_manager")
         start = start or today(conn)
         if not end and start.year == 9999:

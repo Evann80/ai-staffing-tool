@@ -562,6 +562,9 @@ class Candidate(BaseModel):
     score: int = Field(description="0 to 100: skills and levels, region, share of days free.")
     skill_matches: list[SkillMatch]
     free_days: int = Field(description="Working days of the period with enough FTE free.")
+    partial_days: int = Field(
+        description="Working days with some free FTE below the requested rate."
+    )
     total_days: int = Field(description="Working days of the period.")
     free_fte: float = Field(description="Lowest free FTE on the days the person is free.")
     availability: list[AvailabilitySegment] = Field(
@@ -592,6 +595,23 @@ class ProposedAssignment(BaseModel):
     fte: float
 
 
+class PersonFit(BaseModel):
+    """Read-only check for one person, including people outside the ranking."""
+
+    event_id: int | None
+    candidate: Candidate
+    blockers: list[str]
+    assignment: ProposedAssignment | None
+    enable_remote: bool
+
+
+class ProposePersonIn(BaseModel):
+    """Version and remote preference reviewed by the manager."""
+
+    event_id: int | None
+    include_remote: bool = False
+
+
 class Evidence(BaseModel):
     """Verbatim excerpt from a recommended person's profile."""
 
@@ -610,6 +630,7 @@ class StaffingOption(BaseModel):
     rationale: str
     coverage_pct: int
     short_days: float = Field(description="FTE-days of the line that stay uncovered.")
+    uncovered: list[UncoveredPeriod] = Field(default_factory=list)
     assignments: list[ProposedAssignment]
     evidence: list[Evidence] = Field(default_factory=list)
 

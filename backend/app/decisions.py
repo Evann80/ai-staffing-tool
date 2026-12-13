@@ -5,6 +5,7 @@ from psycopg import Connection
 
 from app import access, flow, planning
 from app.api import schemas as s
+from app.matching import person_fit
 
 
 def decide(
@@ -82,32 +83,105 @@ def propose_team(
     """
     line_id = payload["line_id"]
     summary = "Proposed a replacement for the conflicting dates"
-    diff = []
     if kind == "options":
         option = next((o for o in payload["options"] if o["key"] == option_key), None)
         if option is None:
             raise HTTPException(422, "Select an available staffing option.")
         summary = f"Proposed {option['title']}"
         team = option["assignments"]
-        if payload.get("include_remote"):
-            label = conn.execute(
-                """UPDATE request_lines SET remote_ok=true WHERE line_id=%s AND NOT remote_ok
-                   RETURNING label""",
-                (line_id,),
-            ).fetchone()
-            if label:
-                diff = [
-                    s.FieldChange(
-                        line_id=line_id,
-                        line_label=label[0],
-                        field="remote_ok",
-                        before="false",
-                        after="true",
-                    )
-                ]
     else:
         team = payload["assignments"]
-    planning.stage(conn, line_id, [s.ProposedAssignment.model_validate(a) for a in team])
+    _stage(
+        conn,
+        request_id,
+        user_id,
+        line_id,
+        [s.ProposedAssignment.model_validate(a) for a in team],
+        summary,
+        payload.get("include_remote", False),
+    )
+
+
+def propose_person(
+    conn: Connection, line_id: int, person_id: int, user_id: int, review: s.ProposePersonIn
+) -> s.RequestStatusChange:
+    """Recheck a named person under the request lock before staging one vacant seat.
+
+    Args:
+        conn: Transaction that owns the request lock.
+        line_id: Line checked by the manager.
+        person_id: Selected person.
+        user_id: Staffing manager making the proposal.
+        review: Request version and remote preference from the check.
+
+    Returns:
+        The proposed status. Confirmation still checks the entire request.
+
+    Raises:
+        HTTPException: For missing data, a stale review or any eligibility blocker.
+    """
+    row = conn.execute(
+        "SELECT request_id FROM request_lines WHERE line_id=%s", (line_id,)
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Request line not found.")
+    request_id = row[0]
+    flow.lock_request(conn, request_id)
+    fit = person_fit(conn, line_id, person_id, review.include_remote)
+    if fit.event_id != review.event_id:
+        raise HTTPException(409, "Request changed. Refresh and check this person again.")
+    if fit.assignment is None:
+        raise HTTPException(409, " ".join(fit.blockers))
+    _stage(
+        conn,
+        request_id,
+        user_id,
+        line_id,
+        [fit.assignment],
+        f"Proposed {fit.assignment.full_name}",
+        fit.enable_remote,
+    )
+    return s.RequestStatusChange(request_id=request_id, status="proposed")
+
+
+def _stage(
+    conn: Connection,
+    request_id: int,
+    user_id: int,
+    line_id: int,
+    team: list[s.ProposedAssignment],
+    summary: str,
+    enable_remote: bool,
+) -> None:
+    """Record a team and any remote work change for a separate confirmation.
+
+    Args:
+        conn: Transaction holding the request lock.
+        request_id: Request receiving the proposal.
+        user_id: Staffing manager choosing the team.
+        line_id: Line to stage.
+        team: Assignments computed by the server.
+        summary: History entry for this decision.
+        enable_remote: Whether the manager agreed to allow other regions.
+    """
+    diff = []
+    if enable_remote:
+        label = conn.execute(
+            """UPDATE request_lines SET remote_ok=true WHERE line_id=%s AND NOT remote_ok
+               RETURNING label""",
+            (line_id,),
+        ).fetchone()
+        if label:
+            diff = [
+                s.FieldChange(
+                    line_id=line_id,
+                    line_label=label[0],
+                    field="remote_ok",
+                    before="false",
+                    after="true",
+                )
+            ]
+    planning.stage(conn, line_id, team)
     conn.execute(
         "UPDATE staffing_requests SET status='proposed' WHERE request_id=%s", (request_id,)
     )

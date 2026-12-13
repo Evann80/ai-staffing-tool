@@ -1,12 +1,16 @@
 import { useApi } from "../../layout/useApi";
 import { useState } from "react";
 import { Link } from "react-router";
-import type { PersonDetail, PersonRef } from "../../types";
+import type { PersonDetail, PersonRef, RequestLine } from "../../types";
 import { day, Failure, heading, label, levels, link, period, secondary } from "./common";
 
-type Props = { userId: number; person: Pick<PersonRef, "person_id" | "full_name"> };
+type Props = {
+  userId: number;
+  person: Pick<PersonRef, "person_id" | "full_name">;
+  range: Pick<RequestLine, "start_date" | "end_date">;
+};
 
-export function Person({ userId, person }: Props) {
+export function Person({ userId, person, range }: Props) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -18,14 +22,14 @@ export function Person({ userId, person }: Props) {
       >
         {person.full_name}
       </button>
-      {open && <Profile userId={userId} person={person} onClose={() => setOpen(false)} />}
+      {open && <Profile userId={userId} person={person} range={range} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function Profile({ userId, person, onClose }: Props & { onClose: () => void }) {
-  // The API defaults to the next three months from the demo date.
-  const { data, error, retry: refresh } = useApi<PersonDetail>(userId, `/people/${person.person_id}`);
+function Profile({ userId, person, range, onClose }: Props & { onClose: () => void }) {
+  const dates = range?.start_date && range.end_date ? `?start=${range.start_date}&end=${range.end_date}` : "";
+  const { data, error, retry: refresh } = useApi<PersonDetail>(userId, `/people/${person.person_id}${dates}`);
 
   return (
     <dialog
@@ -60,7 +64,7 @@ function Profile({ userId, person, onClose }: Props & { onClose: () => void }) {
             ))}
           </section>
           <section>
-            <h3 className={heading}>Assignments · next three months</h3>
+            <h3 className={heading}>Assignments · {dates && range ? period(range, true) : "next three months"}</h3>
             {!data.assignments.length && <p>No assignments in this period.</p>}
             {data.assignments.map((item) => (
               <div key={item.assignment_id} className="border-b border-line-soft py-2">

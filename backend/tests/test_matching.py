@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 from psycopg import Connection
 
-from app.matching import candidates, options
+from app.matching import candidates, options, person_fit
 
 
 @pytest.fixture
@@ -57,6 +57,8 @@ def test_candidate_bar_and_partial_capacity(conn: Connection, forecast: int) -> 
         "Hélène Carpentier": 0,
     }
     assert people["Hélène Carpentier"].free_fte == 0.5
+    assert people["Hélène Carpentier"].partial_days == 44
+    assert people["Karim Haddad"].partial_days == 0
     assert [s.kind for s in people["Hélène Carpentier"].availability] == [
         "partly_booked",
         "holiday",
@@ -103,6 +105,11 @@ def test_continuity_and_early_handover_are_distinct_full_plans(
         for a in early.assignments
     )
     # A half-time expert for the first 15 working days costs 7.5 of 88 FTE-days.
+    assert not first.uncovered and not early.uncovered
+    [gap] = specialist.uncovered
+    assert (gap.start_date, gap.end_date, gap.fte) == (date(2027, 3, 1), date(2027, 3, 19), 0.5)
+    assert "Hélène Carpentier covers 0.5 FTE through 19 Mar" in specialist.rationale
+    assert "Inès Marchetti takes over at 1 FTE on 22 Mar" in specialist.rationale
     assert specialist.short_days == 7.5
     assert specialist.coverage_pct == 91
     assert any(a.fte == 0.5 for a in specialist.assignments)
@@ -132,6 +139,29 @@ def test_manager_can_allow_remote_without_editing_the_line(conn: Connection, for
     conn.execute("UPDATE request_lines SET remote_ok = true WHERE line_id = %s", [forecast])
     assert candidates(conn, forecast) == remote
     assert options(conn, forecast) == plans
+
+
+def test_named_check_explains_exclusions_without_changing_the_ranking(
+    conn: Connection, forecast: int
+) -> None:
+    local = candidates(conn, forecast)
+    remote = candidates(conn, forecast, True)
+    german = next(c.person.person_id for c in remote.candidates if c.person.country_code == "DE")
+    fit = person_fit(conn, forecast, german, False)
+    assert fit.assignment is None
+    assert any("region" in reason for reason in fit.blockers)
+    assert any("multiple seats" in reason for reason in fit.blockers)
+    assert fit.candidate.total_days == 44
+    conn.execute("UPDATE line_skills SET min_level=3 WHERE line_id=%s", [forecast])
+    bastien = next(
+        c.person.person_id for c in local.candidates if c.person.full_name == "Bastien Leroux"
+    )
+    fit = person_fit(conn, forecast, bastien, True)
+    assert fit.candidate.free_days == 44
+    assert any("Forecasting" in reason for reason in fit.blockers)
+    assert bastien not in {c.person.person_id for c in candidates(conn, forecast, True).candidates}
+    conn.execute("UPDATE line_skills SET min_level=2 WHERE line_id=%s", [forecast])
+    assert candidates(conn, forecast) == local
 
 
 def test_optional_skills_affect_rank_and_mandatory_minima_all_apply(

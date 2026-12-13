@@ -79,6 +79,19 @@ def line_coverage(line: LineIn, days: Workdays) -> tuple[Staffing, list[Uncovere
     elif any(covered):
         staffing.state = "partially_staffed"
 
+    return staffing, uncovered_periods(daily_demand, days)
+
+
+def uncovered_periods(daily_demand: Decimal, days: Workdays) -> list[UncoveredPeriod]:
+    """Group equal gaps on consecutive customer working days for a plan or actual bookings.
+
+    Args:
+        daily_demand: FTE needed across all seats.
+        days: Ordered working days and the FTE allocated on each day.
+
+    Returns:
+        Inclusive date ranges with positive missing FTE.
+    """
     gaps = []
     for missing, group in groupby(days, key=lambda row: max(daily_demand - row[1], 0)):
         if missing:
@@ -86,7 +99,7 @@ def line_coverage(line: LineIn, days: Workdays) -> tuple[Staffing, list[Uncovere
             gaps.append(
                 UncoveredPeriod(start_date=period[0][0], end_date=period[-1][0], fte=missing)
             )
-    return staffing, gaps
+    return gaps
 
 
 def request_coverage(lines: list[Staffing]) -> Staffing:

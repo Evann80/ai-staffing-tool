@@ -5,6 +5,7 @@ import {
   type Actions, AiBadge, card, coverage, Failure, heading, levels, link, period,
   primary, secondary, useDraft, volume,
 } from "./common";
+import { FindPerson } from "./FindPerson";
 import { Person } from "./Person";
 import { timeline } from "./timeline";
 
@@ -23,7 +24,7 @@ function TeamTimeline({ option, line, colours }: {
               className={`absolute inset-y-0 min-w-px truncate rounded-md border-r border-surface text-[13px] leading-7 ${colours.get(assignment.person_id)}`}
               style={{ left: `${left}%`, width: `${width}%` }}>
               <span className="pl-2.5 font-medium">{assignment.full_name}</span>
-              <span className="font-mono text-xs"> · {period(assignment)}{assignment.fte !== 1 && ` · ${assignment.fte} FTE`}</span>
+              <span className="font-mono text-xs">{assignment.fte !== 1 && ` · ${assignment.fte} FTE`} · {period(assignment)}</span>
             </span>
           ))}
         </span>
@@ -79,11 +80,18 @@ function Comparison({ userId, line, data, busy, save }: ComparisonProps) {
         <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
           {option.assignments.map((item, index) => (
             <li key={index}>
-              <Person userId={userId} person={item} />
+              <Person userId={userId} person={item} range={line} />
               <span className="font-mono text-[13px] text-muted"> · {period(item)} · {item.fte} FTE</span>
             </li>
           ))}
         </ul>
+        {!!option.uncovered?.length && (
+          <div className="space-y-1 rounded-lg bg-needs-info-bg px-3 py-2 text-sm text-needs-info">
+            {option.uncovered.map((gap) => (
+              <p key={gap.start_date}>{gap.fte} FTE still needed · {period(gap, true)}</p>
+            ))}
+          </div>
+        )}
         {!!option.evidence?.length && (
           <details className="space-y-2">
             <summary className={link}>Read profile excerpts ({option.evidence.length})</summary>
@@ -171,7 +179,8 @@ type Props = Actions & {
   clearPeriod: () => void;
 };
 
-export function Matching({ userId, save, line, region, cancelled, awaitingInfo, conflict, clearPeriod }: Props) {
+export function Matching({ region, cancelled, awaitingInfo, conflict, clearPeriod, ...options }: Props) {
+  const { userId, line } = options;
   const [remote, setRemote] = useState(false);
   const canMatch = !cancelled && !awaitingInfo && !line.missing_fields.length;
 
@@ -198,6 +207,7 @@ export function Matching({ userId, save, line, region, cancelled, awaitingInfo, 
           ))}
         </p>
       </div>
+      {!cancelled && !line.missing_fields.length && <FindPerson {...options} remote={remote} />}
       {line.uncovered.length > 0 && line.assignments.some((item) => item.status !== "released") && (
         <details className={card + " px-4 py-3 text-[13px]"}>
           <summary className="cursor-pointer font-medium">Gaps in confirmed coverage · {coverage(line.staffing)}</summary>
@@ -213,7 +223,7 @@ export function Matching({ userId, save, line, region, cancelled, awaitingInfo, 
           {/* Changing scope discards any draft generated with the previous permission. */}
           {awaitingInfo
             ? <p className="text-muted">You can review candidates while you wait for the remaining details.</p>
-            : <Options key={String(remote)} userId={userId} save={save} line={line} remote={remote} />}
+            : <Options key={String(remote)} {...options} remote={remote} />}
           <Candidates userId={userId} line={line} remote={remote} conflict={conflict} clearPeriod={clearPeriod} />
         </>
       )}

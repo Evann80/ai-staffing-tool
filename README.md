@@ -50,6 +50,8 @@ The default seed (42) at the date above gives 421 people across five regions, 42
 
 6. As **Sofia**, check Karim's leave from 12 to 23 April. Choose **Suggest a fix**, review the replacement, propose it and confirm. Check the activity history, coverage and unchanged scoping dates. The contract still ends on 30 April.
 
+To try a different staffing choice, select the scoping line before proposing a team. Open **Find a person** and type a name. Checking skills and availability leaves the request unchanged. The manager can propose a qualified person for a single vacant seat if they cover every working day at the requested FTE. The server checks availability again at proposal and confirmation. Team options handle partial coverage and handovers.
+
 For a separate case, choose **Pre-sales** and ask for one expert in France for a one-hour workshop on retrieval-augmented generation on 19 January 2027. The workload is 0.125 FTE for one day. It contributes to pre-sales figures separately from contract staffing.
 
 ## How decisions work

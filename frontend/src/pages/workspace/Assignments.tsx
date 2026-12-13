@@ -48,7 +48,7 @@ function SuggestedFix({ userId, request, save }: Omit<Props, "seeCandidates">) {
           <ul className="space-y-1.5 text-sm">
             {data.changes.map((change, index) => (
               <li key={index}>
-                {label(change.action)} <Person userId={userId} person={change.person} /> · {change.person.city}
+                {label(change.action)} <Person userId={userId} person={change.person} range={change} /> · {change.person.city}
                 {" · "}<span className="font-mono">{period(change, true)} · {change.fte} FTE</span>
               </li>
             ))}
@@ -156,7 +156,7 @@ export function Assignments({ request, userId, save, seeCandidates }: Props) {
                       <div className="flex items-center gap-3">
                         <Avatar name={person.full_name} tone={conflicts.length ? "peach" : "blue"} />
                         <div>
-                          <div className="font-semibold"><Person person={person} userId={userId} /></div>
+                          <div className="font-semibold"><Person person={person} userId={userId} range={line} /></div>
                           <p className="text-[13px] text-muted">{person.city} · {line.label}</p>
                         </div>
                       </div>
