@@ -5,6 +5,7 @@ import { api } from "../api";
 import type {
   Analysis, AnalyzeIn, Contract, Customer, DraftLine, NewRequestIn, Region, RequestStatusChange, Skill,
 } from "../types";
+import { draftWarning, selectedContractId } from "./request/intake";
 import LineFields, { inputSkills, type LineValues } from "./request/LineFields";
 import {
   AiBadge, card, dateLabel, errorMessage, input, label, LoadError, money, primary, secondary,
@@ -52,21 +53,13 @@ function NewRequest({ userId }: { userId: number }) {
 
   const customerId = customer || (customers.data?.length === 1 ? String(customers.data[0].customer_id) : "");
   const contracts = useApi<Contract[]>(userId, delivery && customerId ? `/customers/${customerId}/contracts` : null);
-  const selectedContract = contract
-    ? contracts.data?.find((item) => String(item.contract_id) === contract)
-    : contracts.data?.length === 1 ? contracts.data[0] : undefined;
-  const contractId = selectedContract ? String(selectedContract.contract_id) : "";
+  const contractId = selectedContractId(contract, contracts.data);
   const ready = Boolean(customerId && (!delivery || contractId) && text.trim());
   const description: AnalyzeIn = {
     customer_id: Number(customerId), engagement_type: delivery ? "delivery" : "pre_sales",
-    contract_id: delivery ? Number(contractId) : null, raw_text: text.trim(),
+    contract_id: contractId, raw_text: text.trim(),
   };
-  const contextChanged = analysis && (
-    analysis.input.customer_id !== description.customer_id ||
-    analysis.input.engagement_type !== description.engagement_type ||
-    analysis.input.contract_id !== description.contract_id
-  );
-
+  const warning = draftWarning(analysis?.input, description);
   const incomplete = lines.some((entry) => emptyFields(entry) > 0);
 
   function selectCustomer(id: string) {
@@ -165,7 +158,7 @@ function NewRequest({ userId }: { userId: number }) {
             </label>
             {delivery && <label className={`${label} min-w-0 basis-full`}>
               Contract
-              <select className={input} required value={contractId}
+              <select className={input} required value={contractId ?? ""}
                 disabled={!contracts.data?.length} onChange={(e) => setContract(e.target.value)}>
                 <option value="" disabled>
                   {!customerId ? "Choose a customer first" : contracts.error ? "Unavailable"
@@ -195,12 +188,7 @@ function NewRequest({ userId }: { userId: number }) {
               {analysisError} {lines.length ? "You can edit your lines below." : "Try again or enter the lines manually."}
             </p>
           )}
-          {analysis && (contextChanged || analysis.input.raw_text !== description.raw_text) && (
-            <p role="status" className="text-needs-info">
-              {contextChanged ? "The customer, engagement or contract has changed since analysis." : "Your message has changed since analysis."}
-              {" "}Check your lines or draft again.
-            </p>
-          )}
+          {warning && <p role="status" className="text-needs-info">{warning} Check your lines or draft again.</p>}
         </section>
 
         {!lines.length && <p className="text-center text-sm text-muted">A rough idea is enough. You can fill in missing dates or hours later.</p>}
