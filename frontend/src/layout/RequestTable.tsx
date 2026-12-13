@@ -37,7 +37,7 @@ function need(request: RequestSummary, manager: boolean) {
     const fte = line.fte.toLocaleString("en-GB", { minimumFractionDigits: 1 });
     return `${line.headcount} × ${fte} FTE`;
   }
-  const lines = countLabel(line_count, "line");
+  const lines = countLabel(line_count, "need");
   return headcount_total === null ? lines : `${lines} · ${countLabel(headcount_total, "person", "people")}`;
 }
 
@@ -60,7 +60,7 @@ function attentionNotice(request: RequestSummary) {
   if (request.missing_fields.length) {
     return <span className="text-needs-info">Clarify {request.missing_fields.join(", ").toLowerCase()}</span>;
   }
-  if (request.status === "ready_to_staff") return "Choose team";
+  if (request.status === "ready_to_staff") return request.headcount_total === 1 ? "Choose person" : "Choose team";
   if (request.status === "proposed") return "Review proposal";
   if (request.status === "needs_info") return "Clarify details";
   return request.open_seat_from ? "Fill gap" : "View team";
@@ -91,7 +91,7 @@ function activityDate(at: string, today: string) {
 function Project({ request }: { request: RequestSummary }) {
   return (
     <span className="mt-0.5 block text-[13px] text-muted">
-      {request.customer.name} · {request.engagement_type === "delivery" ? "Delivery" : "Pre-sales"}
+      {request.customer.name} · {request.engagement_type === "delivery" ? "Delivery" : "Pre-sales"} <span className="font-mono text-xs">· #{request.request_id}</span>
     </span>
   );
 }
@@ -199,7 +199,7 @@ export default function RequestTable({ requests, manager = false, regions = [], 
             {manager && <th scope="col" className="w-[15%]">Region & need</th>}
             <th scope="col" aria-sort={manager ? (latest ? "descending" : "ascending") : undefined}>
               {manager ? (
-                <button type="button" className="hidden items-center gap-1 font-semibold text-action xl:inline-flex"
+                <button type="button" className="hidden items-center gap-1 font-semibold text-action lg:inline-flex"
                   onClick={toggleStart} aria-label={latest ? "Starts · Sort by earliest start" : "Starts · Sort by latest start"}>
                   Starts <span aria-hidden="true">{latest ? "↓" : "↑"}</span>
                 </button>
@@ -229,24 +229,24 @@ export default function RequestTable({ requests, manager = false, regions = [], 
                 </th>
                 {manager && (
                   <td>
-                    <span className="text-muted xl:hidden">Account lead · </span>
+                    <span className="text-muted lg:hidden">Account lead · </span>
                     {row.account_lead.full_name}
                   </td>
                 )}
                 {manager && (
                   <td>
                     {row.regions.map((code) => names.get(code) ?? code).join(", ") || "Region pending"}
-                    <span className="text-[13px] text-muted xl:block"><span className="xl:hidden"> · </span>{need(row, true)}</span>
+                    <span className="text-[13px] text-muted lg:block"><span className="lg:hidden"> · </span>{need(row, true)}</span>
                   </td>
                 )}
                 <td className="font-mono text-[13px] whitespace-nowrap">
-                  <span className="font-sans text-muted xl:hidden">Starts · </span>
+                  <span className="font-sans text-muted lg:hidden">Starts · </span>
                   {date ? <time dateTime={date}>{formatDate(date)}</time> : <span className="text-needs-info">Missing</span>}
                 </td>
                 <td>
                   <StatusBadge status={row.status} compact={!manager} />
                   {manager && row.status !== "cancelled" && (
-                    <span className="ml-2 text-[13px] xl:mt-1 xl:ml-0 xl:block"><StaffingBadge staffing={row.staffing} manager /></span>
+                    <span className="ml-2 text-[13px] lg:mt-1 lg:ml-0 lg:block"><StaffingBadge staffing={row.staffing} manager /></span>
                   )}
                 </td>
                 {manager && (

@@ -162,7 +162,7 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
               <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
                 <circle cx="8" cy="8" r="5.8" /><path d="m12.5 12.5 5.2 5.2" />
               </svg>
-              <input type="search" aria-label="Search this queue by request, customer or lead" placeholder="Search this queue…"
+              <input type="search" aria-label="Search this queue by request, customer or lead" placeholder="Name or request #…"
                 className="min-w-0 flex-1 text-ink focus-visible:outline-none" value={query} onChange={(e) => update("q", e.target.value)} />
             </label>
             <QueueFilter kind="region" values={selectedRegions} onToggle={(value) => update("region", value)}
@@ -170,7 +170,7 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
             <QueueFilter kind="lead" values={selectedLeads} onToggle={(value) => update("lead", value)}
               options={leads.map(({ user_id, full_name }) => ({ value: String(user_id), label: full_name }))
                 .sort((a, b) => a.label.localeCompare(b.label))} />
-            <button type="button" className="col-span-2 text-action-link xl:hidden" onClick={toggleStart}>
+            <button type="button" className="col-span-2 text-action-link lg:hidden" onClick={toggleStart}>
               Starts {latest ? "↓ Latest first" : "↑ Earliest first"}
             </button>
           </div>

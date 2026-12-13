@@ -23,10 +23,16 @@ function StaffingHandoff({ request }: { request: RequestDetail }) {
   const preview = status === "needs_info";
   if (status === "cancelled" || pending_question || (status === "confirmed" && staffing.state === "fully_staffed")) return null;
   let next = "The staffing manager can now compare teams.";
-  if (preview) next = "Staffing can preview teams for complete needs.";
-  if (status === "proposed") next = conflicts.length
-    ? "Staffing needs to resolve conflicts before booking."
-    : "The proposal is ready for staffing to review. Bookings change only after confirmation.";
+  if (preview) next = request.lines.some((line) => !line.missing_fields.length)
+    ? "Staffing can preview teams for complete needs."
+    : "Complete the missing details to start matching.";
+  if (status === "proposed") {
+    const remaining = request.confirmation_coverage?.remaining_fte_days;
+    next = conflicts.length ? "Staffing needs to resolve conflicts before booking."
+      : remaining === 0 ? "This proposal covers all needs. Staffing still needs to confirm it."
+      : remaining ? `If confirmed, this proposal leaves ${remaining} FTE-days open.`
+      : "Staffing needs to review the proposal before booking.";
+  }
   if (status === "confirmed") next = "Staffing can review the remaining gaps.";
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-sm">

@@ -78,6 +78,13 @@ function Gap({ userId, requestId }: { userId: number; requestId: number }) {
 
 function CoverageLine({ line, region }: { line: RequestLine; region?: string }) {
   const assignments = line.assignments.filter((item) => item.status !== "released");
+  const staged = assignments.some((item) => item.status === "proposed");
+  const gaps = line.uncovered.map((gap, index) => (
+    <p key={index} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <strong className="font-medium">{assignments.length ? "Gap in current bookings" : "Open"}</strong>
+      <span className="font-mono text-[13px]">{period(gap.start_date, gap.end_date, false)} · {allocation(gap.fte)} FTE</span>
+    </p>
+  ));
   const oneHour = line.fte === 0.125 && line.start_date && line.start_date === line.end_date;
   return (
     <section className={`${card} overflow-hidden`}>
@@ -105,16 +112,12 @@ function CoverageLine({ line, region }: { line: RequestLine; region?: string }) 
           </li>
         ))}
       </ul>
-      {line.uncovered.length > 0 && (
-        <div className="space-y-1 bg-needs-info-bg px-4 py-3 text-sm text-needs-info">
-          {line.uncovered.map((gap, index) => (
-            <p key={index} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <strong className="font-medium">{assignments.length ? "Gap in current bookings" : "Open"}</strong>
-              <span className="font-mono text-[13px]">{period(gap.start_date, gap.end_date, false)} · {allocation(gap.fte)} FTE</span>
-            </p>
-          ))}
-        </div>
-      )}
+      {gaps.length > 0 && (staged ? (
+        <details className="space-y-2 border-t border-line-soft px-4 py-3 text-[13px] text-muted">
+          <summary className="cursor-pointer">Open dates before confirmation</summary>
+          {gaps}
+        </details>
+      ) : <div className="space-y-1 bg-needs-info-bg px-4 py-3 text-sm text-needs-info">{gaps}</div>)}
     </section>
   );
 }

@@ -149,15 +149,15 @@
     @apply w-full border-separate border-spacing-0 text-left text-sm;
   }
   .request-table thead th {
-    @apply px-5 py-3.5 text-[13px] font-medium text-muted;
+    @apply px-3 py-3.5 text-[13px] font-medium text-muted xl:px-5;
   }
   .request-table tbody tr {
     @apply relative hover:bg-action-tint focus-within:bg-action-tint;
   }
   .request-table tbody :is(th, td) {
-    @apply border-t border-line-soft px-5 py-3.5 align-middle font-normal wrap-anywhere;
+    @apply border-t border-line-soft px-3 py-3.5 align-middle font-normal wrap-anywhere xl:px-5;
   }
-  @media (width < 80rem) {
+  @media (width < 64rem) {
     .request-table, .request-table tbody {
       @apply block;
     }
@@ -175,6 +175,9 @@
     }
     .request-table tbody th {
       @apply mb-1 sm:col-span-2;
+    }
+    .request-table tbody td:last-child {
+      @apply sm:col-span-2;
     }
   }
 }
