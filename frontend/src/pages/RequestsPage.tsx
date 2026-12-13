@@ -1,16 +1,18 @@
-import { useEffect, useState } from "react";
-import { Link, useOutletContext } from "react-router";
+import { useEffect } from "react";
+import { Link, useOutletContext, useSearchParams } from "react-router";
 import LoadError from "../layout/LoadError";
 import { Sunrise } from "../layout/icons";
 import RequestTable, { LeadRequests } from "../layout/RequestTable";
 import { useApi } from "../layout/useApi";
-import type { QueueCounts, Region, RequestList } from "../types";
+import { visibleRequests } from "./queue";
+import type { QueueCounts, Region, RequestList, User } from "../types";
 
 type Props = {
   userId: number;
   today: string;
   manager: boolean;
   firstName?: string;
+  leads?: User[];
 };
 
 const leadFilters = [
@@ -51,17 +53,21 @@ type FiltersProps = {
 };
 
 function ManagerFilters({ counts, queue, onSelect }: FiltersProps) {
-  const selected = managerFilters.find((filter) => filter.id === queue);
   return (
     <>
-      <div role="group" aria-label="Staffing queues" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <select aria-label="Staffing queue" className="field w-full sm:hidden" value={queue}
+        onChange={(e) => onSelect(e.target.value as Queue)}>
+        <option value="open">All open requests ({counts.open})</option>
+        {managerFilters.map(({ id, label }) => <option key={id} value={id}>{label} ({counts[id]})</option>)}
+      </select>
+      <div role="group" aria-label="Staffing queues" className="hidden gap-3 sm:grid sm:grid-cols-5">
         {managerFilters.map(({ id, label, color }) => (
           <button
             key={id}
             type="button"
             aria-pressed={id === queue}
             onClick={() => onSelect(id === queue ? "open" : id)}
-            className="surface flex flex-col gap-1 px-5 py-4 text-left hover:border-action aria-pressed:border-action aria-pressed:bg-action-tint"
+            className="surface flex flex-col gap-1 px-3 py-3 text-left lg:px-5 lg:py-4 hover:border-action aria-pressed:border-action aria-pressed:bg-action-tint"
           >
             <span className={`text-[13px] font-medium ${color}`}>{label}</span>
             <span className="font-mono text-2xl font-medium">{counts[id]}</span>
@@ -70,17 +76,6 @@ function ManagerFilters({ counts, queue, onSelect }: FiltersProps) {
             )}
           </button>
         ))}
-      </div>
-      <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="section-title">
-          {selected?.label ?? "All open requests"}{" "}
-          <span className="text-sm font-normal text-muted">· {counts[queue]}, by start date</span>
-        </h2>
-        {selected && (
-          <button type="button" className="cursor-pointer text-[13px] font-medium text-action hover:text-action-hover" onClick={() => onSelect("open")}>
-            All open requests
-          </button>
-        )}
       </div>
     </>
   );
@@ -104,13 +99,32 @@ function LeadFilters({ counts, queue, onSelect }: FiltersProps) {
   );
 }
 
-export default function RequestsPage({ userId, today, manager, firstName }: Props) {
-  const [queue, setQueue] = useState<Queue>(manager ? "open" : "all");
+export default function RequestsPage({ userId, today, manager, firstName, leads = [] }: Props) {
+  const [params, setParams] = useSearchParams();
+  const defaultQueue = manager ? "open" : "all";
+  const filters = manager ? managerFilters : leadFilters;
+  const selected = filters.find((filter) => filter.id === params.get("queue"));
+  const queue = selected?.id ?? defaultQueue;
+  const latest = params.get("sort") === "latest";
+  const region = params.get("region") ?? "";
+  const lead = params.get("lead") ?? "";
+
+  function update(key: string, value: string) {
+    // A previous selection may already be in the address bar while React is rendering.
+    const next = new URLSearchParams(window.location.search);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  }
+
   const list = useApi<RequestList>(userId, `/requests?queue=${queue}`);
   const regions = useApi<Region[]>(userId, manager ? "/regions" : null);
   const setOpenCount = useOutletContext<((count: number) => void) | null>();
   const counts = (list.data ?? list.previous)?.counts;
   const rows = list.loading || list.error ? undefined : list.data?.requests;
+  const visible = manager && rows ? visibleRequests(rows, region, lead, latest) : rows;
+  const refined = manager && !!(region || lead);
+  const toggleStart = () => update("sort", latest ? "" : "latest");
   const Filters = manager ? ManagerFilters : LeadFilters;
 
   useEffect(() => {
@@ -136,16 +150,55 @@ export default function RequestsPage({ userId, today, manager, firstName }: Prop
           </Link>
         )}
       </div>
-      {counts && <Filters counts={counts} queue={queue} onSelect={setQueue} />}
+      {counts && <Filters counts={counts} queue={queue} onSelect={(id) => update("queue", id === defaultQueue ? "" : id)} />}
+      {manager && counts && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 className="section-title">
+              {selected?.label ?? "All open requests"}{" "}
+              <span role="status" className="text-sm font-normal text-muted">
+                · {refined && visible ? `${visible.length} of ` : ""}{counts[queue]}
+              </span>
+            </h2>
+            {params.size > 0 && (
+              <button type="button" className="text-action-link" onClick={() => setParams({}, { replace: true })}>
+                Reset view
+              </button>
+            )}
+          </div>
+          <div role="group" aria-label="Refine requests" className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+            <select className="field" aria-label="Region" value={region}
+              onChange={(e) => update("region", e.target.value)}>
+              <option value="">All regions</option>
+              {regions.data?.map((item) => <option key={item.region_code} value={item.region_code}>{item.name}</option>)}
+            </select>
+            <select className="field" aria-label="Account lead" value={lead}
+              onChange={(e) => update("lead", e.target.value)}>
+              <option value="">All account leads</option>
+              {leads.map((lead) => <option key={lead.user_id} value={lead.user_id}>{lead.full_name}</option>)}
+            </select>
+            <button type="button" className="col-span-2 text-action-link xl:hidden" onClick={toggleStart}>
+              Starts {latest ? "↓ Latest first" : "↑ Earliest first"}
+            </button>
+          </div>
+        </div>
+      )}
+      {regions.error && <LoadError message={regions.error} retry={regions.retry} />}
       {list.loading && <p role="status" className="text-muted">Loading requests…</p>}
       {list.error && <LoadError message={list.error} retry={list.retry} />}
-      {rows && (rows.length === 0 ? (
-        <p role="status" className="surface px-6 py-12 text-center text-muted">
-          {queue === "all" ? "No requests yet. Create a new request to get started." : "No requests in this view."}
-        </p>
+      {visible && (visible.length === 0 ? (
+        <div role="status" className="surface px-6 py-12 text-center text-muted">
+          {refined ? (
+            <>
+              <p>No requests match these filters in this queue.</p>
+              <button type="button" className="text-action-link mt-2"
+                onClick={() => setParams(selected ? { queue } : {}, { replace: true })}>Clear filters</button>
+            </>
+          ) : queue === "all" ? "No requests yet. Create a new request to get started." : "No requests in this view."}
+        </div>
       ) : manager ? (
-        <RequestTable requests={rows} manager={manager} regions={regions.data ?? []} today={today} />
-      ) : <LeadRequests requests={rows} today={today} />)}
+        <RequestTable requests={visible} manager regions={regions.data ?? []} today={today} latest={latest} toggleStart={toggleStart} />
+      ) : <LeadRequests requests={visible} today={today} />)}
     </div>
   );
 }

@@ -253,6 +253,7 @@ class RequestSummary(BaseModel):
 
     request_id: int
     title: str
+    account_lead: User = Field(description="Current customer owner, who can answer questions.")
     customer: CustomerRef
     engagement_type: EngagementType
     status: RequestStatus
@@ -396,6 +397,7 @@ class RequestDetail(BaseModel):
 
     request_id: int
     title: str
+    account_lead: User = Field(description="Current customer owner, who can answer questions.")
     customer: CustomerRef
     contract: ContractRef | None = Field(description="Null for pre-sales work.")
     engagement_type: EngagementType

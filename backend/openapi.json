@@ -3668,6 +3668,10 @@
             "type": "string",
             "title": "Title"
           },
+          "account_lead": {
+            "$ref": "#/components/schemas/User",
+            "description": "Current customer owner, who can answer questions."
+          },
           "customer": {
             "$ref": "#/components/schemas/CustomerRef"
           },
@@ -3760,6 +3764,7 @@
         "required": [
           "request_id",
           "title",
+          "account_lead",
           "customer",
           "contract",
           "engagement_type",
@@ -3983,6 +3988,10 @@
             "type": "string",
             "title": "Title"
           },
+          "account_lead": {
+            "$ref": "#/components/schemas/User",
+            "description": "Current customer owner, who can answer questions."
+          },
           "customer": {
             "$ref": "#/components/schemas/CustomerRef"
           },
@@ -4109,6 +4118,7 @@
         "required": [
           "request_id",
           "title",
+          "account_lead",
           "customer",
           "engagement_type",
           "status",

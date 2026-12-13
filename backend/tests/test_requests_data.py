@@ -184,7 +184,12 @@ def test_one_hour_pre_sales_follows_customer_ownership(
         assert rows["counts"]["to_staff"] == len(rows["requests"])
         assert (rid in {r["request_id"] for r in rows["requests"]}) == visible
     assert client.get(f"/requests/{rid}", headers=CLAIRE).status_code == 404
-    assert client.get(f"/requests/{rid}", headers=TOM).status_code == 200
+    transferred = client.get(f"/requests/{rid}", headers=TOM).json()
+    assert transferred["requested_by"]["full_name"] == "Claire Vasseur"
+    assert transferred["account_lead"]["full_name"] == "Tom Gallagher"
+    queue = client.get("/requests?queue=to_staff", headers=SOFIA).json()
+    row = next(item for item in queue["requests"] if item["request_id"] == rid)
+    assert row["account_lead"] == transferred["account_lead"]
 
 
 def test_one_answer_updates_two_lines_and_records_one_diff(

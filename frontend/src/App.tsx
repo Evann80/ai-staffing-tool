@@ -64,7 +64,7 @@ export default function App() {
         <Route path="requests" element={<RequestsPage {...page} manager={false} firstName={current.user.full_name.split(" ")[0]} />} />
         <Route path="requests/new" element={<NewRequestPage {...page} />} />
         <Route path="requests/:id" element={<RequestDetailPage {...page} />} />
-        <Route path="queue" element={<RequestsPage {...page} manager />} />
+        <Route path="queue" element={<RequestsPage {...page} manager leads={roles.find((role) => role.id === "account_lead")?.accounts} />} />
         <Route path="queue/:id" element={<WorkspacePage {...page} />} />
         <Route path="overview" element={<DashboardPage {...page} />} />
         <Route path="*" element={<NotFoundPage />} />

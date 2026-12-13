@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { AiMeta, FieldChange } from "../../types";
 
 export const card = "surface";
@@ -34,9 +34,10 @@ export function LoadError({ message, retry }: { message: string; retry: () => vo
 }
 
 export function Breadcrumb({ name }: { name: string }) {
+  const { search } = useLocation();
   return (
     <div className="mb-4 text-sm text-muted">
-      <Link to="/requests" className="hover:text-action">← My requests</Link> / {name}
+      <Link to={"/requests" + search} className="hover:text-action">← My requests</Link> / {name}
     </div>
   );
 }

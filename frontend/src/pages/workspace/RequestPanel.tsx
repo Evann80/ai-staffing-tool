@@ -1,7 +1,7 @@
 import { useApi } from "../../layout/useApi";
 import { StatusBadge } from "../../layout/StatusBadge";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { AiCall, DraftText, Event, FieldChange, RequestDetail } from "../../types";
 import {
   type Actions, AiBadge, card, coverage, day, Failure, label, link, period,
@@ -30,13 +30,14 @@ type HeaderProps = {
 };
 
 export function RequestHeader({ request, today, change, refresh }: HeaderProps) {
+  const { search } = useLocation();
   const { staffing, contract } = request;
   const amount = contract?.value_eur.toLocaleString("en-GB", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
   return (
     <>
       <header>
         <div className="mb-4 flex flex-wrap justify-between gap-2 text-sm text-muted">
-          <Link to="/queue" className="hover:text-action">← Requests</Link>
+          <Link to={"/queue" + search} className="hover:text-action">← Requests</Link>
           <button className="hover:text-action hover:underline" onClick={refresh}>Refresh request</button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -51,6 +52,7 @@ export function RequestHeader({ request, today, change, refresh }: HeaderProps) 
         <h1 className="request-title mt-1.5">{request.title}</h1>
         <p className="mt-2 text-sm text-muted">
           Requested by {request.requested_by.full_name} on <span className="font-mono">{day(request.created_at, true)}</span>
+          {request.account_lead.user_id !== request.requested_by.user_id && ` · Account lead: ${request.account_lead.full_name}`}
           {contract && <> · {contract.name} · <span className="font-mono">{amount}</span></>}
         </p>
       </header>
@@ -97,7 +99,7 @@ function Question({ request, userId, save }: PanelProps) {
       {draft.error && <Failure error={draft.error} />}
       {draft.data?.ai && <AiBadge ai={draft.data.ai} />}
       <label className="block text-[13px] font-medium">
-        Question for {request.requested_by.full_name}
+        Question for {request.account_lead.full_name}
         <textarea
           maxLength={4000} rows={5} value={question} onChange={(event) => setText(event.target.value)}
           disabled={draft.loading} placeholder="Write your question…"
