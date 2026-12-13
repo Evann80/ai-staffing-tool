@@ -7,7 +7,7 @@ import type {
 } from "../types";
 import LineFields, { inputSkills, type LineValues } from "./request/LineFields";
 import {
-  AiBadge, card, errorMessage, input, label, LoadError, money, primary, secondary,
+  AiBadge, card, dateLabel, errorMessage, input, label, LoadError, money, primary, secondary,
   Spark, textButton,
 } from "./request/RequestUi";
 
@@ -52,18 +52,27 @@ function NewRequest({ userId }: { userId: number }) {
 
   const customerId = customer || (customers.data?.length === 1 ? String(customers.data[0].customer_id) : "");
   const contracts = useApi<Contract[]>(userId, delivery && customerId ? `/customers/${customerId}/contracts` : null);
-  const contractId = contract || (contracts.data?.length === 1 ? String(contracts.data[0].contract_id) : "");
+  const selectedContract = contract
+    ? contracts.data?.find((item) => String(item.contract_id) === contract)
+    : contracts.data?.length === 1 ? contracts.data[0] : undefined;
+  const contractId = selectedContract ? String(selectedContract.contract_id) : "";
   const ready = Boolean(customerId && (!delivery || contractId) && text.trim());
   const description: AnalyzeIn = {
     customer_id: Number(customerId), engagement_type: delivery ? "delivery" : "pre_sales",
     contract_id: delivery ? Number(contractId) : null, raw_text: text.trim(),
   };
-  const changed = analysis && (
-    analysis.input.customer_id !== description.customer_id || analysis.input.contract_id !== description.contract_id ||
-    analysis.input.raw_text !== description.raw_text
+  const contextChanged = analysis && (
+    analysis.input.customer_id !== description.customer_id ||
+    analysis.input.engagement_type !== description.engagement_type ||
+    analysis.input.contract_id !== description.contract_id
   );
 
   const incomplete = lines.some((entry) => emptyFields(entry) > 0);
+
+  function selectCustomer(id: string) {
+    setCustomer(id);
+    setContract("");
+  }
 
   async function analyze() {
     if (!ready || busy) return;
@@ -131,7 +140,7 @@ function NewRequest({ userId }: { userId: number }) {
               <button type="button" className={textButton} onClick={() => {
                 setText("Two full-time people in France for time series analysis from March 1 to April 30, plus one person part time in France for scoping before delivery.");
                 const example = customers.data?.find((item) => item.name === "Orvane Energy");
-                if (!customerId && example) setCustomer(String(example.customer_id));
+                if (!customerId && example) selectCustomer(String(example.customer_id));
               }}>Try an example ↗</button>
             )}
           </div>
@@ -142,7 +151,7 @@ function NewRequest({ userId }: { userId: number }) {
             <label className={`${label} min-w-0 flex-[1_1_240px]`}>
               Customer
               <select className={input} value={customerId} required
-                onChange={(e) => { setCustomer(e.target.value); setContract(""); }}>
+                onChange={(e) => selectCustomer(e.target.value)}>
                 <option value="" disabled>Choose a customer</option>
                 {customers.data.map((item) => <option key={item.customer_id} value={item.customer_id}>{item.name}</option>)}
               </select>
@@ -163,7 +172,9 @@ function NewRequest({ userId }: { userId: number }) {
                     : !contracts.data ? "Loading…" : contracts.data.length ? "Choose a contract" : "No contracts available"}
                 </option>
                 {contracts.data?.map((item) => (
-                  <option key={item.contract_id} value={item.contract_id}>{item.name} · {money(item.value_eur)}</option>
+                  <option key={item.contract_id} value={item.contract_id}>
+                    {item.name} · {dateLabel(item.start_date)} – {dateLabel(item.end_date)} · {money(item.value_eur)}
+                  </option>
                 ))}
               </select>
             </label>}
@@ -184,7 +195,12 @@ function NewRequest({ userId }: { userId: number }) {
               {analysisError} {lines.length ? "You can edit your lines below." : "Try again or enter the lines manually."}
             </p>
           )}
-          {changed && <p role="status" className="text-needs-info">The request has changed since analysis. Check your lines or draft again.</p>}
+          {analysis && (contextChanged || analysis.input.raw_text !== description.raw_text) && (
+            <p role="status" className="text-needs-info">
+              {contextChanged ? "The customer, engagement or contract has changed since analysis." : "Your message has changed since analysis."}
+              {" "}Check your lines or draft again.
+            </p>
+          )}
         </section>
 
         {!lines.length && <p className="text-center text-sm text-muted">A rough idea is enough. You can fill in missing dates or hours later.</p>}
