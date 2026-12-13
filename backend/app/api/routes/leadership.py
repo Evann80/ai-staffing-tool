@@ -9,7 +9,14 @@ from psycopg.rows import dict_row
 
 from app.access import require_role, today
 from app.api.identity import UserId
-from app.api.schemas import Kpis, PeopleStaffed, UnfilledDemand, UnstaffedContract, ValuePerFte
+from app.api.schemas import (
+    Kpis,
+    PeopleStaffed,
+    RegionDemand,
+    UnfilledDemand,
+    UnstaffedContract,
+    ValuePerFte,
+)
 from app.db import connect
 
 router = APIRouter(tags=["leadership"])
@@ -83,29 +90,53 @@ def value_per_fte(conn: Connection, month: date) -> ValuePerFte:
     )
 
 
-def demand(conn: Connection, month: date) -> UnfilledDemand:
-    """Convert each region's uncovered FTE-days to average monthly FTE.
+def demand_by_region(conn: Connection, month: date) -> tuple[list[RegionDemand], Decimal]:
+    """Convert uncovered FTE-days to monthly FTE, including lines awaiting a region.
 
     Args:
         conn: Connection reading demand and the reporting calendar.
         month: First day of the month following the reference date.
 
     Returns:
-        All regions ordered by shortfall and a separate count of active lines
-        missing dates or volume across all months.
+        Regions ordered by shortfall and the separate shortfall without a region.
 
     Raises:
         HTTPException: 422 if the month has no weekdays in the reporting calendar.
     """
     days = weekdays(conn, month)
-    with conn.cursor(row_factory=dict_row) as cur:
-        regions = cur.execute(
-            """SELECT region_code,name,coalesce(sum(missing_fte),0)/%s AS fte
-               FROM regions LEFT JOIN
-                 (SELECT * FROM unfilled_demand WHERE day >= %s AND day < %s) d USING(region_code)
-               GROUP BY region_code,name ORDER BY fte DESC,name""",
-            (days, month, following_month(month)),
-        ).fetchall()
+    # Keep both regions with no shortfall and demand with no region.
+    rows = conn.execute(
+        """SELECT region_code, name, coalesce(sum(missing_fte), 0) / %s AS fte
+           FROM regions FULL JOIN (
+               SELECT region_code, missing_fte FROM unfilled_demand WHERE day >= %s AND day < %s
+           ) d USING (region_code)
+           GROUP BY region_code, name ORDER BY fte DESC, name""",
+        (days, month, following_month(month)),
+    )
+    regions = []
+    without_region = Decimal(0)
+    for code, name, fte in rows:
+        if code is None:
+            without_region = fte
+        else:
+            regions.append(RegionDemand(region_code=code, name=name, fte=fte))
+    return regions, without_region
+
+
+def demand(conn: Connection, month: date) -> UnfilledDemand:
+    """Report next month's shortfall alongside lines that cannot be quantified.
+
+    Args:
+        conn: Connection reading demand and the reporting calendar.
+        month: First day of the month following the reference date.
+
+    Returns:
+        Monthly demand and a count of active lines missing dates or volume across all months.
+
+    Raises:
+        HTTPException: 422 if the month has no weekdays in the reporting calendar.
+    """
+    regions, _ = demand_by_region(conn, month)
     missing = conn.execute(
         """SELECT count(*) FROM request_lines JOIN staffing_requests USING(request_id)
            WHERE status<>'cancelled' AND
