@@ -121,8 +121,9 @@ type OptionsProps = Actions & { line: RequestLine; remote: boolean };
 function Options({ userId, save, line, remote }: OptionsProps) {
   const base = `/lines/${line.line_id}/options`;
   const path = `${base}?include_remote=${remote}`;
-  // A remote override is a new search, outside the scope of the saved suggestion.
-  const saved = useApi<StaffingOptions | null>(userId, remote ? null : base);
+  // A manual refresh supersedes the saved preview even when it fails.
+  const [source, setSource] = useState<"saved" | "plans" | "ranked">("saved");
+  const saved = useApi<StaffingOptions | null>(userId, remote || source !== "saved" ? null : base);
   const [polls, setPolls] = useState(0);
   const waiting = saved.loading || (saved.data?.generating && polls < 60);
   useEffect(() => {
@@ -136,8 +137,7 @@ function Options({ userId, save, line, remote }: OptionsProps) {
 
   const plans = useDraft<StaffingOptions>(userId, path + "&recommend=false");
   const ranked = useDraft<StaffingOptions>(userId, path);
-  const data = ranked.data ?? plans.data ?? saved.data;
-  const error = ranked.error || plans.error || (!data && saved.error);
+  const { data, error } = { saved, plans, ranked }[source];
   const replacing = line.assignments.some((item) => item.status !== "released");
 
   return (
@@ -149,12 +149,14 @@ function Options({ userId, save, line, remote }: OptionsProps) {
         </div>
         {waiting ? (
           <span role="status" className="text-sm text-muted">Preparing team options…</span>
-        ) : data?.options.length ? (
-          <button className={data.ai ? link : secondary} disabled={ranked.loading} onClick={ranked.generate}>
-            {ranked.loading ? "Comparing experience…" : data.ai ? "Refresh recommendation" : "Compare with Mistral"}
+        ) : data?.options.length || ranked.loading ? (
+          <button className={data?.ai ? link : secondary} disabled={ranked.loading}
+            onClick={() => { setSource("ranked"); void ranked.generate(); }}>
+            {ranked.loading ? "Comparing experience…" : data?.ai ? "Refresh recommendation" : "Compare with Mistral"}
           </button>
         ) : (
-          <button className={primary} disabled={plans.loading} onClick={plans.generate}>
+          <button className={primary} disabled={plans.loading}
+            onClick={() => { setSource("plans"); void plans.generate(); }}>
             {plans.loading ? "Generating options…" : "Generate options"}
           </button>
         )}
@@ -169,7 +171,13 @@ function Options({ userId, save, line, remote }: OptionsProps) {
       {data?.generating && !waiting && (
         <p role="status" className="text-sm text-muted">Suggestions are taking longer than expected. You can generate options manually.</p>
       )}
-      {data && !data.generating && !data.options.length && (
+      {data?.issue === "failed" && (
+        <Failure error="Automatic matching stopped. Generate options to try again." />
+      )}
+      {data?.issue === "stale" && (
+        <p role="status" className="text-sm text-needs-info">Availability changed. Generate fresh options to review the current teams.</p>
+      )}
+      {data && !data.issue && !data.generating && !data.options.length && (
         <p role="status">No feasible option. Check skills, availability and the region for this line.</p>
       )}
       {!!data?.options.length && !data.ai && (

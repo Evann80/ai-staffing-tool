@@ -613,11 +613,12 @@ class StaffingOption(BaseModel):
 
 
 class StaffingOptions(BaseModel):
-    """Saved staffing preview. Options are empty while generating or if no team fits."""
+    """A preview with a retry reason if generation failed or availability changed."""
 
     proposal_id: int
     options: list[StaffingOption]
     generating: bool = False
+    issue: Literal["failed", "stale"] | None = None
     ai: AiMeta | None
 
 

@@ -41,7 +41,7 @@ def list_candidates(
 
 @router.get("/lines/{line_id}/options")
 def get_staffing_options(line_id: int, user_id: UserId) -> s.StaffingOptions | None:
-    """Read saved options without triggering matching or an AI call.
+    """Check saved teams against current availability without calling Mistral.
 
     Args:
         line_id: Need selected in the staffing workspace.
@@ -94,6 +94,8 @@ def draft_staffing_options(
         payload = suggestions.build(conn, request, line_id, include_remote, recommend)
         if not payload["options"]:
             raise HTTPException(409, "No available candidates. Review the dates, region or skills.")
+        if recommend and not suggestions.is_current(conn, payload):
+            raise HTTPException(409, "Availability changed. Generate fresh options.")
         pid = flow.save(conn, rid, user_id, "options", payload, version)
         return s.StaffingOptions(proposal_id=pid, **payload)
 

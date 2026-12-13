@@ -61,7 +61,7 @@ def schedule(
         """INSERT INTO proposals(request_id, user_id, kind, event_id, payload)
            SELECT request_id, user_id, 'options', %s,
                   jsonb_build_object('line_id', line_id, 'options', '[]'::jsonb,
-                                     'generating', true)
+                                     'generating_until', now() + interval '1 minute')
            FROM request_lines CROSS JOIN users
            WHERE request_id=%s AND role='staffing_manager'
              AND NOT EXISTS (SELECT FROM assignments a WHERE a.line_id=request_lines.line_id
@@ -99,6 +99,14 @@ def _prepare(request_id: int, version: int, line_id: int, ids: list[int]) -> Non
                 if exc.status_code != 422:
                     raise
                 payload = {"line_id": line_id, "options": [], "ai": None}
+    except Exception:
+        # Starlette stops subsequent tasks on unhandled errors. Keep other lines independent.
+        logger.exception("Could not prepare staffing options for line %s", line_id)
+        payload = {"line_id": line_id, "options": [], "ai": None, "issue": "failed"}
+
+    # A failed query may have invalidated the original connection.
+    try:
+        with db.connect() as conn:
             conn.execute(
                 """UPDATE proposals SET payload=%s
                    WHERE proposal_id=ANY(%s) AND status='pending'
@@ -106,8 +114,26 @@ def _prepare(request_id: int, version: int, line_id: int, ids: list[int]) -> Non
                 (Jsonb(payload), ids, request_id),
             )
     except Exception:
-        # Starlette stops subsequent tasks on unhandled errors. Keep other lines independent.
-        logger.exception("Could not prepare staffing options for line %s", line_id)
+        # If even this write fails, the stored deadline still frees the manager to retry.
+        logger.exception("Could not save staffing options for line %s", line_id)
+
+
+def is_current(conn: Connection, payload: dict) -> bool:
+    """Check that the reviewed choices still represent the same allocations.
+
+    Other requests and leave can change capacity without changing our event id.
+    Mistral may reorder choices and rewrite their explanations, so compare by key.
+
+    Args:
+        conn: Connection reading the current commitments.
+        payload: Saved options and the region policy used to generate them.
+
+    Returns:
+        Whether all teams still match, including dates and FTE per person.
+    """
+    current = matching.options(conn, payload["line_id"], payload.get("include_remote", False))
+    saved = {opt["key"]: opt["assignments"] for opt in payload["options"]}
+    return saved == {opt.key: opt.model_dump(mode="json")["assignments"] for opt in current}
 
 
 def latest(conn: Connection, line_id: int, user_id: int) -> s.StaffingOptions | None:
@@ -122,7 +148,8 @@ def latest(conn: Connection, line_id: int, user_id: int) -> s.StaffingOptions | 
         Current preview or None if absent, stale or already reviewed.
     """
     row = conn.execute(
-        """SELECT proposal_id, payload FROM proposals p JOIN request_lines l USING(request_id)
+        """SELECT proposal_id, payload, (payload->>'generating_until')::timestamptz > now()
+           FROM proposals p JOIN request_lines l USING(request_id)
            WHERE l.line_id=%s AND p.user_id=%s AND p.kind='options' AND p.status='pending'
              AND p.payload->>'line_id'=l.line_id::text
              AND NOT coalesce((p.payload->>'include_remote')::boolean, false)
@@ -132,10 +159,21 @@ def latest(conn: Connection, line_id: int, user_id: int) -> s.StaffingOptions | 
     ).fetchone()
     if not row:
         return None
-    pid, payload = row
+    pid, payload, waiting = row
+    # A restart can leave an interrupted preview, including older undated ones.
+    if "generating_until" in payload or payload.get("generating"):
+        return s.StaffingOptions(
+            proposal_id=pid,
+            ai=None,
+            options=[],
+            generating=bool(waiting),
+            issue=None if waiting else "failed",
+        )
+    if payload["options"] and not is_current(conn, payload):
+        return s.StaffingOptions(proposal_id=pid, ai=None, options=[], issue="stale")
     return s.StaffingOptions(
         proposal_id=pid,
         ai=payload.get("ai"),
         options=payload["options"],
-        generating=payload.get("generating", False),
+        issue=payload.get("issue"),
     )

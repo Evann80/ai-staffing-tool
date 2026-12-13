@@ -1,7 +1,7 @@
 import { useApi } from "../layout/useApi";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { api } from "../api";
+import { api, ConflictError } from "../api";
 import type { Conflict, Region, RequestDetail } from "../types";
 import { Assignments } from "./workspace/Assignments";
 import { Failure, link, messageOf } from "./workspace/common";
@@ -44,6 +44,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
       reload();
       setNotice(message);
     } catch (error) {
+      if (error instanceof ConflictError) reload();
       setSaveError(messageOf(error));
     } finally {
       setSaving(false);

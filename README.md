@@ -55,7 +55,7 @@ For a separate case, choose **Pre-sales** and ask for one expert in France for a
 ## How decisions work
 
 - **Intake.** Mistral Chat Completions returns typed drafts. Python checks catalog IDs, source excerpts and required fields. Relative plan changes are computed from stored dates. The user reviews a field-level diff before applying a change.
-- **Automatic suggestions.** Submission or a clarification answer starts matching once every line is complete. Applying a change or proposing a team refreshes the remaining unstaffed lines because the request version and availability can change. Each pass makes at most one Mistral call per line with feasible teams, shared across managers. The original remote policy applies. Opening the workspace only reads saved options.
+- **Automatic suggestions.** Submission or a clarification answer starts matching once every line is complete. Applying a change or proposing a team refreshes the remaining unstaffed lines because the request version and availability can change. Each pass makes at most one Mistral call per line with feasible teams, shared across managers. The original remote policy applies. Opening the workspace never calls Mistral.
 - **Matching.** Parameterised SQL finds skills and existing commitments. Python scores eligible people on skill levels (50 points), available capacity (40) and region (10). It builds up to three distinct teams day by day, allows partial seats and merges consecutive allocations. This is a per-line heuristic. It does not optimise across every request or minimise handovers globally.
 - **Experience.** Mistral sees the brief and short biographies for the feasible teams. It can select an existing option and supply exact excerpts. The server verifies the option, membership and quotations. The manager judges relevance. There is no embedding index. The model cannot discover people outside these options. The example configuration uses `mistral-small-2603` for responsiveness. Set `MISTRAL_RECOMMEND_MODEL=mistral-large-4-0` to try the larger model.
 - **Approval.** Proposals capture the request version. A manager can approve partial coverage. Request status and covered FTE-days are independent. Previous bookings remain in force until confirmation locks the proposed people and checks conflicts again. Events record who applied each change.
@@ -65,7 +65,9 @@ For a separate case, choose **Pre-sales** and ask for one expert in France for a
 
 The API saves a pending preview for each manager in the same transaction as the request event. FastAPI `BackgroundTasks` then runs [the matching and recommendation step](backend/app/suggestions.py) one line at a time after the response. A slow or invalid Mistral reply leaves the calculated teams available. The workspace reads `GET /lines/{line_id}/options` while generation is in progress. A new request event makes old previews unusable.
 
-This demo uses in-process tasks. A server restart can interrupt generation. After about a minute of waiting the workspace offers manual generation through the existing POST endpoint. Existing seed requests also support manual generation.
+If matching fails, the manager can retry immediately with **Generate options**. If the server stops before it can record the failure, the preview expires one minute after scheduling. Reopening the workspace does not restart this timer.
+
+Another request can book someone without changing the current request. When a manager opens a saved team or proposes it, the server recomputes the options locally and compares the people, dates and FTE by option key. A change hides the old choices and prompts a fresh search. Final confirmation still checks conflicts under lock.
 
 ## Verification
 

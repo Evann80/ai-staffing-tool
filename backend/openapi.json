@@ -962,7 +962,7 @@
           "staffing"
         ],
         "summary": "Get Staffing Options",
-        "description": "Read saved options without triggering matching or an AI call.\n\nArgs:\n    line_id: Need selected in the staffing workspace.\n    user_id: Manager reviewing the suggestions.\n\nReturns:\n    Latest options for the current request version, or null if none exist.\n\nRaises:\n    HTTPException: If the caller is not a staffing manager.",
+        "description": "Check saved teams against current availability without calling Mistral.\n\nArgs:\n    line_id: Need selected in the staffing workspace.\n    user_id: Manager reviewing the suggestions.\n\nReturns:\n    Latest options for the current request version, or null if none exist.\n\nRaises:\n    HTTPException: If the caller is not a staffing manager.",
         "operationId": "get_staffing_options_api_lines__line_id__options_get",
         "parameters": [
           {
@@ -4376,6 +4376,21 @@
             "title": "Generating",
             "default": false
           },
+          "issue": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "failed",
+                  "stale"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue"
+          },
           "ai": {
             "anyOf": [
               {
@@ -4394,7 +4409,7 @@
           "ai"
         ],
         "title": "StaffingOptions",
-        "description": "Saved staffing preview. Options are empty while generating or if no team fits."
+        "description": "A preview with a retry reason if generation failed or availability changed."
       },
       "StatusStep": {
         "properties": {
