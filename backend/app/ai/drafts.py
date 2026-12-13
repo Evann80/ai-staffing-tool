@@ -63,8 +63,9 @@ Carry a shared project region across phases unless another is stated. Copy the e
 location words (city, country, region) from raw_text into location_quote. A customer
 name is never location evidence. Without a location both location_quote and region_code
 must be null. NA means North America. Default remote_ok to false.
-For a single event on one day, repeat the date. For an explicit duration from a start
-date, set duration and leave end_date null. Quote only the number and its unit. Keep
+Repeat the start date as end_date only for a single-day event. For a duration
+from a known start, use duration and leave end_date null. A week of work starting
+on a given Monday lasts one week. Quote the number and its unit together. Keep
 days, weeks and months in their ORIGINAL unit, never convert or calculate dates.
 "deux mois" -> {"quote":"deux mois","amount":2,"unit":"months"}.
 An allocation such as three days per week is not a duration. Otherwise duration is null.
@@ -91,23 +92,27 @@ CHANGE = (
     """Extract only the requested edits from change, once per affected line_id.
 The change can be in a different language from the stored lines. Match the target by
 meaning. Leave unchanged fields null. An explicit whole-request change affects all
-lines. For a named phase, only edit that phase. Omit lines mentioned solely to
-exclude them or leave them unchanged. Distinguish delivery from preparatory work.
+lines. When several lines share an instruction, repeat the same verbatim source_quote
+for each edit with all names and conjunctions intact. For a named phase, only edit
+that phase. Omit lines mentioned solely to exclude them or leave them unchanged.
+Match discovery, scoping or cadrage to preparatory work, separate from delivery.
 Keep an approximate month as a date with day=null so the reviewer can clarify it.
 For other unclear targets or unsupported changes return an empty edits list.
 Never silently drop part of a requested change.
 Choose the date operation separately for each affected phase:
-- Same duration means BOTH dates move. Put the new start date or relative offset in
-  shift, even when the user gives a start date alongside a new headcount or effort.
-  Leave start_date and end_date null. Keep the requested staffing edits on this line.
-- An extension or shortening with the same start changes end_date alone.
-- Moving the start while keeping the deadline changes start_date alone.
-Treat a delayed start as a shift unless the user fixes the end of that phase.
+- Any deadline explicitly kept means shift=null. For example, "delay the start by
+  one day, keeping the end date" means start_date={"quote":"one day","amount":1,
+  "unit":"days","direction":"later"}, end_date=null. Apply this to each affected line.
+- An extension or shortening moves only end_date. Extra days are a later offset.
+- Two explicit boundaries use start_date and end_date without shift.
+- Moving a period or rescheduling its start moves BOTH dates by default. Put the
+  new start date or relative offset in shift. Leave start_date and end_date null.
+  Keep any requested staffing edits even when also shifting dates.
 Neither the contract end nor a request to preserve another phase fixes that deadline.
-If the user supplies two new boundaries, use start_date and end_date without shift.
-A target month and day, including an ISO date or a date next year, always uses
+Dates identifying an existing period are not new dates. A target month and day uses
 DateMention. Never convert a target date to an offset.
-For an explicit offset, copy the count and unit, including adjacent direction words.
+For any relative change use Offset, even in start_date or end_date. Copy the
+count and unit including adjacent direction words. Never compute the new date.
 Keep the original days, weeks or months. Always use a POSITIVE amount. Choose direction
 separately: "later" for postponing, pushing back or extending, "earlier" for bringing
 forward or shortening. For an ambiguous direction return no edits.

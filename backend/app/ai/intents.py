@@ -262,7 +262,7 @@ class Edit(Output):
     line_id: int
     source_quote: str = Field(description="Verbatim change instruction including the new values.")
     shift: DateMention | Offset | None = Field(
-        description="New start date or offset for the same duration. Both boundaries move."
+        description="Use only when BOTH dates move together. Null if either boundary stays fixed."
     )
     start_date: DateMention | Offset | None = Field(
         description="New start when the end is fixed or separately specified. Null for a shift."

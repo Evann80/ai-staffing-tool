@@ -4,9 +4,8 @@ Run `uv run --locked pytest -v -s evals/orvane.py` from backend with a configure
 Five billable calls write only audit metadata. To compare models on changes alone,
 set MISTRAL_PLAN_MODEL to a dated model ID and select `-k change` (three calls).
 
-Run just the two contrasting instructions with English intake labels (two calls):
-    ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k 'shift or extension'
-Use -k 'delivery_dates or approximate_start' for all five extra calls instead.
+Run ten additional date cases in isolation (ten calls):
+    ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k test_date
 """
 
 import os
@@ -20,6 +19,9 @@ from app.api.schemas import AnalyzeIn, LineSkill, RequestDetail, RequestLine
 
 TODAY = date(2027, 1, 15)
 CONTRACT = date(2027, 3, 1), date(2027, 4, 30)
+extra_dates = pytest.mark.skipif(
+    os.getenv("ORVANE_DATES") != "1", reason="Set ORVANE_DATES=1 for billable date cases."
+)
 
 
 @pytest.mark.parametrize(
@@ -123,8 +125,6 @@ def test_change(plan: RequestDetail, message: str, start: str, end: str) -> None
 @pytest.fixture
 def english_plan(plan: RequestDetail) -> RequestDetail:
     """Reuse the English intake labels without paying for another analysis."""
-    if os.getenv("ORVANE_DATES") != "1":
-        pytest.skip("Set ORVANE_DATES=1 to run additional billable date cases.")
     plan.title = "Time series analysis and scoping project in France"
     delivery, scope = plan.lines
     delivery.label = "Time series analysis delivery"
@@ -134,9 +134,48 @@ def english_plan(plan: RequestDetail) -> RequestDetail:
     return plan
 
 
+@extra_dates
+@pytest.mark.parametrize(
+    ("period", "start", "end"),
+    [
+        ("à partir du 1er mars 2027 pour deux mois", "2027-03-01", "2027-04-30"),
+        ("à partir du 1er mars 2027 pour deux semaines", "2027-03-01", "2027-03-12"),
+        ("du 8 au 26 mars 2027", "2027-03-08", "2027-03-26"),
+    ],
+)
+def test_date_intake(period: str, start: str, end: str) -> None:
+    """Distinguish calendar months from weeks and preserve a separate scoping phase."""
+    message = (
+        f"En France, deux personnes à plein temps pour la prévision de charge {period}. "
+        "Une personne à mi-temps pour le cadrage du 15 au 19 février 2027."
+    )
+    body = AnalyzeIn(customer_id=1, contract_id=1, engagement_type="delivery", raw_text=message)
+    with db.connect() as conn:
+        analysis = ai.analyze(conn, body, TODAY, CONTRACT)
+    assert sorted((line.headcount, line.start_date, line.end_date) for line in analysis.lines) == [
+        (1, date(2027, 2, 15), date(2027, 2, 19)),
+        (2, date.fromisoformat(start), date.fromisoformat(end)),
+    ]
+
+
+@extra_dates
 @pytest.mark.parametrize(
     ("message", "expected"),
     [
+        (
+            "Move delivery one week later, keeping its duration and leaving scoping unchanged.",
+            [
+                (10, "start_date", "2027-03-01", "2027-03-08"),
+                (10, "end_date", "2027-04-30", "2027-05-07"),
+            ],
+        ),
+        (
+            "Move delivery one week earlier, keeping its duration and leaving scoping unchanged.",
+            [
+                (10, "start_date", "2027-03-01", "2027-02-22"),
+                (10, "end_date", "2027-04-30", "2027-04-23"),
+            ],
+        ),
         (
             (
                 "Conserve le cadrage de février tel quel et reporte la livraison de deux semaines, "
@@ -170,9 +209,9 @@ def english_plan(plan: RequestDetail) -> RequestDetail:
             ],
         ),
     ],
-    ids=["shift", "extension", "fixed-deadline", "same-duration-and-headcount"],
+    ids=["later", "earlier", "shift", "extension", "fixed-deadline", "same-duration-and-headcount"],
 )
-def test_delivery_dates(
+def test_date_changes(
     english_plan: RequestDetail, message: str, expected: list[tuple[int, str, str, str]]
 ) -> None:
     """Check the entire diff, including which phase moved and which boundaries changed."""
@@ -182,7 +221,8 @@ def test_delivery_dates(
     assert [(c.line_id, c.field, c.before, c.after) for c in changes] == expected
 
 
-def test_approximate_start(english_plan: RequestDetail) -> None:
+@extra_dates
+def test_date_approximate_start(english_plan: RequestDetail) -> None:
     """An incomplete start must block the headcount change and ask for the day."""
     message = "Passe à trois personnes et commence début mars de l’année prochaine."
     with db.connect() as conn, pytest.raises(HTTPException) as error:

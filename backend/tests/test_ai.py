@@ -282,11 +282,42 @@ def test_unscheduled_phase_cannot_borrow_or_invent_dates(conn, post, start, miss
 
 
 @pytest.mark.parametrize(
+    ("start", "months", "expected"),
+    [
+        ("2027-03-01", 2, "2027-04-30"),
+        ("2027-03-08", 2, "2027-05-07"),
+        ("2027-01-31", 1, "2027-02-28"),
+        ("2027-12-31", 2, "2028-02-29"),
+        ("2027-12-01", 1, "2027-12-31"),
+    ],
+)
+@pytest.mark.usefixtures("missing_fields")
+def test_months_run_until_the_next_period_or_month_end(conn, post, start, months, expected):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    quote = f"{months} mois"
+    text = DELIVERY.replace("1 March to 30 April", f"{start} pour {quote}")
+    first = date.fromisoformat(start)
+    line = need(
+        source_quote=text,
+        start_date=mention(start, first.month, first.day),
+        end_date=None,
+        duration={"quote": quote, "amount": months, "unit": "months"},
+    )
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [result] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert result.start_date == first
+    assert result.end_date == date.fromisoformat(expected)
+
+
+@pytest.mark.parametrize(
     ("when", "start", "duration_quote", "end"),
     [
         ("March 1", "March 1", "two weeks", None),
         ("March 1 for three weeks", "March 1", "two weeks", None),
         ("March 1 for 3 weeks", "March 1", "3 weeks", None),
+        ("March 1 for 2 months", "March 1", "2 months", None),
+        ("March 1 for deux mois", "March 1", "deux mois", None),
+        ("March 1 for two days", "March 1", "two days", None),
         ("March 1 for two weeks", "March 1", "two weeks", date(2027, 3, 12)),
         ("2027-03-01 for 2 weeks", "2027-03-01", "2 weeks", date(2027, 3, 12)),
     ],
@@ -404,6 +435,51 @@ def test_shift_moves_both_boundaries_and_leaves_scoping_alone(conn, post, detail
         0,
         True,
     )
+
+
+@pytest.mark.parametrize(
+    ("phrase", "unit", "direction", "start", "end"),
+    [
+        ("one week later", "weeks", "later", "2027-03-08", "2027-05-07"),
+        ("one week earlier", "weeks", "earlier", "2027-02-22", "2027-04-23"),
+        ("one day earlier", "days", "earlier", "2027-02-28", "2027-04-29"),
+        ("one month later", "months", "later", "2027-04-01", "2027-05-31"),
+    ],
+)
+def test_relative_shift_preserves_elapsed_days(
+    conn, post, detail, phrase, unit, direction, start, end
+):
+    text = f"Move delivery {phrase}. Keep scoping as planned."
+    shift = {"quote": phrase, "amount": 1, "unit": unit, "direction": direction}
+    post.return_value = reply({"edits": [edit(source_quote=text, shift=shift)]})
+    changes, _ = ai.plan_change(conn, detail, text, TODAY)
+    assert [(c.line_id, c.field, c.after) for c in changes] == [
+        (10, "start_date", start),
+        (10, "end_date", end),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("phrase", "amount", "unit", "direction"),
+    [
+        ("one week later", 1, "weeks", "earlier"),
+        ("une semaine plus tôt", 1, "weeks", "later"),
+        ("two months later", 2, "weeks", "later"),
+        ("one week later", -7, "days", "later"),
+        ("one week earlier", 0, "weeks", "earlier"),
+    ],
+)
+def test_inconsistent_offset_blocks_mixed_changes(
+    conn, post, detail, audit, phrase, amount, unit, direction
+):
+    text = f"Move delivery {phrase} and use three people."
+    shift = {"quote": phrase, "amount": amount, "unit": unit, "direction": direction}
+    post.return_value = reply({"edits": [edit(source_quote=text, shift=shift, headcount=3)]})
+    with pytest.raises(HTTPException) as error:
+        ai.plan_change(conn, detail, text, TODAY)
+    assert error.value.status_code == 422
+    post.assert_awaited_once()
+    assert audit.call_args.args[1][-4:] == (320, 92, 0, False)
 
 
 def test_plan_accepts_explicit_iso_boundaries_in_final_text(conn, post, detail):
