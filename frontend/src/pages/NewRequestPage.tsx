@@ -242,7 +242,7 @@ function NewRequest({ userId }: { userId: number }) {
                 <span role="status" className="rounded bg-needs-info-bg px-3 py-2 text-[13px] text-needs-info">
                   <strong className="font-semibold">Missing details.</strong> You can submit now and answer later.
                 </span>
-              ) : <span className="text-[13px] text-muted">Check your details before submitting.</span>}
+              ) : <span className="text-[13px] text-muted">Once complete, your request will be matched automatically. A staffing manager reviews the options.</span>}
               <button className={`${primary} min-h-10 px-4`} type="submit" disabled={!ready}>
                 {busy === "submit" ? "Submitting…" : "Submit request"}
               </button>

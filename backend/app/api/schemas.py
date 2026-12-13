@@ -613,10 +613,11 @@ class StaffingOption(BaseModel):
 
 
 class StaffingOptions(BaseModel):
-    """One to three options saved for review. Only confirmation reserves capacity."""
+    """Saved staffing preview. Options are empty while generating or if no team fits."""
 
     proposal_id: int
     options: list[StaffingOption]
+    generating: bool = False
     ai: AiMeta | None
 
 

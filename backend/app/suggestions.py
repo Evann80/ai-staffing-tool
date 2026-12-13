@@ -1,0 +1,141 @@
+"""Prepare versioned staffing options for managers without reserving anyone."""
+
+import logging
+from collections import defaultdict
+
+from fastapi import BackgroundTasks, HTTPException
+from psycopg import Connection
+from psycopg.types.json import Jsonb
+
+from app import ai, db, flow, matching, requests_data
+from app.api import schemas as s
+
+logger = logging.getLogger(__name__)
+
+
+def build(
+    conn: Connection, request: s.RequestDetail, line_id: int, include_remote: bool, recommend: bool
+) -> dict:
+    """Build the same review payload for automatic suggestions and manual refreshes.
+
+    Args:
+        conn: Connection for matching and profile evidence.
+        request: Request containing the line.
+        line_id: Need to staff.
+        include_remote: Explicit manager override of the line's region policy.
+        recommend: Ask Mistral to rank the feasible options.
+
+    Returns:
+        JSON-ready proposal with the model attribution when ranking succeeded.
+    """
+    options = matching.options(conn, line_id, include_remote)
+    meta = None
+    if options and recommend:
+        options, meta = ai.recommend(conn, request, line_id, options)
+    return {
+        "line_id": line_id,
+        "include_remote": include_remote,
+        "options": [option.model_dump(mode="json") for option in options],
+        "ai": meta.model_dump() if meta else None,
+    }
+
+
+def schedule(
+    conn: Connection, tasks: BackgroundTasks, result: s.RequestStatusChange | s.ProposalOutcome
+) -> None:
+    """Create manager-owned previews and schedule one calculation per unstaffed line.
+
+    A staged team changes the request version and the capacity available to sibling
+    lines. Only prepare the remaining needs, using the new version.
+
+    Args:
+        conn: Transaction recording the event that triggered the suggestions.
+        tasks: FastAPI tasks run after the transaction commits and the response is sent.
+        result: Outcome of submission, clarification or proposal approval.
+    """
+    if result.status not in {"ready_to_staff", "proposed"}:
+        return
+    rid = result.request_id
+    version = flow.version(conn, rid)
+    rows = conn.execute(
+        """INSERT INTO proposals(request_id, user_id, kind, event_id, payload)
+           SELECT request_id, user_id, 'options', %s,
+                  jsonb_build_object('line_id', line_id, 'options', '[]'::jsonb,
+                                     'generating', true)
+           FROM request_lines CROSS JOIN users
+           WHERE request_id=%s AND role='staffing_manager'
+             AND NOT EXISTS (SELECT FROM assignments a WHERE a.line_id=request_lines.line_id
+                             AND a.status IN ('confirmed', 'proposed'))
+           ORDER BY line_id
+           RETURNING (payload->>'line_id')::int, proposal_id""",
+        (version, rid),
+    )
+    previews = defaultdict(list)
+    for line_id, proposal_id in rows:
+        previews[line_id].append(proposal_id)
+    for line_id, ids in previews.items():
+        tasks.add_task(_prepare, rid, version, line_id, ids)
+
+
+def _prepare(request_id: int, version: int, line_id: int, ids: list[int]) -> None:
+    """Fill one line's previews without holding a transaction during inference.
+
+    Args:
+        request_id: Committed request.
+        version: Triggering event, checked before and after generation.
+        line_id: Need shared by all reviewers.
+        ids: One pending proposal per manager.
+    """
+    try:
+        with db.connect() as conn:
+            conn.autocommit = True
+            if flow.version(conn, request_id) != version:
+                return
+            request = requests_data.detail(conn, request_id)
+            try:
+                payload = build(conn, request, line_id, include_remote=False, recommend=True)
+            except HTTPException as exc:
+                # A complete line may still have no working days.
+                if exc.status_code != 422:
+                    raise
+                payload = {"line_id": line_id, "options": [], "ai": None}
+            conn.execute(
+                """UPDATE proposals SET payload=%s
+                   WHERE proposal_id=ANY(%s) AND status='pending'
+                     AND event_id=(SELECT max(event_id) FROM request_events WHERE request_id=%s)""",
+                (Jsonb(payload), ids, request_id),
+            )
+    except Exception:
+        # Starlette stops subsequent tasks on unhandled errors. Keep other lines independent.
+        logger.exception("Could not prepare staffing options for line %s", line_id)
+
+
+def latest(conn: Connection, line_id: int, user_id: int) -> s.StaffingOptions | None:
+    """Read the manager's latest pending options within the line's original scope.
+
+    Args:
+        conn: Connection authorized for the staffing workspace.
+        line_id: Need selected in the workspace.
+        user_id: Manager who can review this proposal.
+
+    Returns:
+        Current preview or None if absent, stale or already reviewed.
+    """
+    row = conn.execute(
+        """SELECT proposal_id, payload FROM proposals p JOIN request_lines l USING(request_id)
+           WHERE l.line_id=%s AND p.user_id=%s AND p.kind='options' AND p.status='pending'
+             AND p.payload->>'line_id'=l.line_id::text
+             AND NOT coalesce((p.payload->>'include_remote')::boolean, false)
+             AND p.event_id=(SELECT max(event_id) FROM request_events WHERE request_id=p.request_id)
+           ORDER BY proposal_id DESC LIMIT 1""",
+        (line_id, user_id),
+    ).fetchone()
+    if not row:
+        return None
+    pid, payload = row
+    return s.StaffingOptions(
+        proposal_id=pid,
+        ai=payload.get("ai"),
+        options=payload["options"],
+        generating=payload.get("generating", False),
+    )

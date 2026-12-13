@@ -2,9 +2,9 @@
 
 from datetime import date
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 
-from app import access, ai, db, decisions, flow, matching, planning, requests_data
+from app import access, db, decisions, flow, matching, planning, requests_data, suggestions
 from app.api import schemas as s
 from app.api.identity import UserId
 
@@ -37,6 +37,25 @@ def list_candidates(
     with db.connect() as conn:
         access.require_role(conn, user_id, "staffing_manager")
         return matching.candidates(conn, line_id, include_remote, start, end)
+
+
+@router.get("/lines/{line_id}/options")
+def get_staffing_options(line_id: int, user_id: UserId) -> s.StaffingOptions | None:
+    """Read saved options without triggering matching or an AI call.
+
+    Args:
+        line_id: Need selected in the staffing workspace.
+        user_id: Manager reviewing the suggestions.
+
+    Returns:
+        Latest options for the current request version, or null if none exist.
+
+    Raises:
+        HTTPException: If the caller is not a staffing manager.
+    """
+    with db.connect() as conn:
+        access.require_role(conn, user_id, "staffing_manager")
+        return suggestions.latest(conn, line_id, user_id)
 
 
 @router.post("/lines/{line_id}/options")
@@ -72,19 +91,11 @@ def draft_staffing_options(
             raise HTTPException(
                 409, "Complete the outstanding information before proposing a team."
             )
-        options = matching.options(conn, line_id, include_remote)
-        if not options:
+        payload = suggestions.build(conn, request, line_id, include_remote, recommend)
+        if not payload["options"]:
             raise HTTPException(409, "No available candidates. Review the dates, region or skills.")
-        meta = None
-        if recommend:
-            options, meta = ai.recommend(conn, request, line_id, options)
-        payload = {
-            "line_id": line_id,
-            "include_remote": include_remote,
-            "options": [o.model_dump(mode="json") for o in options],
-        }
         pid = flow.save(conn, rid, user_id, "options", payload, version)
-        return s.StaffingOptions(proposal_id=pid, options=options, ai=meta)
+        return s.StaffingOptions(proposal_id=pid, **payload)
 
 
 @router.post("/requests/{request_id}/question-draft")
@@ -193,13 +204,16 @@ def draft_conflict_fix(request_id: int, user_id: UserId) -> s.ConflictFixDraft:
 
 
 @router.post("/proposals/{proposal_id}/apply")
-def apply_proposal(proposal_id: int, body: s.ApplyProposalIn, user_id: UserId) -> s.ProposalOutcome:
+def apply_proposal(
+    tasks: BackgroundTasks, proposal_id: int, body: s.ApplyProposalIn, user_id: UserId
+) -> s.ProposalOutcome:
     """Apply a reviewed proposal if its request version is still current.
 
     Args:
+        tasks: Refresh suggestions for outstanding needs after approval.
         proposal_id: Pending plan change, staffing options or conflict fix.
         body: Selected option key when choosing between teams.
-        user_id: Account that generated the proposal.
+        user_id: Account authorized to review the proposal.
 
     Returns:
         The decision and updated request status. Proposed bookings still need confirmation.
@@ -209,7 +223,9 @@ def apply_proposal(proposal_id: int, body: s.ApplyProposalIn, user_id: UserId) -
             or incompatible with the selected option or current request.
     """
     with db.connect() as conn:
-        return decisions.decide(conn, proposal_id, user_id, True, body.option_key)
+        result = decisions.decide(conn, proposal_id, user_id, True, body.option_key)
+        suggestions.schedule(conn, tasks, result)
+        return result
 
 
 @router.post("/proposals/{proposal_id}/reject")
@@ -218,7 +234,7 @@ def reject_proposal(proposal_id: int, user_id: UserId) -> s.ProposalOutcome:
 
     Args:
         proposal_id: Preview to discard.
-        user_id: Account that generated the proposal.
+        user_id: Account authorized to review the proposal.
 
     Returns:
         The rejection and unchanged request status.
