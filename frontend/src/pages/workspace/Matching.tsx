@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useApi } from "../../layout/useApi";
 import type { Conflict, RequestLine, StaffingOption, StaffingOptions } from "../../types";
 import { Candidates } from "./Candidates";
 import {
@@ -123,15 +124,36 @@ function Comparison({ userId, line, data, busy, save }: ComparisonProps) {
   );
 }
 
-type OptionsProps = Actions & { line: RequestLine; remote: boolean };
+type LineProps = Actions & { line: RequestLine; clearProposalError?: () => void };
 
-function Options({ userId, save, line, remote }: OptionsProps) {
-  const path = `/lines/${line.line_id}/options?include_remote=${remote}`;
+function Options({ userId, save, line, remote, clearProposalError }: LineProps & { remote: boolean }) {
+  const base = `/lines/${line.line_id}/options`;
+  const path = `${base}?include_remote=${remote}`;
+  // A manual refresh supersedes the saved preview even when it fails.
+  const [source, setSource] = useState<"saved" | "plans" | "ranked">("saved");
+  const saved = useApi<StaffingOptions | null>(userId, remote || source !== "saved" ? null : base);
+  const [polls, setPolls] = useState(0);
+  const waiting = saved.loading || (saved.data?.generating && polls < 60);
+  useEffect(() => {
+    if (!saved.data?.generating || !waiting) return;
+    const timer = window.setTimeout(() => {
+      setPolls((count) => count + 1);
+      saved.retry();
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [saved.data, saved.retry, waiting]);
+
   const plans = useDraft<StaffingOptions>(userId, path + "&recommend=false");
   const ranked = useDraft<StaffingOptions>(userId, path);
-  const data = ranked.data ?? plans.data;
-  const error = ranked.error || plans.error;
+  const drafts = { plans, ranked };
+  const { data, error } = source === "saved" ? saved : drafts[source];
   const replacing = line.assignments.some((item) => item.status !== "released");
+
+  function generate(next: "plans" | "ranked") {
+    clearProposalError?.();
+    setSource(next);
+    void drafts[next].generate();
+  }
 
   return (
     <section className="flex flex-col gap-3.5">
@@ -140,12 +162,16 @@ function Options({ userId, save, line, remote }: OptionsProps) {
           <h3 className={heading}>Staffing options</h3>
           <p className="text-[13px] text-muted">Coverage and availability are calculated for the full period.</p>
         </div>
-        {data ? (
-          <button className={data.ai ? link : secondary} disabled={ranked.loading} onClick={ranked.generate}>
-            {ranked.loading ? "Comparing experience…" : data.ai ? "Refresh recommendation" : "Compare with Mistral"}
+        {waiting ? (
+          <span role="status" className="text-sm text-muted">Preparing team options…</span>
+        ) : data?.options.length || ranked.loading ? (
+          <button className={data?.ai ? link : secondary} disabled={ranked.loading}
+            onClick={() => generate("ranked")}>
+            {ranked.loading ? "Comparing experience…" : data?.ai ? "Refresh recommendation" : "Compare with Mistral"}
           </button>
         ) : (
-          <button className={primary} disabled={plans.loading} onClick={plans.generate}>
+          <button className={primary} disabled={plans.loading}
+            onClick={() => generate("plans")}>
             {plans.loading ? "Generating options…" : "Generate options"}
           </button>
         )}
@@ -157,11 +183,20 @@ function Options({ userId, save, line, remote }: OptionsProps) {
         </p>
       )}
       {error && <Failure error={error} />}
-      {data && !data.options.length && (
+      {data?.generating && !waiting && (
+        <p role="status" className="text-sm text-muted">Suggestions are taking longer than expected. You can generate options manually.</p>
+      )}
+      {data?.issue === "failed" && (
+        <Failure error="Automatic matching stopped. Generate options to try again." />
+      )}
+      {data?.issue === "stale" && !clearProposalError && (
+        <p role="status" className="text-sm text-needs-info">Availability changed. Generate fresh options to review the current teams.</p>
+      )}
+      {data && !data.issue && !data.generating && !data.options.length && (
         <p role="status">No feasible option. Check skills, availability and the region for this line.</p>
       )}
-      {ranked.data && !ranked.data.ai && (
-        <p role="status" className="text-sm text-muted">Mistral could not recommend a team. You can still select any available option.</p>
+      {!!data?.options.length && !data.ai && (
+        <p role="status" className="text-sm text-muted">These options use skills and availability. No Mistral recommendation is available.</p>
       )}
       {data && data.options.length > 0 && (
         <Comparison key={data.proposal_id} userId={userId} line={line} data={data} busy={ranked.loading} save={save} />
@@ -170,8 +205,7 @@ function Options({ userId, save, line, remote }: OptionsProps) {
   );
 }
 
-type Props = Actions & {
-  line: RequestLine;
+type Props = LineProps & {
   region: string;
   cancelled: boolean;
   awaitingInfo: boolean;
