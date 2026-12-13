@@ -27,8 +27,15 @@ def client(conn: Connection, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestCl
     """Run each route in a savepoint on the test connection."""
 
     @contextmanager
-    def connect() -> Iterator[Connection]:
-        """Keep the caller's connection open across HTTP requests."""
+    def connect(*, snapshot: bool = False) -> Iterator[Connection]:
+        """Keep the caller's connection open across HTTP requests.
+
+        Args:
+            snapshot: The fixture already shares one transaction across requests.
+
+        Yields:
+            The test connection inside a savepoint.
+        """
         with conn.transaction():
             yield conn
 

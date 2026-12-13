@@ -396,6 +396,7 @@ class RequestDetail(BaseModel):
     """Everything the request page shows, for the account lead and the Staffing Manager."""
 
     request_id: int
+    event_id: int | None = Field(description="Latest request event at the time of this review.")
     title: str
     account_lead: User = Field(description="Current customer owner, who can answer questions.")
     customer: CustomerRef
@@ -652,6 +653,12 @@ class ApplyProposalIn(BaseModel):
     """Which option of a proposal to apply. Leave out for a proposal without options."""
 
     option_key: str | None = None
+
+
+class ConfirmStaffingIn(BaseModel):
+    """Request version displayed with the assignments under review."""
+
+    event_id: int = Field(strict=True, gt=0)
 
 
 class ProposalOutcome(BaseModel):

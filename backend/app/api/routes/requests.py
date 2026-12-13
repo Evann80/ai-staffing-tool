@@ -74,7 +74,8 @@ def get_request(request_id: int, user_id: UserId) -> RequestDetail:
     Raises:
         HTTPException: If the request is missing or the caller cannot view it.
     """
-    with db.connect() as conn:
+    # Assignments and the event used to confirm them come from separate queries.
+    with db.connect(snapshot=True) as conn:
         access.request_role(conn, user_id, request_id, "account_lead", "staffing_manager")
         return requests_data.detail(conn, request_id)
 
