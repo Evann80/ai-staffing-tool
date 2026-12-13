@@ -43,7 +43,7 @@ def build(
 def schedule(
     conn: Connection, tasks: BackgroundTasks, result: s.RequestStatusChange | s.ProposalOutcome
 ) -> None:
-    """Create manager-owned previews and schedule one calculation per unstaffed line.
+    """Schedule one calculation per complete, unstaffed line for all managers.
 
     A staged team changes the request version and the capacity available to sibling
     lines. Only prepare the remaining needs, using the new version.
@@ -53,28 +53,35 @@ def schedule(
         tasks: FastAPI tasks run after the transaction commits and the response is sent.
         result: Outcome of submission, clarification or proposal approval.
     """
-    if result.status not in {"ready_to_staff", "proposed"}:
+    if result.status not in {"needs_info", "ready_to_staff", "proposed"}:
         return
     rid = result.request_id
-    version = flow.version(conn, rid)
+    request = requests_data.detail(conn, rid)
+    event = max(request.events, key=lambda item: item.event_id)
+    # Discussion advances the version, but only field edits warrant a new ranking.
+    if request.pending_question or (event.type == "question_answered" and not event.diff):
+        return
+    line_ids = [
+        line.line_id for line in request.lines if not line.missing_fields and not line.assignments
+    ]
+    if not line_ids:
+        return
     rows = conn.execute(
         """INSERT INTO proposals(request_id, user_id, kind, event_id, payload)
            SELECT request_id, user_id, 'options', %s,
                   jsonb_build_object('line_id', line_id, 'options', '[]'::jsonb,
                                      'generating_until', now() + interval '1 minute')
            FROM request_lines CROSS JOIN users
-           WHERE request_id=%s AND role='staffing_manager'
-             AND NOT EXISTS (SELECT FROM assignments a WHERE a.line_id=request_lines.line_id
-                             AND a.status IN ('confirmed', 'proposed'))
+           WHERE line_id=ANY(%s) AND role='staffing_manager'
            ORDER BY line_id
            RETURNING (payload->>'line_id')::int, proposal_id""",
-        (version, rid),
+        (event.event_id, line_ids),
     )
     previews = defaultdict(list)
     for line_id, proposal_id in rows:
         previews[line_id].append(proposal_id)
     for line_id, ids in previews.items():
-        tasks.add_task(_prepare, rid, version, line_id, ids)
+        tasks.add_task(_prepare, rid, event.event_id, line_id, ids)
 
 
 def _prepare(request_id: int, version: int, line_id: int, ids: list[int]) -> None:
