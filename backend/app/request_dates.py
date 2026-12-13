@@ -1,69 +1,42 @@
-"""Resolve calendar years from the user's words and the staffing calendar."""
+"""Resolve partial dates using the staffing calendar."""
 
-import re
+from calendar import month_name
 from dataclasses import dataclass
 from datetime import date
 
 type ContractPeriod = tuple[date, date]
 
 
-def _in_year(day: date, year: int) -> date | None:
-    """Place a month and day in a year without silently changing a leap day.
+@dataclass(frozen=True)
+class CalendarDay:
+    """A calendar mention. A missing day can inform a question but never a date."""
 
-    Args:
-        day: Date providing the month and day only.
-        year: Target calendar year.
+    month: int
+    day: int | None
+    year: int | None = None
 
-    Returns:
-        The exact date, or None if that day does not exist in this year.
-    """
-    try:
-        return day.replace(year=year)
-    except ValueError:
+    def month_label(self) -> str:
+        """Describe a partial date without inventing a day or an unstated year."""
+        month = month_name[self.month]
+        return f"{month} {self.year}" if self.year is not None else month
+
+    def in_year(self, year: int) -> date | None:
+        """Return the exact calendar date, leaving impossible dates unresolved."""
+        if self.day is None:
+            return None
+        try:
+            return date(year, self.month, self.day)
+        except ValueError:
+            return None
+
+    def next_occurrence(self, earliest: date) -> date | None:
+        """Find the next occurrence, including leap days after a skipped century."""
+        # Eight years is the longest gap between leap days in the Gregorian calendar.
+        for year in range(earliest.year, min(earliest.year + 8, date.max.year) + 1):
+            candidate = self.in_year(year)
+            if candidate and candidate >= earliest:
+                return candidate
         return None
-
-
-def _stated_date(value: date | None, quote: str, *, last: bool = False) -> tuple[date | None, bool]:
-    """Check that the source mentions this month and day, and recover any written year.
-
-    Args:
-        value: Candidate date extracted by the model.
-        quote: Literal text about this line's schedule.
-        last: Use the final occurrence when both bounds share a month and day.
-
-    Returns:
-        The supported date and whether the user supplied its year. An unmarked
-        year is a placeholder and must be resolved before returning a draft.
-    """
-    if value is None:
-        return None, False
-    day = rf"0?{value.day}(?:st|nd|rd|th)?"
-    month = rf"(?:{value:%B}|{value:%b}\.?)"
-    written = rf"(?:{day}\s+{month}|{month}\s+{day})"
-    iso = rf"(\d{{4}})-{value:%m-%d}"
-    matches = re.findall(rf"\b(?:{iso}|{written}\b(?:,?\s+(\d{{4}})\b)?)\b", quote, re.I)
-    if not matches:
-        return None, False
-    iso_year, written_year = matches[-1] if last else matches[0]
-    year = iso_year or written_year
-    return (_in_year(value, int(year)), True) if year else (value, False)
-
-
-def _next_occurrence(day: date, earliest: date) -> date | None:
-    """Find the first occurrence on or after the lower bound.
-
-    Args:
-        day: Month and day extracted from the request.
-        earliest: First allowed date, inclusive.
-
-    Returns:
-        The next matching date, skipping non-leap years for February 29.
-    """
-    for year in range(earliest.year, date.max.year + 1):
-        candidate = _in_year(day, year)
-        if candidate and candidate >= earliest:
-            return candidate
-    return None
 
 
 @dataclass(frozen=True)
@@ -78,7 +51,7 @@ class RequestDates:
     today: date
     contract: ContractPeriod | None = None
 
-    def _upcoming(self, day: date) -> date | None:
+    def _upcoming(self, day: CalendarDay) -> date | None:
         """Prefer a future occurrence inside the contract, if one exists.
 
         Args:
@@ -90,38 +63,42 @@ class RequestDates:
         """
         if self.contract:
             first, last = self.contract
-            candidate = _next_occurrence(day, max(first, self.today))
+            candidate = day.next_occurrence(max(first, self.today))
             if candidate and candidate <= last:
                 return candidate
-        return _next_occurrence(day, self.today)
+        return day.next_occurrence(self.today)
 
     def resolve(
-        self, start: date | None, end: date | None, quote: str
+        self, start: CalendarDay | None, end: CalendarDay | None
     ) -> tuple[date | None, date | None]:
         """Resolve omitted years for a single period, keeping written years intact.
 
         Args:
-            start: Model's candidate start, if any.
-            end: Model's candidate end, if any.
-            quote: Source phrase supporting these dates.
+            start: First day, if specified.
+            end: Last day, if specified.
 
         Returns:
-            The grounded dates. A year written on one boundary anchors the other.
-            Missing dates stay unset for the account lead to complete.
+            A year on either boundary anchors the other. Without one, prefer
+            the contract and roll a December-to-January period into the next year.
         """
-        start, start_fixed = _stated_date(start, quote)
-        end, end_fixed = _stated_date(end, quote, last=True)
-        if start and not start_fixed:
-            if end and end_fixed:
-                start = _in_year(start, end.year - int(start.month > end.month))
+        first = last = None
+        if start and start.day is not None:
+            if start.year is not None:
+                first = start.in_year(start.year)
+            elif end and end.year is not None:
+                first = start.in_year(end.year - int(start.month > end.month))
             else:
-                start = self._upcoming(start)
-        if end and not end_fixed:
-            if start:
-                end = _in_year(end, start.year + int(end.month < start.month))
+                first = self._upcoming(start)
+        if end and end.day is not None:
+            if end.year is not None:
+                last = end.in_year(end.year)
+            elif first:
+                last = end.in_year(first.year + int(end.month < first.month))
+            elif start and start.day is None and start.year is not None:
+                last = end.in_year(start.year + int(end.month < start.month))
             else:
-                end = self._upcoming(end)
-        return start, end
+                last = self._upcoming(end)
+        return first, last
 
     def warning(self, start: date | None, end: date | None) -> str | None:
         """Flag dates that need human review without changing the requested period.
