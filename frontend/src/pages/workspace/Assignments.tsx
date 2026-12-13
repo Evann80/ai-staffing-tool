@@ -5,7 +5,7 @@ import type { Conflict, ConflictFixDraft, LineAssignment, RequestDetail, Request
 import {
   type Actions, coverage, Failure, label, link, period, primary, secondary, volume,
 } from "./common";
-import { hasProposal, reviewGaps, reviewRows } from "./plan";
+import { hasProposal, plannedPeople, reviewGaps, reviewRows } from "./plan";
 import { Person } from "./Person";
 
 type Props = Actions & {
@@ -121,7 +121,7 @@ function ReviewNeed({ line, userId, request, choose, seeCandidates }: Omit<Props
   const staged = hasProposal(line);
   const gaps = reviewGaps(request, line);
   const revising = request.status === "proposed";
-  const who = line.headcount === 1 && rows.length <= 1 ? "person" : "team";
+  const who = line.headcount === 1 && plannedPeople(line).names.length <= 1 ? "person" : "team";
   const label = staged ? "Proposed" : !rows.length ? "Open" : revising ? "Unchanged"
     : gaps.length ? "Partially booked" : "Booked";
   const tone = staged ? "text-proposed" : rows.length ? "text-confirmed" : "text-needs-info";

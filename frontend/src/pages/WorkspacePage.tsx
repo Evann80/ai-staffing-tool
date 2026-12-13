@@ -33,7 +33,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const [saveError, setSaveError] = useState<{ message: string; optionLine?: number }>();
   const [notice, setNotice] = useState("");
 
-  const { setRequestLead } = useNavigation();
+  const { setRequestLead, switchLead } = useNavigation();
   useEffect(() => {
     setRequestLead(request?.account_lead);
     return () => setRequestLead(undefined);
@@ -126,9 +126,19 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
           className="flex min-w-0 scroll-mt-5 flex-col gap-4 focus-visible:outline-none">
           {saveError && <Failure error={saveError.message} />}
           {saving && <p role="status">Saving…</p>}
-          {notice && <p className="rounded-xl bg-confirmed-bg px-4 py-3 text-sm text-confirmed" role="status">{notice}</p>}
-          {request.status !== "cancelled" && (
-            <a href="#staffing-plan" className="text-action-link self-start lg:hidden">↑ Staffing plan</a>
+          {notice && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-confirmed-bg px-4 py-3 text-sm text-confirmed">
+              <p role="status">{notice}</p>
+              {(request.pending_question || request.status === "confirmed") && (
+                <button className="font-semibold underline underline-offset-2" onClick={() =>
+                  switchLead(request.account_lead.user_id, `/requests/${requestId}`)}>
+                  {request.pending_question ? "Reply as" : "View as"} {request.account_lead.full_name} →
+                </button>
+              )}
+            </div>
+          )}
+          {step !== "review" && request.status === "proposed" && (
+            <button className="text-action-link self-start lg:hidden" onClick={() => select("review")}>Review proposal →</button>
           )}
           {step === "review" ? (
             <Assignments {...actions} request={request} choose={select}
@@ -145,6 +155,9 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
               conflict={conflict}
               clearPeriod={() => setConflict(null)}
             />
+          )}
+          {request.status !== "cancelled" && (
+            <a href="#staffing-plan" className="text-action-link self-start lg:hidden">↑ Staffing plan</a>
           )}
           <Activity request={request} events={events} userId={userId} />
         </div>
