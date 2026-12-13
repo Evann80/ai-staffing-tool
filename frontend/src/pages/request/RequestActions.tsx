@@ -5,6 +5,7 @@ import type {
   AnswerIn, LineAnswerIn, PlanChangeDraft, ProposalOutcome, Region, RequestDetail,
   RequestLine, Skill,
 } from "../../types";
+import { Discussion, MissingDetails } from "./Discussion";
 import LineFields, { inputSkills, type LineValues } from "./LineFields";
 import {
   AiBadge, changeLabel, changeValue, errorMessage, input, label, LoadError, primary,
@@ -13,7 +14,9 @@ import {
 
 type Props = { userId: number; request: RequestDetail };
 type AnswerProps = Props & {
-  regions: Region[];
+  regions?: Region[];
+  regionError?: string;
+  retryRegions: () => void;
   saving: "answers" | "cancel" | null;
   onSend: (answer: AnswerIn) => void;
 };
@@ -29,60 +32,93 @@ function changedVolumeAndDates(line: RequestLine, edited: LineValues) {
   };
 }
 
-export function Answer({ userId, request, regions, saving, onSend }: AnswerProps) {
-  const skills = useApi<Skill[]>(userId, "/skills");
+export function Answer({ userId, request, regions, regionError, retryRegions, saving, onSend }: AnswerProps) {
+  const [editing, setEditing] = useState(false);
+  const skills = useApi<Skill[]>(userId, editing ? "/skills" : null);
   const [values, setValues] = useState<Record<number, LineValues>>({});
   const [note, setNote] = useState("");
-  const [error, setError] = useState("");
-  const question = request.pending_question;
 
-  function send() {
+  function changedLines() {
     const lines: LineAnswerIn[] = [];
     for (const line of request.lines) {
       const edited = values[line.line_id];
       if (!edited) continue;
       const changes: LineAnswerIn = changedVolumeAndDates(line, edited);
       if (edited.region_code !== line.region_code) changes.region_code = edited.region_code;
-      if (edited.skills !== line.skills) changes.skills = inputSkills(edited.skills);
+      if (edited.skills !== line.skills) {
+        const updated = inputSkills(edited.skills);
+        if (JSON.stringify(updated) !== JSON.stringify(inputSkills(line.skills))) changes.skills = updated;
+      }
       if (Object.keys(changes).length > 1) lines.push(changes);
     }
-    if (!lines.length && !note.trim()) {
-      setError("Complete a field or write a reply first.");
-      return;
-    }
-    setError("");
-    onSend({ lines, note: note.trim() || null });
+    return lines;
   }
 
-  return (
-    <form className="rounded-[15px] border border-[#ffdd73] bg-[#fffaea] p-5"
-      onSubmit={(e) => { e.preventDefault(); send(); }}>
-      <fieldset disabled={saving !== null} className="flex min-w-0 flex-col gap-4">
-        <legend className="mb-2 font-semibold text-needs-info">
-          {question ? `${question.asked_by} needs your answer` : "Complete the missing details"}
-        </legend>
-        {question && <p className="whitespace-pre-wrap">{question.text}</p>}
+  const lines = changedLines();
+  const reply = note.trim();
+  const action = lines.length ? (reply ? "Save and send reply" : "Save details") : "Send reply";
+
+  const incomplete = request.lines.some((line) => line.missing_fields.length);
+
+  function detailEditor() {
+    return (
+      <div className="space-y-4">
+        {regionError && <LoadError message={regionError} retry={retryRegions} />}
         {skills.error && <LoadError message={skills.error} retry={skills.retry} />}
-        {!skills.data && !skills.error && <p role="status">Loading skills…</p>}
-        {skills.data && request.lines.map((line) => (
-          <section key={line.line_id} aria-label={line.label} className="flex flex-col gap-3">
-            <h3 className="font-semibold">
+        {(!regions || !skills.data) && !regionError && !skills.error && <p role="status">Loading fields…</p>}
+        {regions && skills.data && request.lines.map((line) => (
+          <details key={line.line_id} open={line.missing_fields.length > 0 || !incomplete}>
+            <summary className="cursor-pointer font-semibold">
               {line.label}
-              {!!line.missing_fields.length && <span className="ml-2 text-[13px] font-normal text-needs-info">
-                Requested · {line.missing_fields.join(", ")}
-              </span>}
-            </h3>
-            <LineFields mode="answer" line={values[line.line_id] ?? line} regions={regions} skills={skills.data}
-              onChange={(edited) => setValues({ ...values, [line.line_id]: edited })} />
-          </section>
+              {line.missing_fields.length > 0 && (
+                <span className="ml-2 text-[13px] font-normal text-needs-info">{line.missing_fields.join(", ")}</span>
+              )}
+            </summary>
+            <div className="mt-3 flex flex-col gap-3">
+              <LineFields mode="answer" line={values[line.line_id] ?? line} regions={regions} skills={skills.data}
+                onChange={(edited) => setValues({ ...values, [line.line_id]: edited })} />
+            </div>
+          </details>
         ))}
         <label className={label}>
           Reply to staffing
           <textarea dir="auto" className={`${input} bg-white py-2 text-sm`} rows={2} placeholder="Add a note (optional)"
             value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
-        {error && <p role="alert" className="text-conflict">{error}</p>}
-        <button type="submit" disabled={!skills.data} className={`${primary} self-end`}>{saving === "answers" ? "Sending…" : "Send answer"}</button>
+      </div>
+    );
+  }
+
+  return (
+    <form className="surface p-5" onSubmit={(event) => {
+      event.preventDefault();
+      if (lines.length || reply) onSend({ lines, note: reply || null });
+    }}>
+      <fieldset disabled={saving !== null} className="flex min-w-0 flex-col gap-4">
+        <legend className="mb-3 font-semibold">{request.pending_question ? "Your reply is needed" : "Request details"}</legend>
+        <Discussion request={request} />
+        {!editing && <MissingDetails request={request} />}
+        {editing ? detailEditor() : (
+          <label className={label}>
+            {request.pending_question ? "Reply to staffing" : "Message to staffing"}
+            <textarea dir="auto" className="field py-2" rows={2} placeholder="Write a message…"
+              value={note} onChange={(e) => setNote(e.target.value)} />
+            <span className="text-[13px] font-normal text-muted">
+              {incomplete
+                ? "You can reply now and complete the details later. A message won’t update the fields."
+                : "Sending a reply returns this request to staffing without changing any fields."}
+            </span>
+          </label>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button type="button" className={textButton} aria-expanded={editing}
+            onClick={() => { setEditing(!editing); setValues({}); }}>
+            {editing ? (lines.length ? "Discard edits" : "Back to message") : "Update details"}
+          </button>
+          <button type="submit" disabled={!lines.length && !reply} className={primary}>
+            {saving === "answers" ? "Sending…" : action}
+          </button>
+        </div>
       </fieldset>
     </form>
   );

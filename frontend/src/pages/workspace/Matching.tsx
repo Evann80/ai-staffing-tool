@@ -243,11 +243,7 @@ export function Matching({ region, cancelled, awaitingInfo, conflict, clearPerio
       )}
       {cancelled ? (
         <p>This request has been cancelled.</p>
-      ) : line.missing_fields.length ? (
-        <p className="rounded-xl border border-[#ffdd73] bg-[#fffaea] p-4 text-needs-info">
-          Ask the account lead to complete this line before matching. Missing fields · {line.missing_fields.join(", ").replaceAll("_", " ")}
-        </p>
-      ) : (
+      ) : line.missing_fields.length ? null : (
         <>
           {/* Changing scope discards any draft generated with the previous permission. */}
           {awaitingInfo
