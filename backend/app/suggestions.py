@@ -270,3 +270,49 @@ def latest_fix(conn: Connection, request_id: int, user_id: int) -> FixPreview:
     if not fix_is_current(conn, request_id, payload):
         return "stale"
     return s.ConflictFixDraft(proposal_id=pid, ai=None, **payload)
+
+
+def retry_fix(conn: Connection, request_id: int, user_id: int) -> s.ConflictFixDraft:
+    """Serialize retries and reuse a valid result from another reviewer.
+
+    Args:
+        conn: Authorized workspace transaction.
+        request_id: Request whose first conflict needs cover.
+        user_id: Manager requesting a new review after failure or dismissal.
+
+    Returns:
+        A verified suggestion with a proposal id owned by this manager.
+
+    Raises:
+        HTTPException: If a search is pending or the conflict cannot be covered.
+    """
+    flow.lock_request(conn, request_id)
+    current = latest_fix(conn, request_id, user_id)
+    if isinstance(current, s.ConflictFixDraft):
+        return current
+    if current == "generating":
+        raise HTTPException(409, "A replacement is already being prepared.")
+
+    version = flow.version(conn, request_id)
+    # Share the calculation, never the id a manager can approve or dismiss.
+    other = conn.execute(
+        """SELECT payload FROM proposals
+           WHERE request_id=%s AND event_id=%s AND kind='fix' AND status='pending'
+             AND user_id<>%s AND payload ? 'conflict'
+           ORDER BY proposal_id DESC LIMIT 1""",
+        (request_id, version, user_id),
+    ).fetchone()
+    if other and fix_is_current(conn, request_id, other[0]):
+        payload = other[0]
+    else:
+        payload = planning.propose_fix(conn, requests_data.detail(conn, request_id))
+        if not fix_is_current(conn, request_id, payload):
+            raise HTTPException(409, "Availability changed. Review the current conflict.")
+
+    conn.execute(
+        """UPDATE proposals SET status='rejected'
+           WHERE request_id=%s AND user_id=%s AND kind='fix' AND status='pending'""",
+        (request_id, user_id),
+    )
+    pid = flow.save(conn, request_id, user_id, "fix", payload, version)
+    return s.ConflictFixDraft(proposal_id=pid, ai=None, **payload)

@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg import Connection
 
-from app import planning
+from app import planning, suggestions
 from app.api.main import app
 
 manager = TestClient(app, headers={"X-User-Id": "1"})
@@ -67,7 +67,11 @@ def test_one_search_per_conflict_shared_across_managers(database, pilot, monkeyp
     assert manager.get(path).json() is None
     assert other_manager.get(path).json() == second
     search.assert_called_once()
-    assert manager.post(path).json()["proposal_id"] != first["proposal_id"]
+    refreshed = manager.post(path).json()
+    assert refreshed["proposal_id"] not in (first["proposal_id"], second["proposal_id"])
+    assert refreshed["changes"] == second["changes"]
+    assert manager.post(path).json() == refreshed
+    search.assert_called_once()
 
 
 def test_conflict_free_extension_does_not_search(database, pilot, monkeypatch):
@@ -191,3 +195,28 @@ def test_failed_task_allows_manual_retry(pilot, monkeypatch):
     assert manager.get(path).json() == "failed"
     fresh = manager.post(path).json()
     assert fresh["changes"] and manager.get(path).json() == fresh
+
+
+def test_interrupted_search_cannot_be_applied_or_overwrite_a_retry(database, pilot, monkeypatch):
+    worker = suggestions._prepare
+    delayed = Mock()
+    monkeypatch.setattr(suggestions, "_prepare", delayed)
+    extend(pilot)
+    delayed.assert_called_once()
+    path = pilot + "/conflict-fix"
+    assert manager.get(path).json() == "generating"
+    assert manager.post(path).status_code == 409
+    pid = database.execute("SELECT proposal_id FROM proposals WHERE kind='fix'").fetchone()[0]
+    apply = f"/api/proposals/{pid}/apply"
+    assert manager.post(apply, json={}).status_code == 409
+    database.execute(
+        """UPDATE proposals SET payload=jsonb_build_object('generating_until', now())
+           WHERE proposal_id=%s""",
+        (pid,),
+    )
+    assert manager.get(path).json() == "failed"
+    refreshed = manager.post(path).json()
+    assert refreshed["proposal_id"] != pid
+    worker(*delayed.call_args.args)
+    assert manager.get(path).json() == refreshed
+    assert manager.post(apply, json={}).status_code == 409

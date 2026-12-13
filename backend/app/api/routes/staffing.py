@@ -4,7 +4,7 @@ from datetime import date
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 
-from app import access, db, decisions, flow, matching, planning, requests_data, suggestions
+from app import access, db, decisions, flow, matching, requests_data, suggestions
 from app.api import schemas as s
 from app.api.identity import UserId
 
@@ -219,21 +219,7 @@ def draft_conflict_fix(request_id: int, user_id: UserId) -> s.ConflictFixDraft:
     """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "staffing_manager")
-        flow.lock_request(conn, request_id)
-        current = suggestions.latest_fix(conn, request_id, user_id)
-        if isinstance(current, s.ConflictFixDraft):
-            return current
-        if current == "generating":
-            raise HTTPException(409, "A replacement is already being prepared.")
-        version = flow.version(conn, request_id)
-        payload = planning.propose_fix(conn, requests_data.detail(conn, request_id))
-        conn.execute(
-            """UPDATE proposals SET status='rejected'
-               WHERE request_id=%s AND user_id=%s AND kind='fix' AND status='pending'""",
-            (request_id, user_id),
-        )
-        pid = flow.save(conn, request_id, user_id, "fix", payload, version)
-        return s.ConflictFixDraft(proposal_id=pid, ai=None, **payload)
+        return suggestions.retry_fix(conn, request_id, user_id)
 
 
 @router.post("/proposals/{proposal_id}/apply")
