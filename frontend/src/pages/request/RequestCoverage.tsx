@@ -24,12 +24,14 @@ export function CoverageBadge({ staffing }: { staffing: Staffing }) {
   const names = { fully_staffed: "Fully staffed", partially_staffed: "Partially staffed", not_staffed: "Not staffed" };
   return (
     <span className="inline-flex items-center gap-2 text-xs text-ink-soft">
-      <span aria-hidden="true" className="flex h-1.5 w-8 shrink-0 overflow-hidden rounded-xs bg-line-soft">
-        <span className={staffing.state === "fully_staffed" ? "bg-confirmed" : "bg-leave"}
-          style={{ width: total ? `${100 * filled / total}%` : 0 }} />
-      </span>
+      {total !== null && total > 0 && (
+        <span aria-hidden="true" className="flex h-1.5 w-8 shrink-0 overflow-hidden rounded-xs bg-line-soft">
+          <span className={staffing.state === "fully_staffed" ? "bg-confirmed" : "bg-leave"}
+            style={{ width: `${100 * filled / total}%` }} />
+        </span>
+      )}
       <span className="font-medium">{names[staffing.state]}</span>
-      {(days || total !== null) && <span className="font-mono">· {staffingLabel(staffing, false)}</span>}
+      {(days || total !== null) && <span className="font-mono">· {staffingLabel(staffing)}</span>}
     </span>
   );
 }
@@ -124,6 +126,10 @@ function CoverageLine({ line, region }: { line: RequestLine; region?: string }) 
 type Props = { userId: number; request: RequestDetail; regions: Region[] };
 
 export default function RequestCoverage({ userId, request, regions }: Props) {
+  const showGap = request.staffing.state === "partially_staffed"
+    && request.status !== "cancelled" && request.status !== "needs_info"
+    && request.lines.some((line) => line.uncovered.length > 0);
+
   return (
     <>
       {request.conflicts.length > 0 && (
@@ -137,10 +143,7 @@ export default function RequestCoverage({ userId, request, regions }: Props) {
           ))}
         </section>
       )}
-      {request.status !== "cancelled" && request.status !== "needs_info" && request.staffing.state === "partially_staffed"
-        && request.lines.some((line) => line.uncovered.length > 0) && (
-        <Gap userId={userId} requestId={request.request_id} />
-      )}
+      {showGap && <Gap userId={userId} requestId={request.request_id} />}
       {request.lines.map((line) => (
         <CoverageLine key={line.line_id} line={line} region={regions.find((r) => r.region_code === line.region_code)?.name} />
       ))}

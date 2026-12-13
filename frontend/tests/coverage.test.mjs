@@ -29,11 +29,12 @@ test("fractional days retain the API precision, even without a fully covered sea
   assert.equal(openWork({ ...request, staffing: { ...staffing, demand_fte_days: 0.225 } }), "0.125 FTE-days open from 1 Mar 2027");
 });
 
-test("unknown demand has no denominator or invented gap", () => {
+test("unknown demand keeps a known gap date without inventing a volume", () => {
   const staffing = { ...partial, demand_fte_days: null };
   assert.equal(staffingLabel(staffing, true), "1 FTE-day covered");
   assert.equal(staffingLabel({ ...staffing, covered_fte_days: 0 }, true), "Volume unknown");
-  assert.equal(openWork({ ...request, staffing }), null);
+  assert.equal(openWork({ ...request, staffing }), "Staffing gap from 1 Mar 2027");
+  assert.equal(openWork({ ...request, staffing, open_seat_from: null }), null);
 });
 
 test("zero coverage is distinct from zero demand and from full coverage", () => {

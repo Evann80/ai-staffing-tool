@@ -70,7 +70,9 @@ function Attention({ request }: { request: RequestSummary }) {
   return (
     <div className="space-y-1">
       {notice}
-      {gap && <span className={request.status === "confirmed" ? "block text-needs-info" : "block text-muted"}>{gap}</span>}
+      {gap && (
+        <span className={`block text-[13px] ${request.status === "confirmed" ? "text-needs-info" : "text-muted"}`}>{gap}</span>
+      )}
     </div>
   );
 }
@@ -190,9 +192,9 @@ export default function RequestTable({ requests, manager = false, regions = [], 
       <table className="request-table">
         <thead>
           <tr>
-            <th scope="col" className={manager ? "w-[25%]" : "w-[32%]"}>{manager ? "Request" : "Project"}</th>
+            <th scope="col" className={manager ? "w-[23%]" : "w-[32%]"}>{manager ? "Request" : "Project"}</th>
             {manager && <th scope="col" className="w-[15%]">Account lead</th>}
-            {manager && <th scope="col" className="w-[17%]">Region & need</th>}
+            {manager && <th scope="col" className="w-[15%]">Region & need</th>}
             <th scope="col" aria-sort={manager ? (latest ? "descending" : "ascending") : undefined}>
               {manager ? (
                 <button type="button" className="hidden items-center gap-1 font-semibold text-action xl:inline-flex"
@@ -201,8 +203,8 @@ export default function RequestTable({ requests, manager = false, regions = [], 
                 </button>
               ) : "Starts"}
             </th>
-            {manager && <th scope="col" className="w-[15%]">Attention</th>}
-            <th scope="col" className="w-[15%]">Status{manager && " & staffing"}</th>
+            {manager && <th scope="col" className="w-[16%]">Attention</th>}
+            <th scope="col" className={manager ? "w-[18%]" : "w-[15%]"}>Status{manager && " & staffing"}</th>
             {!manager && <th scope="col">Staffing</th>}
             {!manager && <th scope="col" className="w-[21%]">Last updated</th>}
           </tr>

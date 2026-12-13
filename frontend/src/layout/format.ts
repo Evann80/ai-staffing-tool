@@ -15,7 +15,7 @@ export function countLabel(count: number, singular: string, plural = singular + 
 }
 
 /** A fully covered short assignment may account for very little of the request. */
-export function staffingLabel(staffing: Staffing, manager: boolean) {
+export function staffingLabel(staffing: Staffing, manager = false) {
   const { covered_fte_days: covered, demand_fte_days: demand, seats_filled, seats_total } = staffing;
   if (manager || staffing.state === "partially_staffed") {
     if (demand === null) return covered ? `${countLabel(covered, "FTE-day")} covered` : "Volume unknown";
@@ -26,9 +26,11 @@ export function staffingLabel(staffing: Staffing, manager: boolean) {
 
 export function openWork(request: RequestSummary) {
   const { covered_fte_days, demand_fte_days } = request.staffing;
-  if (request.status === "cancelled" || !request.open_seat_from || demand_fte_days === null) return null;
+  if (request.status === "cancelled" || !request.open_seat_from) return null;
+  const firstDay = formatDate(request.open_seat_from);
+  if (demand_fte_days === null) return `Staffing gap from ${firstDay}`;
   // Match the API's three decimals after subtracting fractional allocations.
   const remaining = Number((demand_fte_days - covered_fte_days).toFixed(3));
   if (remaining <= 0) return null;
-  return `${countLabel(remaining, "FTE-day")} open from ${formatDate(request.open_seat_from)}`;
+  return `${countLabel(remaining, "FTE-day")} open from ${firstDay}`;
 }
