@@ -34,7 +34,13 @@ function TeamTimeline({ option, line, colours }: {
   );
 }
 
-type ComparisonProps = Actions & { line: RequestLine; data: StaffingOptions; busy: boolean };
+type ComparisonProps = {
+  userId: number;
+  line: RequestLine;
+  data: StaffingOptions;
+  busy: boolean;
+  save?: Actions["save"];
+};
 
 function Comparison({ userId, line, data, busy, save }: ComparisonProps) {
   const [selected, setSelected] = useState(data.options[0].key);
@@ -109,24 +115,32 @@ function Comparison({ userId, line, data, busy, save }: ComparisonProps) {
         )}
         {recommended && !option.evidence?.length && <p className="text-sm text-muted">No verified profile quotes.</p>}
       </article>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">Proposing a team won’t reserve anyone. You’ll confirm staffing separately.</p>
-        <button className={primary} disabled={busy || !option.assignments.length}
-          onClick={() => save(
-            `/proposals/${data.proposal_id}/apply`,
-            { option_key: option.key },
-            `Option ${option.key} proposed for ${line.label}. Review all lines before confirming.`,
-          )}>
-          Propose option {option.key}
-        </button>
-      </div>
+      {save && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-muted">Proposing a team won’t reserve anyone. You’ll confirm staffing separately.</p>
+          <button className={primary} disabled={busy || !option.assignments.length}
+            onClick={() => save(
+              `/proposals/${data.proposal_id}/apply`,
+              { option_key: option.key },
+              `Option ${option.key} proposed for ${line.label}. Review all lines before confirming.`,
+            )}>
+            Propose option {option.key}
+          </button>
+        </div>
+      )}
     </>
   );
 }
 
 type LineProps = Actions & { line: RequestLine; clearProposalError?: () => void };
 
-function Options({ userId, save, line, remote, search, clearProposalError }: LineProps & { remote: boolean; search: ReturnType<typeof usePersonSearch> }) {
+type OptionsProps = LineProps & {
+  remote: boolean;
+  readOnly: boolean;
+  search: ReturnType<typeof usePersonSearch>;
+};
+
+function Options({ userId, save, line, remote, readOnly, search, clearProposalError }: OptionsProps) {
   const base = `/lines/${line.line_id}/options`;
   const path = `${base}?include_remote=${remote}`;
   // A manual refresh supersedes the saved preview even when it fails.
@@ -158,11 +172,10 @@ function Options({ userId, save, line, remote, search, clearProposalError }: Lin
   return (
     <section className="flex flex-col gap-3.5">
       <div className="flex flex-wrap items-center gap-2 max-[360px]:flex-col max-[360px]:items-stretch">
-        <h3 className={heading + " mr-auto max-sm:w-full"}>Staffing options</h3>
+        <h3 className={heading + " mr-auto max-sm:w-full"}>{readOnly ? "Team preview" : "Staffing options"}</h3>
         {search.button}
-        {waiting ? (
-          <span role="status" className="text-sm text-muted">Preparing team options…</span>
-        ) : data?.options.length || ranked.loading ? (
+        {waiting && <span role="status" className="text-sm text-muted">Preparing team options…</span>}
+        {!readOnly && !waiting && (data?.options.length || ranked.loading ? (
           <button className={data?.ai ? link : secondary} disabled={ranked.loading}
             onClick={() => generate("ranked")}>
             {ranked.loading ? "Comparing experience…" : data?.ai ? "Refresh recommendation" : "Compare with Mistral"}
@@ -172,9 +185,18 @@ function Options({ userId, save, line, remote, search, clearProposalError }: Lin
             onClick={() => generate("plans")}>
             {plans.loading ? "Generating options…" : "Generate options"}
           </button>
-        )}
+        ))}
       </div>
+      {readOnly && (
+        <p className="rounded-lg bg-needs-info-bg px-3 py-2 text-sm text-needs-info">
+          You can propose a team once the account lead clarifies this request.
+          {remote && " Remote candidates are shown below. On-site previews are hidden."}
+        </p>
+      )}
       {search.panel}
+      {readOnly && data === null && (
+        <p role="status" className="text-sm text-muted">No current preview. You can still check candidates while you wait.</p>
+      )}
       {replacing && !!data?.options.length && (
         <p className="rounded-lg bg-needs-info-bg px-3 py-2 text-[13px] text-needs-info">
           Choosing a team updates the full line. Existing bookings stay in place until you confirm staffing.
@@ -182,13 +204,17 @@ function Options({ userId, save, line, remote, search, clearProposalError }: Lin
       )}
       {error && <Failure error={error} />}
       {data?.generating && !waiting && (
-        <p role="status" className="text-sm text-muted">Suggestions are taking longer than expected. You can generate options manually.</p>
+        <p role="status" className="text-sm text-muted">
+          Suggestions are taking longer than expected.{!readOnly && " You can generate options manually."}
+        </p>
       )}
       {data?.issue === "failed" && (
-        <Failure error="Automatic matching stopped. Generate options to try again." />
+        <Failure error={readOnly ? "Team preview unavailable." : "Automatic matching stopped. Generate options to try again."} />
       )}
       {data?.issue === "stale" && !clearProposalError && (
-        <p role="status" className="text-sm text-needs-info">Availability changed. Generate fresh options to review the current teams.</p>
+        <p role="status" className="text-sm text-needs-info">
+          Availability changed. {readOnly ? "This preview is out of date." : "Generate fresh options to review the current teams."}
+        </p>
       )}
       {data && !data.issue && !data.generating && !data.options.length && (
         <p role="status">No feasible option. Check skills, availability and the region for this line.</p>
@@ -197,7 +223,8 @@ function Options({ userId, save, line, remote, search, clearProposalError }: Lin
         <p role="status" className="text-sm text-muted">These options use skills and availability. No Mistral recommendation is available.</p>
       )}
       {data && data.options.length > 0 && (
-        <Comparison key={data.proposal_id} userId={userId} line={line} data={data} busy={ranked.loading} save={save} />
+        <Comparison key={data.proposal_id} userId={userId} line={line} data={data}
+          busy={ranked.loading} save={readOnly ? undefined : save} />
       )}
     </section>
   );
@@ -253,15 +280,7 @@ export function Matching({ region, cancelled, awaitingInfo, conflict, clearPerio
       ) : line.missing_fields.length ? null : (
         <>
           {/* Changing scope discards any draft generated with the previous permission. */}
-          {awaitingInfo
-            ? <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-muted">You can review candidates while you wait for the remaining details.</p>
-                {search.button}
-              </div>
-              {search.panel}
-            </>
-            : <Options key={String(remote)} {...options} remote={remote} search={search} />}
+          <Options key={String(remote)} {...options} remote={remote} readOnly={awaitingInfo} search={search} />
           <Candidates userId={userId} line={line} remote={remote} conflict={conflict} clearPeriod={clearPeriod} />
         </>
       )}
