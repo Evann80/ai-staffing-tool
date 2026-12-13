@@ -729,7 +729,12 @@ class UnfilledDemand(BaseModel):
 
     month: date = Field(description="First day of the month.")
     by_region: list[RegionDemand]
-    lines_without_volume: int = Field(description="Lines without dates or volume.")
+    fte_without_region: float = Field(
+        description="Unfilled FTE for the month on lines with no region specified."
+    )
+    lines_without_volume: int = Field(
+        description="Active lines missing dates or volume across all months."
+    )
 
 
 class Kpis(BaseModel):

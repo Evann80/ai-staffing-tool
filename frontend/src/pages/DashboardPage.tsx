@@ -79,7 +79,7 @@ function ValueCard({ data }: { data: ValuePerFte }) {
 }
 
 function DemandCard({ data }: { data: UnfilledDemand }) {
-  const regions = [...data.by_region].sort((a, b) => b.fte - a.fte);
+  const regions = data.by_region;
   const maximum = regions[0]?.fte ?? 0;
   return (
     <section className="flex flex-col gap-3.5 surface p-5 sm:p-6">
@@ -105,11 +105,16 @@ function DemandCard({ data }: { data: UnfilledDemand }) {
         ))}
       </ul>
       <div className="flex flex-wrap items-baseline justify-between gap-3 text-[13px]">
-        <span className="text-needs-info">
-          {countLabel(data.lines_without_volume, "line")} excluded for missing dates or volume.
-        </span>
+        <div className="flex flex-wrap gap-x-5 gap-y-1">
+          <span>
+            <span className="font-mono font-medium">{fte.format(data.fte_without_region)} FTE</span> with no region specified
+          </span>
+          <span className="text-needs-info">
+            {countLabel(data.lines_without_volume, "line")} excluded for missing dates or volume (all months).
+          </span>
+        </div>
         <Definition>
-          For each non-cancelled request line, subtract confirmed assignments from the requested FTE-days, keeping at least zero. Sum by region and divide by weekdays in the month.
+          For each active line, subtract confirmed assignments from demand each weekday, keeping at least zero. Sum by region and divide by weekdays in the month. Lines without a region use the same calculation and appear separately.
         </Definition>
       </div>
     </section>

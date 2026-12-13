@@ -90,7 +90,7 @@ def value_per_fte(conn: Connection, month: date) -> ValuePerFte:
     )
 
 
-def demand_by_region(conn: Connection, month: date) -> tuple[list[RegionDemand], Decimal]:
+def demand(conn: Connection, month: date) -> UnfilledDemand:
     """Convert uncovered FTE-days to monthly FTE, including lines awaiting a region.
 
     Args:
@@ -98,7 +98,8 @@ def demand_by_region(conn: Connection, month: date) -> tuple[list[RegionDemand],
         month: First day of the month following the reference date.
 
     Returns:
-        Regions ordered by shortfall and the separate shortfall without a region.
+        Regions ordered by shortfall, FTE without a region and the count of active
+        lines missing dates or volume across all months.
 
     Raises:
         HTTPException: 422 if the month has no weekdays in the reporting calendar.
@@ -120,29 +121,17 @@ def demand_by_region(conn: Connection, month: date) -> tuple[list[RegionDemand],
             without_region = fte
         else:
             regions.append(RegionDemand(region_code=code, name=name, fte=fte))
-    return regions, without_region
-
-
-def demand(conn: Connection, month: date) -> UnfilledDemand:
-    """Report next month's shortfall alongside lines that cannot be quantified.
-
-    Args:
-        conn: Connection reading demand and the reporting calendar.
-        month: First day of the month following the reference date.
-
-    Returns:
-        Monthly demand and a count of active lines missing dates or volume across all months.
-
-    Raises:
-        HTTPException: 422 if the month has no weekdays in the reporting calendar.
-    """
-    regions, _ = demand_by_region(conn, month)
     missing = conn.execute(
         """SELECT count(*) FROM request_lines JOIN staffing_requests USING(request_id)
            WHERE status<>'cancelled' AND
                  (headcount IS NULL OR fte IS NULL OR start_date IS NULL OR end_date IS NULL)"""
     ).fetchone()[0]
-    return UnfilledDemand(month=month, by_region=regions, lines_without_volume=missing)
+    return UnfilledDemand(
+        month=month,
+        by_region=regions,
+        fte_without_region=without_region,
+        lines_without_volume=missing,
+    )
 
 
 @router.get("/kpis")

@@ -4814,16 +4814,22 @@
             "type": "array",
             "title": "By Region"
           },
+          "fte_without_region": {
+            "type": "number",
+            "title": "Fte Without Region",
+            "description": "Unfilled FTE for the month on lines with no region specified."
+          },
           "lines_without_volume": {
             "type": "integer",
             "title": "Lines Without Volume",
-            "description": "Lines without dates or volume."
+            "description": "Active lines missing dates or volume across all months."
           }
         },
         "type": "object",
         "required": [
           "month",
           "by_region",
+          "fte_without_region",
           "lines_without_volume"
         ],
         "title": "UnfilledDemand",

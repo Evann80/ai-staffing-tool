@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from app.api.routes.leadership import demand, demand_by_region, value_per_fte
+from app.api.routes.leadership import demand, value_per_fte
 
 MARCH = date(2027, 3, 1)
 
@@ -53,17 +53,19 @@ def test_unfilled_demand_moves_to_france_when_the_region_is_set(conn):
         VALUES (1,1,'2027-03-01','2027-03-31',1,'proposed'),
                (4,2,'2027-04-01','2027-04-30',0.5,'confirmed')
     """)
-    regions, without_region = demand_by_region(conn, MARCH)
-    assert without_region == 1  # 23 uncovered FTE-days / 23 weekdays
-    assert all(region.fte == 0 for region in regions)
-    assert demand(conn, MARCH).lines_without_volume == 2
-    assert demand_by_region(conn, date(2027, 4, 1))[1] == 0.5
+    before = demand(conn, MARCH)
+    assert before.fte_without_region == 1  # 23 uncovered FTE-days / 23 weekdays
+    assert len(before.by_region) == 5
+    assert all(region.fte == 0 for region in before.by_region)
+    assert before.lines_without_volume == 2
+    assert demand(conn, date(2027, 4, 1)).fte_without_region == 0.5
 
     conn.execute("UPDATE request_lines SET region_code='FR' WHERE line_id=1")
-    regions, without_region = demand_by_region(conn, MARCH)
-    assert without_region == 0
-    assert (regions[0].region_code, regions[0].fte) == ("FR", 1)
-    assert demand(conn, MARCH).lines_without_volume == 2
+    after = demand(conn, MARCH)
+    assert after.fte_without_region == 0
+    assert (after.by_region[0].region_code, after.by_region[0].fte) == ("FR", 1)
+    assert all(region.fte == 0 for region in after.by_region[1:])
+    assert after.lines_without_volume == 2
 
 
 def test_reporting_permission_and_seed(conn):
