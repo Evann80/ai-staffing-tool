@@ -238,6 +238,7 @@ def _requests(
         requests.append(
             RequestDetail(
                 **row,
+                event_id=max((event.event_id for event in events[rid]), default=None),
                 lines=lines[rid],
                 staffing=request_coverage([line.staffing for line in lines[rid]]),
                 events=events[rid],

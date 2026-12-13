@@ -71,6 +71,10 @@ export type CandidateList = {
   candidates: Array<Candidate>;
 };
 
+export type ConfirmStaffingIn = {
+  event_id: number;
+};
+
 export type Conflict = {
   assignment_id: number;
   person: PersonRef;
@@ -393,6 +397,7 @@ export type RegionDemand = {
 
 export type RequestDetail = {
   request_id: number;
+  event_id: number | null;
   title: string;
   account_lead: User;
   customer: CustomerRef;

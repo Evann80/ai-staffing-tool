@@ -187,8 +187,10 @@ def _stage(
     flow.record(conn, request_id, user_id, "proposed", summary, diff=diff)
 
 
-def confirm(conn: Connection, request_id: int, user_id: int) -> s.RequestStatusChange:
-    """Recheck availability under lock and confirm all proposed lines together.
+def confirm(
+    conn: Connection, request_id: int, user_id: int, event_id: int
+) -> s.RequestStatusChange:
+    """Recheck the review and availability under lock before confirming all proposed lines.
 
     Lock people in id order. Under READ COMMITTED, a waiting manager's next
     query sees the bookings committed by the first manager.
@@ -197,15 +199,18 @@ def confirm(conn: Connection, request_id: int, user_id: int) -> s.RequestStatusC
         conn: Transaction that holds the locks until the bookings are committed.
         request_id: Request whose proposed lines replace their previous bookings.
         user_id: Staffing manager recorded in the request history.
+        event_id: Request version displayed when the manager reviewed the team.
 
     Returns:
         The request id and confirmed status, even for partial coverage.
 
     Raises:
-        HTTPException: 409 if there is no active proposal, no team or a conflict.
+        HTTPException: 409 for a stale review, missing proposal, empty team or conflict.
     """
     if flow.lock_request(conn, request_id) != "proposed":
         raise HTTPException(409, "Propose a team before confirming.")
+    if flow.version(conn, request_id) != event_id:
+        raise HTTPException(409, "Request changed. Review the updated team before confirming.")
     people = conn.execute(
         """SELECT person_id FROM people WHERE person_id IN (
                SELECT a.person_id FROM assignments a JOIN request_lines USING(line_id)

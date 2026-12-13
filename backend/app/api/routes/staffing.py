@@ -163,23 +163,26 @@ def ask_question(request_id: int, body: s.TextIn, user_id: UserId) -> s.RequestS
 
 
 @router.post("/requests/{request_id}/confirm")
-def confirm_request(request_id: int, user_id: UserId) -> s.RequestStatusChange:
-    """Confirm all proposed lines together after rechecking availability.
+def confirm_request(
+    request_id: int, body: s.ConfirmStaffingIn, user_id: UserId
+) -> s.RequestStatusChange:
+    """Confirm the reviewed assignments together after rechecking availability.
 
     Args:
         request_id: Request with a team awaiting confirmation.
+        body: Event id from the request detail shown to the manager.
         user_id: Staffing manager approving the bookings.
 
     Returns:
         The request id and confirmed status. Partial coverage is allowed.
 
     Raises:
-        HTTPException: If the request is inaccessible, no team is pending or
+        HTTPException: If the request is inaccessible, the review is stale, no team is pending or
             any proposed booking conflicts with the current schedule.
     """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "staffing_manager")
-        return decisions.confirm(conn, request_id, user_id)
+        return decisions.confirm(conn, request_id, user_id, body.event_id)
 
 
 @router.post("/requests/{request_id}/conflict-fix")

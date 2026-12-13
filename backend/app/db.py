@@ -5,11 +5,12 @@ import psycopg
 from app.config import database_url
 
 
-def connect(url: str | None = None) -> psycopg.Connection:
+def connect(url: str | None = None, *, snapshot: bool = False) -> psycopg.Connection:
     """Open a connection to Postgres.
 
     Args:
         url: Connection URL. Defaults to the application database (`DATABASE_URL`).
+        snapshot: Read all queries from one consistent, read-only snapshot.
 
     Returns:
         An open connection. Used in a `with` block, it commits at the end, rolls
@@ -19,4 +20,8 @@ def connect(url: str | None = None) -> psycopg.Connection:
         RuntimeError: If neither a URL nor DATABASE_URL is available.
         psycopg.OperationalError: If the connection to Postgres fails.
     """
-    return psycopg.connect(url or database_url())
+    conn = psycopg.connect(url or database_url())
+    if snapshot:
+        conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+        conn.read_only = True
+    return conn

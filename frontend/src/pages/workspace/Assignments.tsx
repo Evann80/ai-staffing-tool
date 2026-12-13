@@ -132,8 +132,10 @@ export function Assignments({ request, userId, save, seeCandidates }: Props) {
           {proposed && (
             <button
               className={primary}
-              disabled={blocked}
-              onClick={() => save(`/requests/${request.request_id}/confirm`, {}, "Staffing confirmed.")}
+              disabled={blocked || request.event_id === null}
+              onClick={() => save(
+                `/requests/${request.request_id}/confirm`, { event_id: request.event_id }, "Staffing confirmed.",
+              )}
             >
               Confirm staffing
             </button>

@@ -1234,7 +1234,7 @@
           "staffing"
         ],
         "summary": "Confirm Request",
-        "description": "Confirm all proposed lines together after rechecking availability.\n\nArgs:\n    request_id: Request with a team awaiting confirmation.\n    user_id: Staffing manager approving the bookings.\n\nReturns:\n    The request id and confirmed status. Partial coverage is allowed.\n\nRaises:\n    HTTPException: If the request is inaccessible, no team is pending or\n        any proposed booking conflicts with the current schedule.",
+        "description": "Confirm the reviewed assignments together after rechecking availability.\n\nArgs:\n    request_id: Request with a team awaiting confirmation.\n    body: Event id from the request detail shown to the manager.\n    user_id: Staffing manager approving the bookings.\n\nReturns:\n    The request id and confirmed status. Partial coverage is allowed.\n\nRaises:\n    HTTPException: If the request is inaccessible, the review is stale, no team is pending or\n        any proposed booking conflicts with the current schedule.",
         "operationId": "confirm_request_api_requests__request_id__confirm_post",
         "parameters": [
           {
@@ -1263,6 +1263,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmStaffingIn"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2218,6 +2228,21 @@
         ],
         "title": "CandidateList",
         "description": "The ranked candidates of a line over a period."
+      },
+      "ConfirmStaffingIn": {
+        "properties": {
+          "event_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Event Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id"
+        ],
+        "title": "ConfirmStaffingIn",
+        "description": "Request version displayed with the assignments under review."
       },
       "Conflict": {
         "properties": {
@@ -4029,6 +4054,18 @@
             "type": "integer",
             "title": "Request Id"
           },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id",
+            "description": "Latest request event at the time of this review."
+          },
           "title": {
             "type": "string",
             "title": "Title"
@@ -4128,6 +4165,7 @@
         "type": "object",
         "required": [
           "request_id",
+          "event_id",
           "title",
           "account_lead",
           "customer",

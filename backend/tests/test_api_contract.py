@@ -9,7 +9,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from app import ai, suggestions
+from app import ai, requests_data, suggestions
 from app.ai import client
 from app.api.export_openapi import OPENAPI_FILE, contract_as_json
 from app.api.export_types import TYPES_FILE, contract_as_types
@@ -78,6 +78,19 @@ def post(client, path, body=None):
     res = client.post("/api" + path, json=body or {})
     assert res.status_code in (200, 201), res.text
     return res.json()
+
+
+def confirm(review):
+    """Confirm the request version that was visible when the manager reviewed the team.
+
+    Args:
+        review: Request detail returned to the manager before the click.
+
+    Returns:
+        Confirmation response, including conflicts if the review is stale.
+    """
+    path = f"/api/requests/{review['request_id']}/confirm"
+    return manager.post(path, json={"event_id": review["event_id"]})
 
 
 def new_request():
@@ -166,7 +179,7 @@ def test_named_proposal_is_separate_from_check_and_confirmation(database):
     occupied = manager.get(check).json()
     assert occupied["assignment"] is None
     assert manager.post(propose, json={"event_id": occupied["event_id"]}).status_code == 409
-    assert manager.post(path + "/confirm").json()["status"] == "confirmed"
+    assert confirm(request).json()["status"] == "confirmed"
     assert manager.get(check).json()["assignment"] is None
     assert manager.get(path).json()["lines"][1]["staffing"]["state"] == "fully_staffed"
 
@@ -206,22 +219,74 @@ def test_manual_choice_can_replace_option_a_before_and_after_confirmation(databa
     [replacement] = updated["lines"][1]["assignments"]
     assert replacement["person"]["full_name"] == "Anaïs Nguyen"
     assert replacement["status"] == "proposed"
-    assert manager.post(path + "/confirm").status_code == 200
+    assert confirm(before).status_code == 409
+    assert manager.get(path).json() == updated
+    assert confirm(updated).status_code == 200
 
     # A proposal on a confirmed line must not release the existing reservation.
     thomas = f"/api{line}/people/{original['person']['person_id']}"
     fit = manager.get(thomas).json()
     assert fit["replaces"] == ["Anaïs Nguyen"]
     assert manager.post(thomas + "/propose", json={"event_id": fit["event_id"]}).status_code == 200
-    pending = manager.get(path).json()["lines"][1]["assignments"]
+    reviewed = manager.get(path).json()
+    pending = reviewed["lines"][1]["assignments"]
     assert {(a["person"]["full_name"], a["status"]) for a in pending} == {
         ("Anaïs Nguyen", "confirmed"),
         ("Thomas Guérin", "proposed"),
     }
     assert manager.get(check).json()["replaces"] == ["Thomas Guérin"]
-    assert manager.post(path + "/confirm").status_code == 200
+    assert confirm(reviewed).status_code == 200
     [confirmed] = manager.get(path).json()["lines"][1]["assignments"]
     assert confirmed["person"] == original["person"] and confirmed["status"] == "confirmed"
+
+
+def test_confirmation_rejects_a_replaced_team_on_one_of_two_lines(database, monkeypatch):
+    body = new_request()
+    body["lines"][1].update(start_date="2027-02-01", end_date="2027-02-26", fte=0.4)
+    rid = post(lead, "/requests", body)["request_id"]
+    path = f"/api/requests/{rid}"
+    delivery, scope = manager.get(path).json()["lines"]
+    for line in (delivery, scope):
+        options = manager.get(f"/api/lines/{line['line_id']}/options").json()
+        post(manager, f"/proposals/{options['proposal_id']}/apply", {"option_key": "A"})
+    initial = manager.get(path).json()
+    other = post(manager, f"/lines/{delivery['line_id']}/options?recommend=false")
+    read_lines = requests_data._lines
+
+    def replace_delivery_after_read(conn, request_ids):
+        """Commit a second tab's replacement after the first tab reads its assignments.
+
+        Args:
+            conn: First tab's connection.
+            request_ids: Requests being read.
+
+        Returns:
+            Lines as seen before the concurrent change.
+        """
+        lines = read_lines(conn, request_ids)
+        monkeypatch.setattr(requests_data, "_lines", read_lines)
+        post(manager, f"/proposals/{other['proposal_id']}/apply", {"option_key": "B"})
+        return lines
+
+    monkeypatch.setattr(requests_data, "_lines", replace_delivery_after_read)
+    first_tab = manager.get(path).json()
+    assert first_tab == initial
+    updated = manager.get(path).json()
+    assert updated["lines"][0]["assignments"] != first_tab["lines"][0]["assignments"]
+    assert updated["lines"][1] == first_tab["lines"][1]
+    gap = france()
+    assert confirm(first_tab).status_code == 409
+    assert manager.post(path + "/confirm", json={}).status_code == 422
+    assert france() == gap
+    reviewed = manager.get(path).json()
+    assert reviewed == updated
+    assert confirm(reviewed).status_code == 200
+    result = manager.get(path).json()
+    assert result["status"] == "confirmed"
+    for line, saved in zip(reviewed["lines"], result["lines"], strict=True):
+        assert saved["assignments"] == [
+            {**assignment, "status": "confirmed"} for assignment in line["assignments"]
+        ]
 
 
 def test_remote_check_leaves_the_region_policy_intact_until_proposal(database):
@@ -343,7 +408,7 @@ def test_request_clarification_staffing_change_and_repair(database):
         post(manager, apply, {"option_key": option["key"]})
         assert manager.post("/api" + apply, json={}).status_code == 409
     assert france() == pytest.approx(initial + 2)
-    post(manager, path + "/confirm")
+    assert confirm(manager.get("/api" + path).json()).status_code == 200
     assert france() == pytest.approx(initial)
     assert lead.get("/api" + path).json()["staffing"]["state"] == "fully_staffed"
     draft = post(
@@ -357,10 +422,10 @@ def test_request_clarification_staffing_change_and_repair(database):
     request = manager.get("/api" + path).json()
     assert request["status"] == "proposed"
     assert request["conflicts"][0]["person"]["full_name"] == "Karim Haddad"
-    assert manager.post("/api" + path + "/confirm").status_code == 409
+    assert confirm(request).status_code == 409
     fix = post(manager, path + "/conflict-fix")
     post(manager, f"/proposals/{fix['proposal_id']}/apply")
-    post(manager, path + "/confirm")
+    assert confirm(manager.get("/api" + path).json()).status_code == 200
     result = lead.get("/api" + path).json()
     assert result["staffing"]["state"] == "fully_staffed"
     assert not result["conflicts"]
@@ -511,7 +576,7 @@ def test_competing_booking_invalidates_preview_on_read_and_apply(database):
     post(manager, f"/proposals/{competing['proposal_id']}/apply", {"option_key": "A"})
     # A proposal on another request does not reserve capacity.
     assert manager.get("/api" + path).json() == original
-    post(manager, f"/requests/{second}/confirm")
+    assert confirm(manager.get(f"/api/requests/{second}").json()).status_code == 200
 
     stale = manager.get("/api" + path).json()
     assert stale["issue"] == "stale" and stale["options"] == [] and stale["ai"] is None
@@ -561,7 +626,7 @@ def test_extension_and_stale_proposal(database):
     fix = post(manager, path + "/conflict-fix")
     assert fix["changes"][0]["person"]["full_name"] == "Oliver Whitfield"
     post(manager, f"/proposals/{fix['proposal_id']}/apply")
-    assert post(manager, path + "/confirm")["status"] == "confirmed"
+    assert confirm(manager.get("/api" + path).json()).json()["status"] == "confirmed"
 
 
 def test_recheck_capacity_before_confirmation(database):
@@ -573,12 +638,13 @@ def test_recheck_capacity_before_confirmation(database):
     choices = post(manager, f"/lines/{line['line_id']}/options")
     option = choices["options"][0]
     post(manager, f"/proposals/{choices['proposal_id']}/apply", {"option_key": option["key"]})
+    reviewed = manager.get("/api" + path).json()
     a = option["assignments"][0]
     database.execute(
         "INSERT INTO time_off(person_id,start_date,end_date) VALUES (%s,%s,%s)",
         (a["person_id"], a["start_date"], a["end_date"]),
     )
-    assert manager.post("/api" + path + "/confirm").status_code == 409
+    assert confirm(reviewed).status_code == 409
     result = lead.get("/api" + path).json()
     assert result["status"] == "proposed" and result["staffing"]["state"] == "not_staffed"
 
@@ -612,7 +678,7 @@ def test_one_hour_workshop_changes_presales_only_without_an_api_key(database):
     assert options["ai"] is None
     post(manager, f"/proposals/{options['proposal_id']}/apply", {"option_key": "A"})
     assert leadership.get(kpi_path).json() == before
-    post(manager, path + "/confirm")
+    assert confirm(manager.get("/api" + path).json()).status_code == 200
     after = leadership.get(kpi_path).json()
     first, last = before["people_staffed"], after["people_staffed"]
     assert last["presales_fte"] == pytest.approx(first["presales_fte"] + 0.125)
