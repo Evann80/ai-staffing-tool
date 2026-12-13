@@ -19,7 +19,7 @@ export function messageOf(error: unknown) {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
 }
 
-// A draft can call a model. Only generate one in response to a manager's click.
+// Manual actions can call a model. Keep them separate from reads of saved suggestions.
 export function useDraft<T>(userId: number, path: string) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState("");

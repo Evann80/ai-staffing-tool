@@ -17,6 +17,9 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.7",
 ]
+eval = [
+    "lingua-language-detector>=2.1,<3",
+]
 
 [tool.ruff]
 line-length = 100
