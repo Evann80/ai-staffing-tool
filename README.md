@@ -56,7 +56,7 @@ The default seed (42) at the date above gives 421 people across five regions, 42
 
    > Please push the delivery back by two weeks, keeping the duration and leaving scoping unchanged.
 
-6. As **Sofia**, check Karim's leave from 12 to 23 April. Choose **Suggest a fix**, review the replacement, propose it and confirm. Check the activity history, coverage and unchanged scoping dates. The contract still ends on 30 April.
+6. As **Sofia**, check Karim's leave from 12 to 23 April. Review the suggested cover by Inès, choose **Propose this fix** and then **Confirm staffing**. Check the activity history, coverage and unchanged scoping dates. The contract still ends on 30 April.
 
 On the scoping line, open **Find a person** and type a name. Checking skills and availability leaves the request unchanged. A qualified person can cover a single-seat line for the full period, even after a team option has been proposed. **Propose replacement** updates the proposal for that line only. Existing bookings stay in place until **Confirm staffing**. The server rechecks availability at both steps. Use team options for multiple seats, partial coverage and handovers.
 
@@ -96,6 +96,8 @@ The API saves a pending preview for each manager in the same transaction as the 
 Once the request is ready, the manager can use **Generate options** if matching failed or a text-only reply closed the last question. If the server stops before it can record the failure, the preview expires one minute after scheduling. Reopening the workspace does not restart this timer.
 
 Another request can book someone without changing the current request. When a manager opens a saved team or proposes it, the server recomputes the options locally and compares the people, dates and FTE by option key. A change hides the old choices and prompts a fresh search. Final confirmation still checks conflicts under lock.
+
+When a revised plan creates conflicts, the same background task mechanism prepares a replacement for the first gap before any team recommendations. [The replacement search](backend/app/planning.py) runs once for all managers using skills, daily capacity and continuity, without a model call. Each manager can dismiss their own copy. Opening the request reads `GET /requests/{request_id}/conflict-fix`. Both reading and proposing recheck the conflict and the selected person's availability. **Retry search** runs a fresh search after failure, a lack of cover or a stale result. Proposing one fix prepares the next outstanding conflict. Only **Confirm staffing** changes bookings.
 
 ## Verification
 
