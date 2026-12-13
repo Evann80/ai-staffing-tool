@@ -32,6 +32,7 @@ BODY = s.AnalyzeIn(
     customer_id=3, contract_id=5, engagement_type="delivery", raw_text=f"{DELIVERY} {SCOPING}"
 )
 TWO_WEEKS = {"amount": 2, "unit": "weeks", "quote": "two weeks"}
+DELAY = {**TWO_WEEKS, "direction": "later"}
 
 
 def mention(quote, month, day, year=None, year_quote=None, *, day_quote=None):
@@ -378,7 +379,7 @@ def edit(**changes) -> dict:
 
 
 def test_shift_moves_both_boundaries_and_leaves_scoping_alone(conn, post, detail, audit):
-    post.return_value = reply({"edits": [edit(shift=TWO_WEEKS, source_quote="two weeks")]})
+    post.return_value = reply({"edits": [edit(shift=DELAY, source_quote="two weeks")]})
     text = "Push delivery back two weeks. Keep scoping as planned."
     changes, meta = ai.plan_change(conn, detail, text, TODAY)
     assert [(c.line_id, c.field, c.before, c.after) for c in changes] == [
@@ -424,8 +425,8 @@ def test_plan_accepts_explicit_iso_boundaries_in_final_text(conn, post, detail):
     [
         '{"edits": [',
         {"edits": [edit(shift=mention("2027-03-15", "3", 15))]},
-        {"edits": [edit(shift={**TWO_WEEKS, "unit": "semaines"})]},
-        {"edits": [edit(shift={"amount": 2, "unit": "weeks"})]},
+        {"edits": [edit(shift={**DELAY, "unit": "semaines"})]},
+        {"edits": [edit(shift={"amount": 2, "unit": "weeks", "direction": "later"})]},
         {"edits": [edit(start_date="20270315")]},
         {"edits": [edit(end_date="2027-W11-1")]},
         {"edits": [edit(shift="2027-03-15T00:00:00")]},
@@ -444,7 +445,7 @@ def test_rejected_plan_keeps_usage_without_retry(conn, post, detail, audit, answ
 
 
 def test_extension_changes_end_only(conn, post, detail):
-    post.return_value = reply({"edits": [edit(end_date=TWO_WEEKS, source_quote="two weeks")]})
+    post.return_value = reply({"edits": [edit(end_date=DELAY, source_quote="two weeks")]})
     changes, _ = ai.plan_change(conn, detail, "Extend delivery two weeks.", TODAY)
     assert [(c.line_id, c.field, c.before, c.after) for c in changes] == [
         (10, "end_date", "2027-04-30", "2027-05-14")
@@ -497,9 +498,9 @@ def test_conflicting_shift_and_boundary_reject_the_whole_plan(conn, post, detail
     scope = edit(
         line_id=11,
         source_quote="Move scoping one week later",
-        shift={"quote": "one week", "amount": 1, "unit": "weeks"},
+        shift={"quote": "one week", "amount": 1, "unit": "weeks", "direction": "later"},
     )
-    delivery = edit(source_quote="delay delivery by two weeks", shift=TWO_WEEKS, end_date=TWO_WEEKS)
+    delivery = edit(source_quote="delay delivery by two weeks", shift=DELAY, end_date=DELAY)
     post.return_value = reply({"edits": [scope, delivery]})
     with pytest.raises(HTTPException) as error:
         ai.plan_change(conn, detail, text, TODAY)
@@ -535,7 +536,7 @@ def test_volume_and_location_changes_use_only_current_values(conn, post, detail)
         [edit(line_id=45)],
         [edit(remote_ok=False)],
         [edit(headcount_delta=-2)],
-        [edit(shift=TWO_WEEKS, end_date=TWO_WEEKS)],
+        [edit(shift=DELAY, end_date=DELAY)],
         [edit(start_date=mention("2027-05-01", 5, 1))],
         [edit(headcount=1), edit(headcount=3)],
         [edit(assignments=[])],
@@ -653,7 +654,7 @@ def test_no_profile_evidence_is_explicit(conn, detail, post, options):
 
 
 def test_sdk_sends_one_bounded_chat_request(conn, post, detail, audit):
-    post.return_value = reply({"edits": [edit(shift=TWO_WEEKS, source_quote="two weeks")]})
+    post.return_value = reply({"edits": [edit(shift=DELAY, source_quote="two weeks")]})
     ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)
 
     post.assert_awaited_once()
@@ -672,7 +673,7 @@ def test_sdk_sends_one_bounded_chat_request(conn, post, detail, audit):
 def test_plan_model_override_is_audited(conn, post, detail, audit, monkeypatch):
     monkeypatch.setenv("MISTRAL_PLAN_MODEL", "mistral-small-2603")
     monkeypatch.setenv("MISTRAL_INTAKE_MODEL", "mistral-medium-2604")
-    post.return_value = reply({"edits": [edit(shift=TWO_WEEKS, source_quote="two weeks")]})
+    post.return_value = reply({"edits": [edit(shift=DELAY, source_quote="two weeks")]})
     _, meta = ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)
     assert sent_payload(post)["model"] == meta.model == "mistral-small-2603"
     assert audit.call_args.args[1][2] == meta.model
@@ -699,7 +700,7 @@ def test_sdk_errors_are_sanitized_without_retry(
 def test_sdk_deadline_cancels_an_unfinished_call(conn, post, detail, audit, monkeypatch):
     async def stalled(request):
         await asyncio.sleep(1)
-        return reply({"edits": [edit(shift=TWO_WEEKS, source_quote="two weeks")]})
+        return reply({"edits": [edit(shift=DELAY, source_quote="two weeks")]})
 
     monkeypatch.setattr(client, "TIMEOUT_SECONDS", 0.05)
     post.side_effect = stalled
@@ -757,7 +758,7 @@ def test_catalog_failure_is_readable_without_spending_tokens(conn, post, audit, 
 @pytest.mark.parametrize("finish", ["length", "model_length"])
 def test_truncated_output_is_not_used_even_if_json_is_valid(conn, post, detail, audit, finish):
     post.return_value = reply(
-        {"edits": [edit(shift=TWO_WEEKS, source_quote="two weeks")]}, finish=finish
+        {"edits": [edit(shift=DELAY, source_quote="two weeks")]}, finish=finish
     )
     with pytest.raises(HTTPException) as error:
         ai.plan_change(conn, detail, "Shift delivery by two weeks.", TODAY)
@@ -1065,7 +1066,7 @@ def test_spanish_instruction_can_change_english_line(conn, post, detail):
     text = "Adelanta la entrega dos semanas y reduce la dedicación al 60 %."
     change = edit(
         source_quote=text,
-        shift={"quote": "dos semanas", "amount": -2, "unit": "weeks"},
+        shift={"quote": "dos semanas", "amount": 2, "unit": "weeks", "direction": "earlier"},
         effort={"quote": "60 %", "amount": 60, "unit": "percent"},
     )
     post.return_value = reply({"edits": [change]})
@@ -1092,7 +1093,7 @@ def test_absolute_change_anchors_shared_year(conn, post, detail):
 @pytest.mark.parametrize(
     "unsupported",
     [
-        {"shift": TWO_WEEKS},
+        {"shift": DELAY},
         {"end_date": mention("5 mai", 5, 5)},
         {"end_date": mention("03/04", 3, 4)},
         {"end_date": mention("2027-02-29", 2, 29, 2027, "2027")},

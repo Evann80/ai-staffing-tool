@@ -1,6 +1,6 @@
 """Turn Mistral's reading of a staffing request into editable lines and field changes."""
 
-from datetime import date, timedelta
+from datetime import date
 from typing import LiteralString
 
 from fastapi import HTTPException
@@ -18,7 +18,7 @@ from app.ai.intents import (
     with_trailing_year,
 )
 from app.api import schemas as s
-from app.request_dates import CalendarDay, ContractPeriod, RequestDates
+from app.request_dates import CalendarDay, ContractPeriod, RequestDates, duration_end, move_date
 
 EXTRACTION_RULES = """
 For each affected line copy a contiguous source_quote from the current user message.
@@ -38,8 +38,11 @@ Example: "12 mai" gives {"quote":"12 mai","month":5,"day":12,"day_quote":null,
 "year":null,"year_quote":null}, even when today and the contract are in the same year.
 Example: "early June next year" gives {"quote":"early June next year","month":6,
 "day":null,"day_quote":null,"year":"next","year_quote":"next year"}.
-For a range with a shared month or year, quote each endpoint separately and use the
-shared month for both. In "du 3 au 20 mai 2028", only the end specifies a year.
+For a range with a shared month, use its month number for BOTH dates but copy
+each endpoint literally. Never expand a quote with missing words. Examples:
+"du 3 au 20 mai 2028": start quote="3", month=5, day=3, year=null.
+End quote="20 mai 2028", month=5, day=20, year=2028.
+"June 7–18, 2027": start quote="June 7", end quote="18, 2027", both month=6.
 Do not guess ambiguous numeric dates such as 03/04.
 
 For effort per person, distinguish full_time, half_time and unquantified part_time.
@@ -60,9 +63,11 @@ Carry a shared project region across phases unless another is stated. Copy the e
 location words (city, country, region) from raw_text into location_quote. A customer
 name is never location evidence. Without a location both location_quote and region_code
 must be null. NA means North America. Default remote_ok to false.
-For a single event on one day, repeat the date. For an explicit duration from a start date,
-put its stated positive amount and unit in duration and leave end_date null. Quote only
-the duration including its number and unit. Otherwise duration is null.
+For a single event on one day, repeat the date. For an explicit duration from a start
+date, set duration and leave end_date null. Quote only the number and its unit. Keep
+days, weeks and months in their ORIGINAL unit, never convert or calculate dates.
+"deux mois" -> {"quote":"deux mois","amount":2,"unit":"months"}.
+An allocation such as three days per week is not a duration. Otherwise duration is null.
 Map each distinct task to the most specific catalog skill. Do not add related
 skills unless the text separately requests that work. For each skill,
 first copy the entire supporting clause verbatim from source_quote into context_quote.
@@ -92,7 +97,7 @@ Keep an approximate month as a date with day=null so the reviewer can clarify it
 For other unclear targets or unsupported changes return an empty edits list.
 Never silently drop part of a requested change.
 Choose the date operation separately for each affected phase:
-- Same duration means BOTH dates move. Put the new start date or signed offset in
+- Same duration means BOTH dates move. Put the new start date or relative offset in
   shift, even when the user gives a start date alongside a new headcount or effort.
   Leave start_date and end_date null. Keep the requested staffing edits on this line.
 - An extension or shortening with the same start changes end_date alone.
@@ -101,15 +106,18 @@ Treat a delayed start as a shift unless the user fixes the end of that phase.
 Neither the contract end nor a request to preserve another phase fixes that deadline.
 If the user supplies two new boundaries, use start_date and end_date without shift.
 A target month and day, including an ISO date or a date next year, always uses
-DateMention. Never convert a target date to a number of days or weeks.
-Use Offset only for an explicit count of days or weeks. Use negative amounts for
-earlier dates. Never compute a resulting date.
+DateMention. Never convert a target date to an offset.
+For an explicit offset, copy the count and unit, including adjacent direction words.
+Keep the original days, weeks or months. Always use a POSITIVE amount. Choose direction
+separately: "later" for postponing, pushing back or extending, "earlier" for bringing
+forward or shortening. For an ambiguous direction return no edits.
 Examples of shift values:
 "move to 2028-07-12" -> {"quote":"2028-07-12","month":7,"day":12,"day_quote":null,
 "year":2028,"year_quote":"2028"}
 "move to June 5 next year" -> {"quote":"June 5 next year","month":6,"day":5,
 "day_quote":null,"year":"next","year_quote":"next year"}
-"avance de trois jours" -> {"quote":"trois jours","amount":-3,"unit":"days"}
+"one week later" -> {"quote":"one week later","amount":1,"unit":"weeks","direction":"later"}
+"avance de trois jours" -> {"quote":"trois jours","amount":3,"unit":"days","direction":"earlier"}
 Use headcount for a new total, headcount_delta for people added or removed.
 Use effort only for an explicitly specified new allocation per person.
 """
@@ -176,18 +184,6 @@ def _date_mentions(
     )
 
 
-def _duration_end(need: Need, start: date) -> date | None:
-    """Compute an inclusive end only for a duration cited within this phase."""
-    duration = need.duration
-    if not duration or duration.amount <= 0 or not duration.supported(need.source_quote):
-        return None
-    end = start + duration.delta() - timedelta(days=1)
-    # A Monday start for N staffing weeks runs through the final Friday.
-    if duration.unit == "weeks" and start.weekday() == 0:
-        end -= timedelta(days=2)
-    return end
-
-
 def _draft(
     need: Need,
     raw_text: str,
@@ -247,8 +243,8 @@ def _draft(
     source = with_trailing_year(need.source_quote, raw_text)
     first, last = _date_mentions(need.start_date, need.end_date, source, dates.today)
     start, end = dates.resolve(first, last)
-    if start and need.end_date is None:
-        end = _duration_end(need, start)
+    if start and need.end_date is None and need.duration and need.duration.supported(source):
+        end = duration_end(start, need.duration.amount, need.duration.unit)
     region = need.region_code if quoted(need.location_quote, raw_text) else None
     line = s.LineIn(
         label=need.label.strip(),
@@ -330,10 +326,11 @@ def _move(
             raise HTTPException(422, "Give the exact dates for the change or enter them manually.")
         return absolute
     if not change.supported(source):
-        raise HTTPException(422, "Specify the amount and unit of the change.")
+        raise HTTPException(422, "Specify how much earlier or later, in days, weeks or months.")
     if current is None:
         raise HTTPException(422, "Give an explicit date for a missing boundary.")
-    return current + change.delta()
+    amount = change.amount if change.direction == "later" else -change.amount
+    return move_date(current, amount, change.unit)
 
 
 def _changed_period(

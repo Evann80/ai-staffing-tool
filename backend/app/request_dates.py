@@ -1,10 +1,48 @@
 """Resolve partial dates using the staffing calendar."""
 
-from calendar import month_name
+from calendar import month_name, monthrange
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
+from typing import Literal
 
 type ContractPeriod = tuple[date, date]
+type CalendarUnit = Literal["days", "weeks", "months"]
+
+
+def move_date(day: date, amount: int, unit: CalendarUnit) -> date:
+    """Move a boundary by whole calendar units, clipping to the last available day.
+
+    Args:
+        day: Anchor date before the change.
+        amount: Signed count in the original unit.
+        unit: Calendar unit, keeping variable-length months distinct from weeks.
+
+    Returns:
+        The shifted date. January 31 plus one month lands on the last day of February.
+    """
+    if unit == "months":
+        year, month = divmod(day.year * 12 + day.month - 1 + amount, 12)
+        last_day = monthrange(year, month + 1)[1]
+        return date(year, month + 1, min(day.day, last_day))
+    return day + timedelta(days=amount * (7 if unit == "weeks" else 1))
+
+
+def duration_end(start: date, amount: int, unit: CalendarUnit) -> date:
+    """Return the inclusive end of a new staffing period.
+
+    Args:
+        start: The first day on the staffing request.
+        amount: Positive number of units from that day.
+        unit: Original calendar unit.
+
+    Returns:
+        The day before the next period, including the last day of shorter months.
+        Whole staffing weeks starting on Monday end on Friday.
+    """
+    boundary = move_date(start, amount, unit)
+    if unit == "months" and boundary.day < start.day:
+        return boundary
+    return boundary - timedelta(days=3 if unit == "weeks" and start.weekday() == 0 else 1)
 
 
 @dataclass(frozen=True)

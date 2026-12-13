@@ -1,14 +1,14 @@
 """Structured Mistral outputs shared by request intake and plan changes."""
 
 import re
-from datetime import date, timedelta
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from pydantic import Field
 
 from app.ai.client import Output
-from app.request_dates import CalendarDay
+from app.request_dates import CalendarDay, CalendarUnit
 
 # Match Unicode decimal digits only. Words and unit names are never parsed here.
 NUMBERS = re.compile(r"\d+")
@@ -122,20 +122,38 @@ class DateMention(Output):
         return quoted(self.day_quote, self.quote) and self.day_quote != self.quote
 
 
-class Offset(Output):
-    """A quoted duration or signed shift in the original calendar unit."""
+class Duration(Output):
+    """A positive count in the original unit, never converted by the model."""
 
     quote: str
-    amount: int
-    unit: Literal["days", "weeks"]
+    amount: int = Field(description="Positive count in the unit used in the quote.")
+    unit: CalendarUnit
 
     def supported(self, source: str) -> bool:
-        """Require a local citation and agreement with any literal count."""
-        return quoted(self.quote, source) and agrees_with_amount(self.quote, abs(self.amount))
+        """Check evidence, including explicit unit contradictions in English and French."""
+        if self.amount <= 0 or not quoted(self.quote, source):
+            return False
+        if not agrees_with_amount(self.quote, self.amount):
+            return False
+        # Other languages still use the model's interpretation of the original quote.
+        markers = {"days": r"days?|jours?", "weeks": r"weeks?|semaines?", "months": r"months?|mois"}
+        return all(
+            unit == self.unit or not re.search(rf"\b(?:{words})\b", self.quote, re.IGNORECASE)
+            for unit, words in markers.items()
+        )
 
-    def delta(self) -> timedelta:
-        """Convert whole calendar weeks and days to a signed interval."""
-        return timedelta(days=self.amount * (7 if self.unit == "weeks" else 1))
+
+class Offset(Duration):
+    """How an existing date moves, separating direction from magnitude."""
+
+    direction: Literal["earlier", "later"]
+
+    def supported(self, source: str) -> bool:
+        """Reject a direction opposite to the one explicitly quoted."""
+        opposite = r"earlier|plus tôt" if self.direction == "later" else r"later|plus tard"
+        return super().supported(source) and not re.search(
+            rf"\b(?:{opposite})\b", self.quote, re.IGNORECASE
+        )
 
 
 class Effort(Output):
@@ -225,7 +243,7 @@ class Need(Output):
     location_quote: str | None
     start_date: DateMention | None
     end_date: DateMention | None
-    duration: Offset | None
+    duration: Duration | None
     region_code: str | None
     remote_ok: bool
     skills: list[SkillMatch]
