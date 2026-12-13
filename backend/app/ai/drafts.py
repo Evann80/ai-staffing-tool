@@ -91,10 +91,14 @@ exclude them or leave them unchanged. Distinguish delivery from preparatory work
 Keep an approximate month as a date with day=null so the reviewer can clarify it.
 For other unclear targets or unsupported changes return an empty edits list.
 Never silently drop part of a requested change.
-Use shift to move the whole period, including a delayed start unless the end is fixed.
-For shift, give the signed offset or the new start date. Leave start_date and end_date null.
-Use end_date alone for an extension or a shorter engagement. Use start_date alone for
-a change to the start with a fixed end.
+Choose the date operation separately for each affected phase:
+- Moving a phase while keeping its duration moves BOTH dates. Use shift alone with
+  the signed offset or new start date. Leave start_date and end_date null.
+- An extension or shortening with the same start changes end_date alone.
+- Moving the start while keeping the deadline changes start_date alone.
+Treat a delayed start as a shift unless the user fixes the end of that phase.
+Neither the contract end nor a request to preserve another phase fixes that deadline.
+If the user supplies two new boundaries, use start_date and end_date without shift.
 A target month and day, including an ISO date or a date next year, always uses
 DateMention. Never convert a target date to a number of days or weeks.
 Use Offset only for an explicit count of days or weeks. Use negative amounts for
