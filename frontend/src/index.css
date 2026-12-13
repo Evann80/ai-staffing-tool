@@ -113,6 +113,24 @@
   .field {
     @apply min-h-[42px] min-w-0 rounded-lg border border-input bg-white px-2.5 text-sm font-normal text-ink disabled:bg-page disabled:text-muted;
   }
+  .segment {
+    @apply flex min-h-9 min-w-0 items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-muted hover:text-ink aria-pressed:bg-surface aria-pressed:text-action aria-pressed:shadow-sm sm:text-sm;
+  }
+  .segment svg {
+    @apply shrink-0 max-sm:hidden;
+  }
+  .switch {
+    @apply inline-flex min-h-9 cursor-pointer items-center gap-2 text-[13px] font-medium text-ink-soft;
+  }
+  .switch::before {
+    @apply h-5 w-9 shrink-0 rounded-full bg-[#89837b] transition-colors;
+    content: "";
+    background-image: radial-gradient(circle at 10px 10px, white 6.5px, transparent 7.5px);
+  }
+  .switch[aria-checked=true]::before {
+    @apply bg-action;
+    background-image: radial-gradient(circle at 26px 10px, white 6.5px, transparent 7.5px);
+  }
   .filter {
     @apply flex items-center gap-2 border-b-2 border-transparent py-3 text-sm font-medium whitespace-nowrap text-muted hover:text-ink;
     @apply aria-pressed:border-action aria-pressed:font-semibold aria-pressed:text-action;

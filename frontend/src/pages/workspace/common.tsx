@@ -11,9 +11,6 @@ export type Actions = {
 export { AiBadge, card, primary, secondary } from "../request/RequestUi";
 export { link };
 export const heading = "text-lg font-semibold tracking-[-0.02em]";
-export const smallHeading = "text-sm font-semibold text-muted";
-export const table = "w-full text-left [&_th]:px-4 [&_th]:py-2 [&_th]:font-medium [&_td]:px-4 [&_td]:py-3 [&_tr]:border-b [&_tr]:border-line-soft [&_tbody_tr:last-child]:border-0";
-export const tableHeader = "text-[13px] text-muted";
 
 export function messageOf(error: unknown) {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";

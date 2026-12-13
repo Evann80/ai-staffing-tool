@@ -40,19 +40,19 @@ export function StaffingPlan({ request, step, select }: Props) {
           return (
             <li key={line.line_id}>
               <button onClick={() => select(line.line_id)} aria-current={step === line.line_id ? "step" : undefined}
-                className="group flex h-full w-full items-start gap-2.5 rounded-[10px] border border-transparent px-2.5 py-3 text-left hover:bg-page aria-current:border-[#f5b294] aria-current:bg-action-tint">
-                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-line-soft font-mono text-xs font-medium text-ink-soft group-aria-current:bg-action group-aria-current:text-white">
+                className="group flex h-full w-full items-start gap-2.5 rounded-[10px] border border-transparent px-2.5 py-3 text-left hover:bg-page aria-[current=step]:border-[#f5b294] aria-[current=step]:bg-action-tint">
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-line-soft font-mono text-xs font-medium text-ink-soft group-aria-[current=step]:bg-action group-aria-[current=step]:text-white">
                   {index + 1}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block pt-0.5 text-sm font-semibold group-aria-current:text-action">{line.label}</span>
+                  <span className="block pt-0.5 text-sm font-semibold group-aria-[current=step]:text-action">{line.label}</span>
                   <span className="mt-1 block text-[13px] font-medium">
                     {needState(line, conflict)}
                     <span className="font-normal text-muted"> · {volume(line)}</span>
                   </span>
                   {names.length > 0 && <span className="mt-1 block text-xs text-muted">{names.join(", ")}</span>}
                 </span>
-                <span className="pt-0.5 text-muted group-aria-current:text-action" aria-hidden="true">→</span>
+                <span className="pt-0.5 text-muted group-aria-[current=step]:text-action" aria-hidden="true">{step === line.line_id ? "●" : "→"}</span>
               </button>
             </li>
           );
@@ -73,7 +73,11 @@ export function StaffingPlan({ request, step, select }: Props) {
               "Choose a team for each need. Review the proposal before booking anyone."}
           </p>
         )}
-        {(proposed || confirmed) && <p className="px-1.5 pt-2 text-[13px] text-muted">Booked now · {coverage(request.staffing)}</p>}
+        {(proposed || confirmed) && (
+          <p className="px-1.5 pt-2 text-[13px] text-muted">
+            {request.staffing.state === "not_staffed" ? "No bookings until you confirm." : `Booked now · ${coverage(request.staffing)}`}
+          </p>
+        )}
       </div>
     </nav>
   );

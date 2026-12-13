@@ -16,7 +16,7 @@ export function Person({ userId, person, range }: Props) {
   return (
     <>
       <button
-        className="cursor-pointer text-left hover:text-action hover:underline"
+        className="cursor-pointer text-left underline decoration-input underline-offset-4 hover:text-action hover:decoration-action"
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >

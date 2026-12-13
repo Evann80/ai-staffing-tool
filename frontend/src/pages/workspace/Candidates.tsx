@@ -2,7 +2,7 @@ import { Avatar } from "../../layout/icons";
 import { useApi } from "../../layout/useApi";
 import { useState } from "react";
 import type { AvailabilitySegment, Candidate, CandidateList, Conflict, RequestLine } from "../../types";
-import { card, day, Failure, heading, label, levels, link, period, table, tableHeader } from "./common";
+import { card, Failure, heading, label, levels, link, period, secondary } from "./common";
 import { Person } from "./Person";
 
 const availability = {
@@ -59,62 +59,57 @@ export function AvailabilityDays({ candidate, fte }: { candidate: Candidate; fte
   );
 }
 
-function Ranking({ data, userId, fte }: { data: CandidateList; userId: number; fte: number | null }) {
+type RankingProps = {
+  data: CandidateList;
+  userId: number;
+  fte: number | null;
+  check?: (id: number) => void;
+};
+
+function Ranking({ data, userId, fte, check }: RankingProps) {
   const [limit, setLimit] = useState(8);
   if (!data.candidates.length) {
-    return <p className="p-4 text-muted">No candidates match this line for {period(data, true)}.</p>;
+    return (
+      <div className="space-y-1 p-5 text-sm" role="status">
+        <p className="font-semibold">No available match for {period(data, true)}.</p>
+        <p className="text-muted">Candidates need every required skill and some availability. Search a name above to see what’s missing.</p>
+      </div>
+    );
   }
-
   return (
     <>
-      <div className="overflow-x-auto">
-        <table className={table + " min-w-[740px]"}>
-          <thead className={tableHeader}>
-            <tr>
-              <th className="w-[8%] text-right whitespace-nowrap">Match</th>
-              <th className="w-[27%]">Person</th>
-              <th className="w-[20%]">Skill levels</th>
-              <th className="w-[33%]">
-                <div className="flex justify-between font-mono">
-                  <span>{day(data.start_date)}</span>
-                  {data.start_date !== data.end_date && <span>{day(data.end_date)}</span>}
-                </div>
-              </th>
-              <th className="text-right whitespace-nowrap">Days at {fte} FTE</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.candidates.slice(0, limit).map((candidate) => (
-              <tr key={candidate.person.person_id}>
-                <td className="text-right font-mono font-semibold">{candidate.score}</td>
-                <td>
-                  <div className="flex items-center gap-3">
-                    <Avatar name={candidate.person.full_name} tone="blue" />
-                    <div>
-                      <div className="font-semibold"><Person person={candidate.person} userId={userId} range={data} /></div>
-                      <p className="text-[13px] text-muted">
-                        {label(candidate.person.seniority)} · {candidate.person.job_title} · {candidate.person.city}
-                      </p>
-                    </div>
-                  </div>
-                </td>
-                <td className="text-[13px]">
-                  {candidate.skill_matches.map((skill) => (
-                    <p key={skill.skill_id}>
-                      {skill.name} · {levels[skill.level]}
-                    </p>
-                  ))}
-                  {!candidate.skill_matches.length && "—"}
-                </td>
-                <td><AvailabilityBar candidate={candidate} /></td>
-                <td className="text-right whitespace-nowrap">
-                  <AvailabilityDays candidate={candidate} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ul className="divide-y divide-line-soft">
+        {data.candidates.slice(0, limit).map((candidate) => (
+          <li key={candidate.person.person_id} className="grid items-center gap-3 px-5 py-4 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] xl:gap-6">
+            <div className="flex items-start gap-3">
+              <Avatar name={candidate.person.full_name} tone="blue" />
+              <div>
+                <div className="text-sm font-semibold"><Person person={candidate.person} userId={userId} range={data} /></div>
+                <p className="mt-0.5 text-[13px] text-muted">
+                  {label(candidate.person.seniority)} · {candidate.person.job_title} · {candidate.person.city}
+                </p>
+                {candidate.skill_matches.map((skill) => (
+                  <p key={skill.skill_id} className="mt-1 text-[13px] font-medium text-ink-soft">
+                    {skill.name} · {levels[skill.level]}
+                  </p>
+                ))}
+              </div>
+            </div>
+            <div className="text-[13px]">
+              <AvailabilityDays candidate={candidate} fte={fte} />
+              <AvailabilityBar candidate={candidate} />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-col">
+              <span className="text-[13px] text-muted">Match <strong className="font-semibold text-ink">{candidate.score}/100</strong></span>
+              {check && (
+                <button className={secondary + " text-action"} onClick={() => check(candidate.person.person_id)}>
+                  Check fit<span className="sr-only"> for {candidate.person.full_name}</span> →
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
       {limit < data.candidates.length && (
         <button className={link + " mx-4 mb-3 text-[13px]"} onClick={() => setLimit(limit + 8)}>
           Show more ({limit} of {data.candidates.length})
@@ -130,9 +125,10 @@ type Props = {
   remote: boolean;
   conflict: Conflict | null;
   clearPeriod: () => void;
+  check?: (id: number) => void;
 };
 
-export function Candidates({ userId, line, remote, conflict, clearPeriod }: Props) {
+export function Candidates({ userId, line, remote, conflict, clearPeriod, check }: Props) {
   const dates = conflict ? `&start=${conflict.start_date}&end=${conflict.end_date}` : "";
   const path = `/lines/${line.line_id}/candidates?include_remote=${remote}${dates}`;
   const { data, error, retry: refresh } = useApi<CandidateList>(userId, path);
@@ -141,7 +137,7 @@ export function Candidates({ userId, line, remote, conflict, clearPeriod }: Prop
   return (
     <section id="workspace-candidates" className={card + " scroll-mt-4 overflow-hidden"}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft px-4 py-3.5">
-        <h3 className={heading}>Candidates</h3>
+        <h3 className={heading}>Candidates{data && ` · ${data.candidates.length}`}</h3>
         <div className="flex flex-wrap gap-3.5 text-xs text-ink-soft">
           {Object.values(availability).map(({ name, color }) => (
             <span key={name} className="inline-flex items-center gap-1.5">
@@ -160,7 +156,7 @@ export function Candidates({ userId, line, remote, conflict, clearPeriod }: Prop
         <p className="p-4 text-muted" role="status">Loading candidates…</p>
       ) : (
         <>
-          <Ranking key={path} userId={userId} data={data} fte={line.fte} />
+          <Ranking key={path} userId={userId} data={data} fte={line.fte} check={check} />
           <div className="flex flex-wrap justify-between gap-2 border-t border-line-soft px-4 py-3 text-[13px] text-muted">
             <span>
               {data.hidden_out_of_region > 0 && !line.remote_ok && !remote

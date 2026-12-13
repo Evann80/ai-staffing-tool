@@ -109,7 +109,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
           <RequestHeader request={request} today={today} change={change} refresh={reload} />
           <MissingDetails request={request} />
         </div>
-        <div className="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
+        <div className="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:sticky lg:top-5 lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
           <StaffingPlan request={request} step={step} select={select} />
           <div className={needsInfo ? "max-lg:row-start-2" : "max-lg:order-last"}>
             <WorkspaceDiscussion {...actions} request={request} />
@@ -132,7 +132,6 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
               line={line}
               region={regions?.find((item) => item.region_code === line.region_code)?.name ?? line.region_code ?? "Region pending"}
               awaitingInfo={needsInfo}
-              cancelled={request.status === "cancelled"}
               conflict={conflict}
               clearPeriod={() => setConflict(null)}
             />
