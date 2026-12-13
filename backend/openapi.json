@@ -1622,7 +1622,7 @@
           "people"
         ],
         "summary": "Propose Person",
-        "description": "Propose a checked person for the full line, keeping any confirmed bookings until approval.\n\nArgs:\n    line_id: Line requiring one person.\n    person_id: Selected person.\n    user_id: Staffing manager making the proposal.\n    body: Reviewed version and remote preference.\n\nReturns:\n    The request id and proposed status.\n\nRaises:\n    HTTPException: If access is denied, the review is stale or the person cannot cover the line.",
+        "description": "Propose a checked person for the full line, keeping any confirmed bookings until approval.\n\nArgs:\n    tasks: Refresh suggestions for outstanding needs after the proposal.\n    line_id: Line requiring one person.\n    person_id: Selected person.\n    user_id: Staffing manager making the proposal.\n    body: Reviewed version and remote preference.\n\nReturns:\n    The request id and proposed status.\n\nRaises:\n    HTTPException: If access is denied, the review is stale or the person cannot cover the line.",
         "operationId": "propose_person_api_lines__line_id__people__person_id__propose_post",
         "parameters": [
           {

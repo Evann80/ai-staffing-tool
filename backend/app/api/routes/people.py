@@ -2,10 +2,10 @@
 
 from datetime import date, timedelta
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from psycopg.rows import dict_row
 
-from app import db, decisions, matching
+from app import db, decisions, matching, suggestions
 from app.access import require_role, today
 from app.api.identity import UserId
 from app.api.schemas import PersonDetail, PersonFit, PersonRef, ProposePersonIn, RequestStatusChange
@@ -59,11 +59,12 @@ def check_person(
 
 @router.post("/lines/{line_id}/people/{person_id}/propose")
 def propose_person(
-    line_id: int, person_id: int, user_id: UserId, body: ProposePersonIn
+    tasks: BackgroundTasks, line_id: int, person_id: int, user_id: UserId, body: ProposePersonIn
 ) -> RequestStatusChange:
     """Propose a checked person for the full line, keeping any confirmed bookings until approval.
 
     Args:
+        tasks: Refresh suggestions for outstanding needs after the proposal.
         line_id: Line requiring one person.
         person_id: Selected person.
         user_id: Staffing manager making the proposal.
@@ -77,7 +78,9 @@ def propose_person(
     """
     with db.connect() as conn:
         require_role(conn, user_id, "staffing_manager")
-        return decisions.propose_person(conn, line_id, person_id, user_id, body)
+        result = decisions.propose_person(conn, line_id, person_id, user_id, body)
+        suggestions.schedule(conn, tasks, result)
+        return result
 
 
 @router.get("/people/{person_id}")
