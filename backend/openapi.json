@@ -108,6 +108,60 @@
         }
       }
     },
+    "/api/countries": {
+      "get": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "List Countries",
+        "description": "List countries available for customer registration.\n\nArgs:\n    user_id: Calling user, any role.\n\nReturns:\n    Country codes and names sorted by name.\n\nRaises:\n    HTTPException: If the caller has no recognized demo account or role.",
+        "operationId": "list_countries_api_countries_get",
+        "parameters": [
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Country"
+                  },
+                  "title": "Response List Countries Api Countries Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/skills": {
       "get": {
         "tags": [
@@ -214,6 +268,64 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "Create Customer",
+        "description": "Create a customer owned by the current account lead.\n\nArgs:\n    body: Customer name, industry and country.\n    user_id: Account lead adding the customer.\n\nReturns:\n    The customer to select in the request form.\n\nRaises:\n    HTTPException: If access is denied, the name is taken or the country is unknown.",
+        "operationId": "create_customer_api_customers_post",
+        "parameters": [
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCustomerIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/customers/{customer_id}/contracts": {
@@ -262,6 +374,73 @@
                     "$ref": "#/components/schemas/Contract"
                   },
                   "title": "Response List Contracts Api Customers  Customer Id  Contracts Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "Create Contract",
+        "description": "Create a delivery contract for a customer owned by the current account lead.\n\nArgs:\n    customer_id: Customer selected on the request.\n    body: Contract name, value and dates.\n    user_id: Account lead adding the contract.\n\nReturns:\n    The contract to select in the request form.\n\nRaises:\n    HTTPException: If access is denied, the dates are invalid or the contract exists.",
+        "operationId": "create_contract_api_customers__customer_id__contracts_post",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Customer Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewContractIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contract"
                 }
               }
             }
@@ -2523,6 +2702,25 @@
         "title": "ContractRef",
         "description": "A contract, as shown inside another object."
       },
+      "Country": {
+        "properties": {
+          "country_code": {
+            "type": "string",
+            "title": "Country Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "country_code",
+          "name"
+        ],
+        "title": "Country",
+        "description": "A country with a calendar available for customer work."
+      },
       "Customer": {
         "properties": {
           "customer_id": {
@@ -3442,6 +3640,79 @@
         ],
         "title": "Meta",
         "description": "What the front end needs before anything else."
+      },
+      "NewContractIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "value_eur": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Value Eur"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "value_eur",
+          "start_date",
+          "end_date"
+        ],
+        "title": "NewContractIn",
+        "description": "Commercial terms for a selected customer, in euros over an inclusive period."
+      },
+      "NewCustomerIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "industry": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Industry"
+          },
+          "country_code": {
+            "type": "string",
+            "maxLength": 2,
+            "minLength": 2,
+            "title": "Country Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "industry",
+          "country_code"
+        ],
+        "title": "NewCustomerIn",
+        "description": "Customer details supplied by the account lead who will own the customer."
       },
       "NewRequestIn": {
         "properties": {

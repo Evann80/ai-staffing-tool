@@ -10,7 +10,9 @@ export const input = "field";
 export const tableHeading = "border-b border-line-soft text-left text-[13px] text-muted [&_th]:px-4 [&_th]:py-3 [&_th]:font-medium";
 
 export function money(value: number) {
-  return value.toLocaleString("en-IE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+  return value.toLocaleString("en-IE", {
+    style: "currency", currency: "EUR", maximumFractionDigits: Number.isInteger(value) ? 0 : 2,
+  });
 }
 
 export function dateLabel(iso: string, year = true) {

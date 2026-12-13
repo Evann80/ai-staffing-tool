@@ -5,9 +5,11 @@ import { api } from "../api";
 import type {
   Analysis, AnalyzeIn, Contract, Customer, DraftLine, NewRequestIn, Region, RequestStatusChange, Skill,
 } from "../types";
+import CreationDialog from "./request/CreationDialog";
+import { draftWarning, selectedContractId } from "./request/intake";
 import LineFields, { inputSkills, type LineValues } from "./request/LineFields";
 import {
-  AiBadge, card, errorMessage, input, label, LoadError, money, primary, secondary,
+  AiBadge, card, dateLabel, errorMessage, input, label, LoadError, money, primary, secondary,
   Spark, textButton,
 } from "./request/RequestUi";
 
@@ -41,6 +43,7 @@ function NewRequest({ userId }: { userId: number }) {
   const skills = useApi<Skill[]>(userId, "/skills");
   const [customer, setCustomer] = useState("");
   const [contract, setContract] = useState("");
+  const [creating, setCreating] = useState<"customer" | "contract" | null>(null);
   const [delivery, setDelivery] = useState(true);
   const [text, setText] = useState("");
   const [title, setTitle] = useState("");
@@ -52,18 +55,19 @@ function NewRequest({ userId }: { userId: number }) {
 
   const customerId = customer || (customers.data?.length === 1 ? String(customers.data[0].customer_id) : "");
   const contracts = useApi<Contract[]>(userId, delivery && customerId ? `/customers/${customerId}/contracts` : null);
-  const contractId = contract || (contracts.data?.length === 1 ? String(contracts.data[0].contract_id) : "");
+  const contractId = selectedContractId(contract, contracts.data);
   const ready = Boolean(customerId && (!delivery || contractId) && text.trim());
   const description: AnalyzeIn = {
     customer_id: Number(customerId), engagement_type: delivery ? "delivery" : "pre_sales",
-    contract_id: delivery ? Number(contractId) : null, raw_text: text.trim(),
+    contract_id: contractId, raw_text: text.trim(),
   };
-  const changed = analysis && (
-    analysis.input.customer_id !== description.customer_id || analysis.input.contract_id !== description.contract_id ||
-    analysis.input.raw_text !== description.raw_text
-  );
-
+  const warning = draftWarning(analysis?.input, description);
   const incomplete = lines.some((entry) => emptyFields(entry) > 0);
+
+  function selectCustomer(id: string) {
+    setCustomer(id);
+    setContract("");
+  }
 
   async function analyze() {
     if (!ready || busy) return;
@@ -113,10 +117,10 @@ function NewRequest({ userId }: { userId: number }) {
   const failed = [customers, regions, skills].find((item) => item.error);
   if (failed?.error) return <LoadError message={failed.error} retry={failed.retry} />;
   if (!customers.data || !regions.data || !skills.data) return <p role="status">Loading request form…</p>;
-  if (!customers.data.length) return <p>No customers are assigned to you.</p>;
+  const selectedCustomer = customers.data.find((item) => String(item.customer_id) === customerId);
   const options = { skills: skills.data, regions: regions.data };
 
-  return (
+  const requestForm = (
     <form className="mx-auto max-w-[860px] wrap-anywhere" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <fieldset disabled={busy !== null} className="flex min-w-0 flex-col gap-5">
         <header>
@@ -131,7 +135,7 @@ function NewRequest({ userId }: { userId: number }) {
               <button type="button" className={textButton} onClick={() => {
                 setText("Two full-time people in France for time series analysis from March 1 to April 30, plus one person part time in France for scoping before delivery.");
                 const example = customers.data?.find((item) => item.name === "Orvane Energy");
-                if (!customerId && example) setCustomer(String(example.customer_id));
+                if (!customerId && example) selectCustomer(String(example.customer_id));
               }}>Try an example ↗</button>
             )}
           </div>
@@ -139,14 +143,20 @@ function NewRequest({ userId }: { userId: number }) {
             placeholder="For example, we need two people in France to forecast energy demand from March to April. We’ll also need part-time help to scope the work."
             className="w-full resize-y rounded-md text-[17px] leading-relaxed placeholder:text-muted/80" />
           <div className="flex flex-wrap gap-4 border-t border-line pt-5">
-            <label className={`${label} min-w-0 flex-[1_1_240px]`}>
-              Customer
-              <select className={input} value={customerId} required
-                onChange={(e) => { setCustomer(e.target.value); setContract(""); }}>
-                <option value="" disabled>Choose a customer</option>
+            <div className={`${label} min-w-0 flex-[1_1_240px]`}>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <label htmlFor="customer">Customer</label>
+                <button type="button" className={textButton} aria-haspopup="dialog"
+                  onClick={() => setCreating("customer")}>
+                  <span aria-hidden="true">+ </span>New customer
+                </button>
+              </div>
+              <select id="customer" className={input} value={customerId} required
+                disabled={!customers.data.length} onChange={(e) => selectCustomer(e.target.value)}>
+                <option value="" disabled>{customers.data.length ? "Choose a customer" : "No customers yet"}</option>
                 {customers.data.map((item) => <option key={item.customer_id} value={item.customer_id}>{item.name}</option>)}
               </select>
-            </label>
+            </div>
             <label className={`${label} min-w-0 flex-[1_1_145px]`}>
               Engagement
               <select className={input} value={delivery ? "delivery" : "pre_sales"} onChange={(e) => setDelivery(e.target.value === "delivery")}>
@@ -154,19 +164,27 @@ function NewRequest({ userId }: { userId: number }) {
                 <option value="pre_sales">Pre-sales</option>
               </select>
             </label>
-            {delivery && <label className={`${label} min-w-0 flex-[1.5_1_275px]`}>
-              Contract
-              <select className={input} required value={contractId}
+            {delivery && <div className={`${label} min-w-0 basis-full`}>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <label htmlFor="contract">Contract</label>
+                <button type="button" className={textButton} aria-haspopup="dialog" disabled={!selectedCustomer}
+                  onClick={() => setCreating("contract")}>
+                  <span aria-hidden="true">+ </span>New contract
+                </button>
+              </div>
+              <select id="contract" className={input} required value={contractId ?? ""}
                 disabled={!contracts.data?.length} onChange={(e) => setContract(e.target.value)}>
                 <option value="" disabled>
                   {!customerId ? "Choose a customer first" : contracts.error ? "Unavailable"
                     : !contracts.data ? "Loading…" : contracts.data.length ? "Choose a contract" : "No contracts available"}
                 </option>
                 {contracts.data?.map((item) => (
-                  <option key={item.contract_id} value={item.contract_id}>{item.name} · {money(item.value_eur)}</option>
+                  <option key={item.contract_id} value={item.contract_id}>
+                    {item.name} · {dateLabel(item.start_date)} – {dateLabel(item.end_date)} · {money(item.value_eur)}
+                  </option>
                 ))}
               </select>
-            </label>}
+            </div>}
           </div>
           {contracts.error && <LoadError message={contracts.error} retry={contracts.retry} />}
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -184,7 +202,7 @@ function NewRequest({ userId }: { userId: number }) {
               {analysisError} {lines.length ? "You can edit your lines below." : "Try again or enter the lines manually."}
             </p>
           )}
-          {changed && <p role="status" className="text-needs-info">The request has changed since analysis. Check your lines or draft again.</p>}
+          {warning && <p role="status" className="text-needs-info">{warning} Check your lines or draft again.</p>}
         </section>
 
         {!lines.length && <p className="text-center text-sm text-muted">A rough idea is enough. You can fill in missing dates or hours later.</p>}
@@ -251,5 +269,25 @@ function NewRequest({ userId }: { userId: number }) {
         )}
       </fieldset>
     </form>
+  );
+
+  return (
+    <>
+      {requestForm}
+      {creating === "customer" && (
+        <CreationDialog kind="customer" userId={userId} onClose={() => setCreating(null)}
+          onCreated={(id) => {
+            selectCustomer(String(id));
+            customers.retry();
+          }} />
+      )}
+      {creating === "contract" && selectedCustomer && (
+        <CreationDialog kind="contract" userId={userId} customer={selectedCustomer} onClose={() => setCreating(null)}
+          onCreated={(id) => {
+            setContract(String(id));
+            contracts.retry();
+          }} />
+      )}
+    </>
   );
 }

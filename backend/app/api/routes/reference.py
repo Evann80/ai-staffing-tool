@@ -3,9 +3,19 @@
 from fastapi import APIRouter
 from psycopg.rows import dict_row
 
-from app import access, db
+from app import access, customers, db
 from app.api.identity import UserId
-from app.api.schemas import Contract, Customer, Meta, Region, Skill, User
+from app.api.schemas import (
+    Contract,
+    Country,
+    Customer,
+    Meta,
+    NewContractIn,
+    NewCustomerIn,
+    Region,
+    Skill,
+    User,
+)
 from app.request_actions import require_customer
 
 router = APIRouter(tags=["reference"])
@@ -54,6 +64,25 @@ def list_regions(user_id: UserId) -> list[Region]:
         return [Region(**row) for row in cur]
 
 
+@router.get("/countries")
+def list_countries(user_id: UserId) -> list[Country]:
+    """List countries available for customer registration.
+
+    Args:
+        user_id: Calling user, any role.
+
+    Returns:
+        Country codes and names sorted by name.
+
+    Raises:
+        HTTPException: If the caller has no recognized demo account or role.
+    """
+    with db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        access.require_role(conn, user_id, *ALL_ROLES)
+        cur.execute("SELECT country_code, name FROM countries ORDER BY name")
+        return [Country(**row) for row in cur]
+
+
 @router.get("/skills")
 def list_skills(user_id: UserId) -> list[Skill]:
     """List the official skills a line can ask for.
@@ -100,6 +129,24 @@ def list_customers(user_id: UserId) -> list[Customer]:
         return [Customer(**row) for row in cur]
 
 
+@router.post("/customers", status_code=201)
+def create_customer(body: NewCustomerIn, user_id: UserId) -> Customer:
+    """Create a customer owned by the current account lead.
+
+    Args:
+        body: Customer name, industry and country.
+        user_id: Account lead adding the customer.
+
+    Returns:
+        The customer to select in the request form.
+
+    Raises:
+        HTTPException: If access is denied, the name is taken or the country is unknown.
+    """
+    with db.connect() as conn:
+        return customers.create_customer(conn, user_id, body)
+
+
 @router.get("/customers/{customer_id}/contracts")
 def list_contracts(customer_id: int, user_id: UserId) -> list[Contract]:
     """List a customer's contracts for a delivery request.
@@ -126,3 +173,22 @@ def list_contracts(customer_id: int, user_id: UserId) -> list[Contract]:
             (customer_id,),
         )
         return [Contract(**row) for row in cur]
+
+
+@router.post("/customers/{customer_id}/contracts", status_code=201)
+def create_contract(customer_id: int, body: NewContractIn, user_id: UserId) -> Contract:
+    """Create a delivery contract for a customer owned by the current account lead.
+
+    Args:
+        customer_id: Customer selected on the request.
+        body: Contract name, value and dates.
+        user_id: Account lead adding the contract.
+
+    Returns:
+        The contract to select in the request form.
+
+    Raises:
+        HTTPException: If access is denied, the dates are invalid or the contract exists.
+    """
+    with db.connect() as conn:
+        return customers.create_contract(conn, user_id, customer_id, body)

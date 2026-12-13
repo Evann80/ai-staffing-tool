@@ -115,6 +115,11 @@ export type ContractRef = {
   value_eur: number;
 };
 
+export type Country = {
+  country_code: string;
+  name: string;
+};
+
 export type Customer = {
   customer_id: number;
   name: string;
@@ -260,6 +265,19 @@ export type ManualPlanChange = {
 export type Meta = {
   app_name: string;
   today: string;
+};
+
+export type NewContractIn = {
+  name: string;
+  value_eur: number | string;
+  start_date: string;
+  end_date: string;
+};
+
+export type NewCustomerIn = {
+  name: string;
+  industry: string;
+  country_code: string;
 };
 
 export type NewRequestIn = {
