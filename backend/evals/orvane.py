@@ -4,7 +4,7 @@ Run `uv run --locked pytest -v -s evals/orvane.py` from backend with a configure
 Five billable calls write only audit metadata. To compare models on changes alone,
 set MISTRAL_PLAN_MODEL to a dated model ID and select `-k change` (three calls).
 
-Run twelve additional date cases in isolation (twelve calls):
+Run fifteen additional date cases in isolation (fifteen calls):
     ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k test_date
 """
 
@@ -156,6 +156,24 @@ def test_date_intake(period: str, start: str, end: str) -> None:
         (1, date(2027, 2, 15), date(2027, 2, 19)),
         (2, date.fromisoformat(start), date.fromisoformat(end)),
     ]
+
+
+@extra_dates
+@pytest.mark.parametrize(
+    ("message", "start", "end"),
+    [
+        ("Une personne en France à mi-temps pour le cadrage la semaine prochaine.", 18, 22),
+        ("One engineer in France for two weeks of Python development from next Monday.", 18, 29),
+        ("One expert in Paris for a one-hour workshop sometime next week. Day TBD.", None, None),
+    ],
+)
+def test_date_relative_intake(message: str, start: int | None, end: int | None) -> None:
+    """Keep the next workweek distinct from an event with an unspecified day."""
+    body = AnalyzeIn(customer_id=1, contract_id=1, engagement_type="delivery", raw_text=message)
+    with db.connect() as conn:
+        [line] = ai.analyze(conn, body, TODAY, CONTRACT).lines
+    assert line.start_date == (date(2027, 1, start) if start else None)
+    assert line.end_date == (date(2027, 1, end) if end else None)
 
 
 @extra_dates

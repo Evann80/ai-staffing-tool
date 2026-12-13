@@ -1,7 +1,8 @@
 """Structured Mistral outputs shared by request intake and plan changes."""
 
 import re
-from datetime import date
+from calendar import Day
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
@@ -128,6 +129,49 @@ class DateMention(Output):
         return quoted(self.day_quote, self.quote) and self.day_quote != self.quote
 
 
+class RelativeDay(Output):
+    """A day or workweek named relative to the date shown in the app."""
+
+    quote: str
+    anchor: Literal[
+        "today",
+        "tomorrow",
+        "next_workweek",
+        "next_monday",
+        "next_tuesday",
+        "next_wednesday",
+        "next_thursday",
+        "next_friday",
+        "next_saturday",
+        "next_sunday",
+    ]
+
+    def read(self, source: str, today: date, *, last: bool = False) -> CalendarDay | None:
+        """Resolve a cited reference without borrowing dates from a contract.
+
+        Args:
+            source: The staffing phase containing the exact phrase.
+            today: Reference date shown in the application.
+            last: Use Friday for the end of a full staffing week.
+
+        Returns:
+            A fully dated boundary, or None for missing or numeric evidence.
+        """
+        if not quoted(self.quote, source) or NUMBERS.search(self.quote):
+            return None
+        if self.anchor == "today":
+            days = 0
+        elif self.anchor == "tomorrow":
+            days = 1
+        elif self.anchor == "next_workweek":
+            days = 7 - today.weekday() + (4 if last else 0)
+        else:
+            target = Day[self.anchor.removeprefix("next_").upper()]
+            days = (target - today.weekday()) % 7 or 7
+        day = today + timedelta(days=days)
+        return CalendarDay(day.month, day.day, day.year)
+
+
 class Duration(Output):
     """A positive count in the original unit, never converted by the model."""
 
@@ -251,8 +295,8 @@ class Need(Output):
     headcount: int | None
     effort: Effort | None
     location_quote: str | None
-    start_date: DateMention | None
-    end_date: DateMention | None
+    start_date: DateMention | RelativeDay | None
+    end_date: DateMention | RelativeDay | None
     duration: Duration | None
     region_code: str | None
     remote_ok: bool

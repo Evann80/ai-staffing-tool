@@ -15,6 +15,7 @@ from app.ai.intents import (
     Need,
     Offset,
     Plan,
+    RelativeDay,
     quoted,
     with_trailing_year,
 )
@@ -73,6 +74,15 @@ days, weeks and months in their ORIGINAL unit, never convert or calculate dates.
 "deux mois" -> {"quote":"deux mois","amount":2,"unit":"months"}.
 Do not estimate vague durations ('a few weeks', 'quelques semaines') or treat days
 per week as a duration. Use null unless one exact duration is given.
+Use symbolic anchors for relative dates. Quote the original words, never a calculated
+date. "today" -> {"quote":"today","anchor":"today"}, "lundi prochain" ->
+{"quote":"lundi prochain","anchor":"next_monday"}. Examples:
+- Two weeks from next Tuesday: start_date uses next_tuesday, duration is two weeks,
+  end_date is null. A one-hour workshop next Tuesday uses next_tuesday for BOTH dates.
+- For work spanning next week, set BOTH dates to
+  {"quote":"next week","anchor":"next_workweek"} and duration to null.
+- An unspecified day ("sometime next week", "midweek", "un jour à préciser")
+  leaves both dates null. Ignore scheduling discussions and bare weekdays.
 Map each distinct task to the most specific catalog skill. Do not add related
 skills unless the text separately requests that work. For each skill,
 first copy the entire supporting clause verbatim from source_quote into context_quote.
@@ -187,11 +197,15 @@ def _question(
 
 
 def _date_mentions(
-    first: DateMention | Offset | None, last: DateMention | Offset | None, source: str, today: date
+    first: DateMention | RelativeDay | Offset | None,
+    last: DateMention | RelativeDay | Offset | None,
+    source: str,
+    today: date,
 ) -> tuple[CalendarDay | None, CalendarDay | None]:
     """Read both date citations before resolving shared years and durations."""
-    start = first.read(source, today) if isinstance(first, DateMention) else None
-    end = last.read(source, today, last=True) if isinstance(last, DateMention) else None
+    mentions = (DateMention, RelativeDay)
+    start = first.read(source, today) if isinstance(first, mentions) else None
+    end = last.read(source, today, last=True) if isinstance(last, mentions) else None
     # In "22 au 26 février", the model may expand "22" into a non-verbatim "22 février".
     # Require both literal days side by side and the other endpoint's verified month.
     if not isinstance(first, DateMention) or not isinstance(last, DateMention):
@@ -271,6 +285,13 @@ def _draft(
 
     source = with_trailing_year(need.source_quote, raw_text)
     first, last = _date_mentions(need.start_date, need.end_date, source, dates.today)
+    # A one-hour event sometime next week must not consume one hour on all five days.
+    whole_week = any(
+        isinstance(bound, RelativeDay) and bound.anchor == "next_workweek"
+        for bound in (need.start_date, need.end_date)
+    )
+    if whole_week and need.effort and need.effort.unit in ("hours", "minutes"):
+        first = last = None
     start, end = dates.resolve(first, last)
     if start and need.end_date is None and need.duration and need.duration.supported(source):
         end = duration_end(start, need.duration.amount, need.duration.unit)

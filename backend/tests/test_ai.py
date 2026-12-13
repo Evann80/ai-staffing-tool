@@ -246,6 +246,7 @@ def test_intake_model_override_is_audited(conn, post, audit, monkeypatch):
         mention("before delivery", 3, 1),
         mention("March 1", 3, 1),
         mention("March 12", 3, 12),
+        {"anchor": "next_monday", "quote": "next Monday"},
     ],
 )
 def test_unscheduled_phase_cannot_borrow_or_invent_dates(conn, post, start, missing_fields):
@@ -279,6 +280,66 @@ def test_unscheduled_phase_cannot_borrow_or_invent_dates(conn, post, start, miss
         == "Could you confirm the allocation, start date and end date for Scoping?"
     )
     assert "source_quote" in sent_payload(post)["messages"][0]["content"]
+
+
+@pytest.mark.parametrize(
+    ("phrase", "anchor", "start", "end"),
+    [
+        ("today", "today", "2026-12-28", "2026-12-28"),
+        ("demain", "tomorrow", "2026-12-29", "2026-12-29"),
+        ("lundi prochain", "next_monday", "2027-01-04", "2027-01-04"),
+        ("next Thursday", "next_thursday", "2026-12-31", "2026-12-31"),
+        ("la semaine prochaine", "next_workweek", "2027-01-04", "2027-01-08"),
+        ("03/04", "tomorrow", None, None),
+    ],
+)
+def test_relative_days_use_the_application_calendar(conn, post, phrase, anchor, start, end):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    text = DELIVERY.replace("from 1 March to 30 April", phrase)
+    reference = {"quote": phrase, "anchor": anchor}
+    line = need(source_quote=text, start_date=reference, end_date=reference)
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    contract = date(2027, 3, 1), date(2027, 4, 30)
+    body = BODY.model_copy(update={"raw_text": text})
+    [result] = ai.analyze(conn, body, date(2026, 12, 28), contract).lines
+    assert result.start_date == (date.fromisoformat(start) if start else None)
+    assert result.end_date == (date.fromisoformat(end) if end else None)
+    assert bool(result.warning) == bool(start)
+
+
+@pytest.mark.parametrize(
+    ("words", "unit", "amount", "fte"),
+    [("one-hour", "hours", 1, 0.125), ("90-minute", "minutes", 90, 0.188)],
+)
+def test_one_off_workshop_needs_a_specific_day_next_week(conn, post, words, unit, amount, fte):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    text = f"One person in France for a {words} time series analysis workshop next week."
+    week = {"quote": "next week", "anchor": "next_workweek"}
+    line = need(
+        source_quote=text,
+        headcount=1,
+        start_date=week,
+        end_date=week,
+        effort={"amount": amount, "unit": unit, "quote": words},
+    )
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [result] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert result.start_date is result.end_date is None
+    assert result.fte == fte and result.question
+
+
+def test_relative_start_uses_the_same_duration_rules_as_an_explicit_date(conn, post):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    text = DELIVERY.replace("1 March to 30 April", "next Monday for two weeks")
+    line = need(
+        source_quote=text,
+        start_date={"anchor": "next_monday", "quote": "next Monday"},
+        end_date=None,
+        duration=TWO_WEEKS,
+    )
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [result] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert (result.start_date, result.end_date) == (date(2026, 12, 14), date(2026, 12, 25))
 
 
 @pytest.mark.parametrize(

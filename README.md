@@ -84,6 +84,8 @@ Review the new dates, 15 to 26 March. Staffstral accepts multilingual briefs and
 
 Mistral extracts the original count and unit. Python calculates inclusive dates. For two calendar months starting on March 1, the last day is April 30. Starting on March 8 gives May 7. If the next month has no matching day, a one-month request starting on January 31 runs through the last day of February. Month ends can fall on weekends. For a staffing request expressed in whole weeks starting on a Monday, the last day is Friday.
 
+At intake, “today”, “tomorrow” and “next Monday” use the date shown in the app. A named next weekday means its next occurrence, strictly after that date. Work covering “next week” runs from the following Monday through Friday. A one-hour event sometime next week still needs a specific day.
+
 For changes, Mistral also indicates **earlier** or **later**. A shift moves the start and preserves the elapsed days between the two dates. An extension changes only the end. Moving one calendar month clips a date to the last available day if needed. Review both dates and the affected phase before applying the proposal.
 
 ## How decisions work
@@ -125,7 +127,7 @@ The tests compare staffing facts and check that citations appear verbatim in the
 (cd backend && uv run --locked --group eval pytest -v -s evals/orvane.py evals/multilingual.py)
 ```
 
-For twelve additional billable checks covering months, weeks, compact ranges, shift direction, fixed deadlines and an approximate start, run the date cases separately.
+For fifteen additional billable checks covering months, weeks, relative days, compact ranges, shift direction, fixed deadlines and an approximate start, run the date cases separately.
 
 ```bash
 (cd backend && ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k test_date)
