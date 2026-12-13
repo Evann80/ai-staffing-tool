@@ -166,6 +166,59 @@ def test_named_proposal_is_separate_from_check_and_confirmation(database):
     assert manager.get(path).json()["lines"][1]["staffing"]["state"] == "fully_staffed"
 
 
+def test_manual_choice_can_replace_option_a_before_and_after_confirmation(database):
+    body = new_request()
+    scope = body["lines"][1]
+    scope.update(start_date="2027-02-01", end_date="2027-02-26", fte=0.4)
+    scope["skills"][0]["min_level"] = 1
+    rid = post(lead, "/requests", body)["request_id"]
+    path = f"/api/requests/{rid}"
+    delivery, scoping = manager.get(path).json()["lines"]
+    line = f"/lines/{scoping['line_id']}"
+    people = {p["full_name"]: p["person_id"] for p in manager.get("/api/people").json()}
+    check = f"/api{line}/people/{people['Anaïs Nguyen']}"
+    propose = check + "/propose"
+
+    # Stage another line so an accidental request-wide replacement is visible.
+    other = post(manager, f"/lines/{delivery['line_id']}/options?recommend=false")
+    post(manager, f"/proposals/{other['proposal_id']}/apply", {"option_key": "A"})
+    sibling = manager.get(path).json()["lines"][0]
+    first = manager.get(check).json()
+    assert first["replaces"] == []
+    assert manager.post(propose, json={"event_id": first["event_id"]}).status_code == 200
+    options = post(manager, line + "/options?recommend=false")
+    post(manager, f"/proposals/{options['proposal_id']}/apply", {"option_key": "A"})
+    before = manager.get(path).json()
+    [original] = before["lines"][1]["assignments"]
+    assert original["person"]["full_name"] == "Thomas Guérin"
+    fit = manager.get(check).json()
+    assert fit["replaces"] == ["Thomas Guérin"] and fit["assignment"]
+    assert manager.post(propose, json={"event_id": first["event_id"]}).status_code == 409
+    assert manager.get(path).json() == before
+    assert manager.post(propose, json={"event_id": fit["event_id"]}).status_code == 200
+    updated = manager.get(path).json()
+    assert updated["lines"][0] == sibling
+    [replacement] = updated["lines"][1]["assignments"]
+    assert replacement["person"]["full_name"] == "Anaïs Nguyen"
+    assert replacement["status"] == "proposed"
+    assert manager.post(path + "/confirm").status_code == 200
+
+    # A proposal on a confirmed line must not release the existing reservation.
+    thomas = f"/api{line}/people/{original['person']['person_id']}"
+    fit = manager.get(thomas).json()
+    assert fit["replaces"] == ["Anaïs Nguyen"]
+    assert manager.post(thomas + "/propose", json={"event_id": fit["event_id"]}).status_code == 200
+    pending = manager.get(path).json()["lines"][1]["assignments"]
+    assert {(a["person"]["full_name"], a["status"]) for a in pending} == {
+        ("Anaïs Nguyen", "confirmed"),
+        ("Thomas Guérin", "proposed"),
+    }
+    assert manager.get(check).json()["replaces"] == ["Thomas Guérin"]
+    assert manager.post(path + "/confirm").status_code == 200
+    [confirmed] = manager.get(path).json()["lines"][1]["assignments"]
+    assert confirmed["person"] == original["person"] and confirmed["status"] == "confirmed"
+
+
 def test_remote_check_leaves_the_region_policy_intact_until_proposal(database):
     body = new_request()
     line = body["lines"][0]

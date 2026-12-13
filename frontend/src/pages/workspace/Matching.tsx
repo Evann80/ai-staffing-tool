@@ -5,7 +5,7 @@ import {
   type Actions, AiBadge, card, coverage, Failure, heading, levels, link, period,
   primary, secondary, useDraft, volume,
 } from "./common";
-import { FindPerson } from "./FindPerson";
+import { usePersonSearch } from "./FindPerson";
 import { Person } from "./Person";
 import { timeline } from "./timeline";
 
@@ -123,9 +123,9 @@ function Comparison({ userId, line, data, busy, save }: ComparisonProps) {
   );
 }
 
-type OptionsProps = Actions & { line: RequestLine; remote: boolean };
+type OptionsProps = Actions & { line: RequestLine; remote: boolean; search: ReturnType<typeof usePersonSearch> };
 
-function Options({ userId, save, line, remote }: OptionsProps) {
+function Options({ userId, save, line, remote, search }: OptionsProps) {
   const path = `/lines/${line.line_id}/options?include_remote=${remote}`;
   const plans = useDraft<StaffingOptions>(userId, path + "&recommend=false");
   const ranked = useDraft<StaffingOptions>(userId, path);
@@ -135,11 +135,9 @@ function Options({ userId, save, line, remote }: OptionsProps) {
 
   return (
     <section className="flex flex-col gap-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className={heading}>Staffing options</h3>
-          <p className="text-[13px] text-muted">Coverage and availability are calculated for the full period.</p>
-        </div>
+      <div className="flex flex-wrap items-center gap-2 max-[360px]:flex-col max-[360px]:items-stretch">
+        <h3 className={heading + " mr-auto max-sm:w-full"}>Staffing options</h3>
+        {search.button}
         {data ? (
           <button className={data.ai ? link : secondary} disabled={ranked.loading} onClick={ranked.generate}>
             {ranked.loading ? "Comparing experience…" : data.ai ? "Refresh recommendation" : "Compare with Mistral"}
@@ -150,10 +148,10 @@ function Options({ userId, save, line, remote }: OptionsProps) {
           </button>
         )}
       </div>
-      {replacing && (
+      {search.panel}
+      {replacing && !!data?.options.length && (
         <p className="rounded-lg bg-needs-info-bg px-3 py-2 text-[13px] text-needs-info">
-          Proposing an option replaces all assignments on this line for the full period.
-          Other lines stay unchanged.
+          Choosing a team updates the full line. Existing bookings stay in place until you confirm staffing.
         </p>
       )}
       {error && <Failure error={error} />}
@@ -182,6 +180,7 @@ type Props = Actions & {
 export function Matching({ region, cancelled, awaitingInfo, conflict, clearPeriod, ...options }: Props) {
   const { userId, line } = options;
   const [remote, setRemote] = useState(false);
+  const search = usePersonSearch({ ...options, remote });
   const canMatch = !cancelled && !awaitingInfo && !line.missing_fields.length;
 
   return (
@@ -207,7 +206,6 @@ export function Matching({ region, cancelled, awaitingInfo, conflict, clearPerio
           ))}
         </p>
       </div>
-      {!cancelled && !line.missing_fields.length && <FindPerson {...options} remote={remote} />}
       {line.uncovered.length > 0 && line.assignments.some((item) => item.status !== "released") && (
         <details className={card + " px-4 py-3 text-[13px]"}>
           <summary className="cursor-pointer font-medium">Gaps in confirmed coverage · {coverage(line.staffing)}</summary>
@@ -222,8 +220,14 @@ export function Matching({ region, cancelled, awaitingInfo, conflict, clearPerio
         <>
           {/* Changing scope discards any draft generated with the previous permission. */}
           {awaitingInfo
-            ? <p className="text-muted">You can review candidates while you wait for the remaining details.</p>
-            : <Options key={String(remote)} {...options} remote={remote} />}
+            ? <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-muted">You can review candidates while you wait for the remaining details.</p>
+                {search.button}
+              </div>
+              {search.panel}
+            </>
+            : <Options key={String(remote)} {...options} remote={remote} search={search} />}
           <Candidates userId={userId} line={line} remote={remote} conflict={conflict} clearPeriod={clearPeriod} />
         </>
       )}

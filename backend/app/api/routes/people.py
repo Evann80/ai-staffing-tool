@@ -61,10 +61,10 @@ def check_person(
 def propose_person(
     line_id: int, person_id: int, user_id: UserId, body: ProposePersonIn
 ) -> RequestStatusChange:
-    """Propose a checked person for one vacant seat without booking capacity.
+    """Propose a checked person for the full line, keeping any confirmed bookings until approval.
 
     Args:
-        line_id: Line with a single vacant seat.
+        line_id: Line requiring one person.
         person_id: Selected person.
         user_id: Staffing manager making the proposal.
         body: Reviewed version and remote preference.

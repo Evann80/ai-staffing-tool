@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from psycopg import Connection, Cursor
 from psycopg.rows import DictRow, dict_row
 
-from app import flow
+from app import flow, requests_data
 from app.api.schemas import (
     AvailabilitySegment,
     Candidate,
@@ -308,15 +308,14 @@ def person_fit(conn: Connection, line_id: int, person_id: int, include_remote: b
         HTTPException: 404 for an unknown line or person, 422 for invalid demand.
     """
     row = conn.execute(
-        """SELECT request_id, r.status, EXISTS (
-               SELECT FROM assignments a WHERE a.line_id=l.line_id AND a.status<>'released'
-           ) FROM request_lines l JOIN staffing_requests r USING (request_id)
+        """SELECT request_id, r.status
+           FROM request_lines l JOIN staffing_requests r USING (request_id)
            WHERE l.line_id=%s""",
         (line_id,),
     ).fetchone()
     if not row:
         raise HTTPException(404, "Request line not found.")
-    request_id, status, occupied = row
+    request_id, status = row
     version = flow.version(conn, request_id)
     line, pool, _ = _load(conn, line_id, include_remote, person_id=person_id)
     if person_id not in pool:
@@ -334,10 +333,22 @@ def person_fit(conn: Connection, line_id: int, person_id: int, include_remote: b
         blockers.append(f"Cannot cover {line.fte.normalize():f} FTE on every working day.")
     if status not in {"ready_to_staff", "proposed", "confirmed"}:
         blockers.append("Wait for the outstanding request details before proposing.")
-    if occupied:
-        blockers.append("This line already has a team. Review team options to replace it.")
-    elif line.headcount != 1:
+    if line.headcount != 1:
         blockers.append("Use team options to staff multiple seats together.")
+
+    # A new proposal supersedes the pending schedule first. Confirmed work stays booked.
+    bookings = requests_data.assignments_by_line(conn, [request_id]).get(line_id, [])
+    proposed = [a for a in bookings if a.status == "proposed"]
+    current = proposed or bookings
+    if len(current) == 1:
+        booking = current[0]
+        if (
+            booking.person.person_id == person_id
+            and booking.start_date <= line.days[0]
+            and booking.end_date >= line.days[-1]
+            and booking.fte == float(line.fte)
+        ):
+            blockers.append(f"{person.full_name} is already {booking.status} for the full period.")
 
     assignment = None
     if not blockers:
@@ -353,6 +364,7 @@ def person_fit(conn: Connection, line_id: int, person_id: int, include_remote: b
         candidate=candidate,
         blockers=blockers,
         assignment=assignment,
+        replaces=list(dict.fromkeys(a.person.full_name for a in current)) if assignment else [],
         enable_remote=outside and include_remote,
     )
 
