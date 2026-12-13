@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
+import { api, ConflictError } from "../../api";
 import { useApi } from "../../layout/useApi";
 import type { Conflict, RequestLine, StaffingOption, StaffingOptions } from "../../types";
 import { Candidates } from "./Candidates";
 import {
   type Actions, AiBadge, card, coverage, Failure, heading, levels, link, period,
-  primary, secondary, useDraft, volume,
+  messageOf, primary, secondary, volume,
 } from "./common";
+import { selectedTeam } from "./comparison";
 import { usePersonSearch } from "./FindPerson";
 import { Person } from "./Person";
 import { timeline } from "./timeline";
@@ -43,9 +45,8 @@ type ComparisonProps = {
 };
 
 function Comparison({ userId, line, data, busy, save }: ComparisonProps) {
-  const [selected, setSelected] = useState(data.options[0].key);
-  const option = data.options.find((item) => item.key === selected) ?? data.options[0];
-  const recommended = !!data.ai && option === data.options[0];
+  const [selected, setSelected] = useState(data.options[0]);
+  const option = selectedTeam(selected, data.options);
 
   // Make each person easy to follow across alternatives, even after re-ranking.
   const colours = new Map<number, string>();
@@ -59,7 +60,7 @@ function Comparison({ userId, line, data, busy, save }: ComparisonProps) {
     <>
       <div role="group" aria-label="Team options" className="surface divide-y divide-line overflow-hidden">
         {data.options.map((item, index) => (
-          <button key={item.key} aria-pressed={option === item} onClick={() => setSelected(item.key)}
+          <button key={item.key} aria-pressed={option === item} onClick={() => setSelected(item)}
             className="grid w-full grid-cols-[1fr_auto] items-center gap-3 border-l-4 border-transparent p-4 text-left hover:bg-page focus-visible:-outline-offset-2 aria-pressed:border-action aria-pressed:bg-action-tint md:grid-cols-[200px_minmax(0,1fr)_130px] md:gap-5 md:px-5">
             <span className="flex items-start gap-3">
               <span className={`grid size-7 shrink-0 place-items-center rounded-lg font-mono text-sm font-medium ${option === item ? "bg-action text-white" : "bg-line-soft"}`}>
@@ -78,6 +79,19 @@ function Comparison({ userId, line, data, busy, save }: ComparisonProps) {
           </button>
         ))}
       </div>
+      {option ? (
+        <TeamDetails userId={userId} line={line} data={data} busy={busy} save={save} option={option} />
+      ) : (
+        <p role="status" className="text-sm text-needs-info">Your selected team has changed. Choose an option to review it again.</p>
+      )}
+    </>
+  );
+}
+
+function TeamDetails({ userId, line, data, busy, save, option }: ComparisonProps & { option: StaffingOption }) {
+  const recommended = !!data.ai && option === data.options[0];
+  return (
+    <>
       <article key={option.key} className="surface space-y-3 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="font-semibold">{recommended ? `Why Mistral recommends ${option.key}` : `Option ${option.key} · ${option.title}`}</h4>
@@ -143,9 +157,13 @@ type OptionsProps = LineProps & {
 function Options({ userId, save, line, remote, readOnly, search, clearProposalError }: OptionsProps) {
   const base = `/lines/${line.line_id}/options`;
   const path = `${base}?include_remote=${remote}`;
-  // A manual refresh supersedes the saved preview even when it fails.
-  const [source, setSource] = useState<"saved" | "plans" | "ranked">("saved");
-  const saved = useApi<StaffingOptions | null>(userId, remote || source !== "saved" ? null : base);
+  // Keep the last review visible while comparing. Only read the saved preview before a manual action.
+  const [manual, setManual] = useState<StaffingOptions | null>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const saved = useApi<StaffingOptions | null>(userId, remote || manual !== undefined ? null : base);
+  const data = manual === undefined ? saved.data : manual;
+  const failure = error || saved.error;
   const [polls, setPolls] = useState(0);
   const waiting = saved.loading || (saved.data?.generating && polls < 60);
   useEffect(() => {
@@ -157,16 +175,22 @@ function Options({ userId, save, line, remote, readOnly, search, clearProposalEr
     return () => window.clearTimeout(timer);
   }, [saved.data, saved.retry, waiting]);
 
-  const plans = useDraft<StaffingOptions>(userId, path + "&recommend=false");
-  const ranked = useDraft<StaffingOptions>(userId, path);
-  const drafts = { plans, ranked };
-  const { data, error } = source === "saved" ? saved : drafts[source];
   const replacing = line.assignments.some((item) => item.status !== "released");
 
-  function generate(next: "plans" | "ranked") {
+  async function generate(recommend: boolean) {
     clearProposalError?.();
-    setSource(next);
-    void drafts[next].generate();
+    setBusy(true);
+    setError("");
+    setManual(recommend ? data : null);
+    try {
+      setManual(await api<StaffingOptions>(userId, recommend ? path : path + "&recommend=false", {}));
+    } catch (reason) {
+      // An unavailable comparison can be retried. A stale proposal cannot be used again.
+      if (reason instanceof ConflictError) setManual(null);
+      setError(messageOf(reason));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -175,15 +199,14 @@ function Options({ userId, save, line, remote, readOnly, search, clearProposalEr
         <h3 className={heading + " mr-auto max-sm:w-full"}>{readOnly ? "Team preview" : "Staffing options"}</h3>
         {search.button}
         {waiting && <span role="status" className="text-sm text-muted">Preparing team options…</span>}
-        {!readOnly && !waiting && (data?.options.length || ranked.loading ? (
-          <button className={data?.ai ? link : secondary} disabled={ranked.loading}
-            onClick={() => generate("ranked")}>
-            {ranked.loading ? "Comparing experience…" : data?.ai ? "Refresh recommendation" : "Compare with Mistral"}
+        {!readOnly && !waiting && (data?.options.length ? (
+          <button className={data.ai ? link : secondary} disabled={busy}
+            onClick={() => generate(true)}>
+            {busy ? "Comparing experience…" : data.ai ? "Refresh recommendation" : "Compare with Mistral"}
           </button>
         ) : (
-          <button className={primary} disabled={plans.loading}
-            onClick={() => generate("plans")}>
-            {plans.loading ? "Generating options…" : "Generate options"}
+          <button className={primary} disabled={busy} onClick={() => generate(false)}>
+            {busy ? "Generating options…" : "Generate options"}
           </button>
         ))}
       </div>
@@ -202,7 +225,7 @@ function Options({ userId, save, line, remote, readOnly, search, clearProposalEr
           Choosing a team updates the full line. Existing bookings stay in place until you confirm staffing.
         </p>
       )}
-      {error && <Failure error={error} />}
+      {failure && <Failure error={failure} />}
       {data?.generating && !waiting && (
         <p role="status" className="text-sm text-muted">
           Suggestions are taking longer than expected.{!readOnly && " You can generate options manually."}
@@ -219,12 +242,12 @@ function Options({ userId, save, line, remote, readOnly, search, clearProposalEr
       {data && !data.issue && !data.generating && !data.options.length && (
         <p role="status">No feasible option. Check skills, availability and the region for this line.</p>
       )}
-      {!!data?.options.length && !data.ai && (
+      {!!data?.options.length && !data.ai && !busy && (
         <p role="status" className="text-sm text-muted">These options use skills and availability. No Mistral recommendation is available.</p>
       )}
       {data && data.options.length > 0 && (
-        <Comparison key={data.proposal_id} userId={userId} line={line} data={data}
-          busy={ranked.loading} save={readOnly ? undefined : save} />
+        <Comparison userId={userId} line={line} data={data}
+          busy={busy} save={readOnly ? undefined : save} />
       )}
     </section>
   );
