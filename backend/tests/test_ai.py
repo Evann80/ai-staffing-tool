@@ -218,19 +218,8 @@ def test_analyze_checks_effort_language_and_questions(
     assert row == (None, "analyze_request", result.ai.model, result.ai.latency_ms, 320, 92, 0, True)
 
 
-@pytest.mark.parametrize(
-    "settings",
-    [
-        {"MISTRAL_SMALL_MODEL": "mistral-small-2603"},
-        {
-            "MISTRAL_INTAKE_MODEL": "mistral-small-2603",
-            "MISTRAL_SMALL_MODEL": "mistral-medium-2604",
-        },
-    ],
-)
-def test_intake_model_override_is_audited(conn, post, audit, monkeypatch, settings):
-    for key, value in settings.items():
-        monkeypatch.setenv(key, value)
+def test_intake_model_override_is_audited(conn, post, audit, monkeypatch):
+    monkeypatch.setenv("MISTRAL_INTAKE_MODEL", "mistral-small-2603")
     conn.execute.side_effect = [REGIONS, SKILLS]
     post.return_value = reply({"title": "Load forecast", "lines": [need()]})
     result = ai.analyze(conn, BODY, TODAY)

@@ -24,7 +24,7 @@ For language features, put a Mistral API key in `MISTRAL_API_KEY` in the root `.
 | Free-text plan changes | `mistral-medium-2604` | `MISTRAL_PLAN_MODEL` |
 | Profile comparisons | `mistral-small-2603` | `MISTRAL_RECOMMEND_MODEL` |
 
-Use versioned model IDs. Existing installations with `MISTRAL_SMALL_MODEL` keep that intake setting until `MISTRAL_INTAKE_MODEL` is set.
+Use versioned model IDs for each override.
 
 Start each process in a separate terminal from the repository root.
 

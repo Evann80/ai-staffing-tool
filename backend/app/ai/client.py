@@ -148,10 +148,7 @@ def completion[T: Output](
     elif purpose == "plan_change":
         model = os.getenv("MISTRAL_PLAN_MODEL", "mistral-medium-2604")
     else:
-        # Older installations used MISTRAL_SMALL_MODEL for intake.
-        model = os.getenv(
-            "MISTRAL_INTAKE_MODEL", os.getenv("MISTRAL_SMALL_MODEL", "mistral-medium-2604")
-        )
+        model = os.getenv("MISTRAL_INTAKE_MODEL", "mistral-medium-2604")
     if not model or model.endswith("-latest"):
         raise HTTPException(503, "Configure a versioned Mistral model on the server.")
 
