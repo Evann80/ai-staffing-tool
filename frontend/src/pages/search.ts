@@ -4,7 +4,7 @@ function normalized(name: string) {
   return name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 }
 
-export type FilterOption = { value: string; label: string; code?: string };
+export type FilterOption = { value: string; label: string; code?: string; detail?: string };
 
 export function matchingOptions(options: FilterOption[], query: string) {
   const words = normalized(query).split(/\s+/);
