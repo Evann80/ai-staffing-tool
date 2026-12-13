@@ -50,7 +50,9 @@ def missing_fields(line: LineIn) -> list[str]:
     return missing
 
 
-def _assignments(conn: Connection, request_ids: list[int]) -> dict[int, list[LineAssignment]]:
+def assignments_by_line(
+    conn: Connection, request_ids: list[int]
+) -> dict[int, list[LineAssignment]]:
     """Read both confirmed and proposed assignments for display.
 
     Args:
@@ -90,7 +92,7 @@ def _lines(conn: Connection, request_ids: list[int]) -> dict[int, list[RequestLi
     Returns:
         Lines by request, in submission order.
     """
-    assignments = _assignments(conn, request_ids)
+    assignments = assignments_by_line(conn, request_ids)
     days = booked_days(conn, request_ids)
     result = defaultdict(list)
     with conn.cursor(row_factory=dict_row) as cur:

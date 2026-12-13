@@ -314,6 +314,7 @@ export type PersonFit = {
   candidate: Candidate;
   blockers: Array<string>;
   assignment: ProposedAssignment | null;
+  replaces: Array<string>;
   enable_remote: boolean;
 };
 

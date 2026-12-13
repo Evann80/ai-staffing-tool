@@ -107,7 +107,7 @@ def propose_team(
 def propose_person(
     conn: Connection, line_id: int, person_id: int, user_id: int, review: s.ProposePersonIn
 ) -> s.RequestStatusChange:
-    """Recheck a named person under the request lock before staging one vacant seat.
+    """Recheck a named person under the request lock before proposing a single-seat schedule.
 
     Args:
         conn: Transaction that owns the request lock.
@@ -134,15 +134,12 @@ def propose_person(
         raise HTTPException(409, "Request changed. Refresh and check this person again.")
     if fit.assignment is None:
         raise HTTPException(409, " ".join(fit.blockers))
-    _stage(
-        conn,
-        request_id,
-        user_id,
-        line_id,
-        [fit.assignment],
-        f"Proposed {fit.assignment.full_name}",
-        fit.enable_remote,
-    )
+    summary = f"Proposed {fit.assignment.full_name}"
+    if fit.replaces == [fit.assignment.full_name]:
+        summary += " for the full period"
+    elif fit.replaces:
+        summary += f" in place of {', '.join(fit.replaces)}"
+    _stage(conn, request_id, user_id, line_id, [fit.assignment], summary, fit.enable_remote)
     return s.RequestStatusChange(request_id=request_id, status="proposed")
 
 

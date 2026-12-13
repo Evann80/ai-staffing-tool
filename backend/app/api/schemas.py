@@ -602,6 +602,9 @@ class PersonFit(BaseModel):
     candidate: Candidate
     blockers: list[str]
     assignment: ProposedAssignment | None
+    replaces: list[str] = Field(
+        description="Names on the current proposal or, if none, the confirmed schedule."
+    )
     enable_remote: bool
 
 
