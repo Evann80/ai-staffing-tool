@@ -163,7 +163,7 @@ function NewRequest({ userId }: { userId: number }) {
                 <option value="pre_sales">Pre-sales</option>
               </select>
             </label>
-            {delivery && <label className={`${label} min-w-0 flex-[1.5_1_275px]`}>
+            {delivery && <label className={`${label} min-w-0 basis-full`}>
               Contract
               <select className={input} required value={contractId}
                 disabled={!contracts.data?.length} onChange={(e) => setContract(e.target.value)}>
