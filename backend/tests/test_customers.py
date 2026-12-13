@@ -118,3 +118,65 @@ def test_repeated_save_rejects_an_exact_copy_but_allows_a_different_period(conn)
         conn.execute("SELECT count(*) FROM contracts WHERE customer_id=%s", (HALDEN,)).fetchone()[0]
         == 2
     )
+
+
+NEW_CUSTOMER = {"name": "  Avelin Glass  ", "industry": "  Manufacturing  ", "country_code": "GB"}
+
+
+def test_new_customer_belongs_to_the_caller_and_needs_no_contract_for_pre_sales(conn):
+    customer = customers.create_customer(conn, HELEN, **NEW_CUSTOMER)
+    assert (customer.name, customer.industry) == ("Avelin Glass", "Manufacturing")
+    assert (customer.country_code, customer.region_code) == ("GB", "UKI")
+    workshop = NewRequestIn(
+        customer_id=customer.customer_id,
+        engagement_type="pre_sales",
+        contract_id=None,
+        title="Discovery workshop",
+        raw_text="One hour on retrieval-augmented generation.",
+        lines=[
+            LineIn(
+                label="Workshop",
+                headcount=1,
+                fte=0.125,
+                start_date=MARCH,
+                end_date=MARCH,
+                region_code="FR",
+                skills=[LineSkillIn(skill_id=1)],
+            )
+        ],
+    )
+    request = request_actions.create(conn, HELEN, workshop)
+    saved = requests_data.detail(conn, request.request_id)
+    assert saved.contract is None
+    assert saved.staffing.demand_fte_days == 0.125
+    assert saved.account_lead.user_id == HELEN
+    with pytest.raises(HTTPException) as denied:
+        request_actions.create(conn, CLAIRE, workshop)
+    assert denied.value.status_code == 403
+
+
+@pytest.mark.parametrize("user_id", [SOFIA, MARC])
+def test_customer_creation_requires_an_account_lead(conn, user_id):
+    with pytest.raises(HTTPException) as denied:
+        customers.create_customer(conn, user_id, **NEW_CUSTOMER)
+    assert denied.value.status_code == 403
+
+
+@pytest.mark.parametrize("invalid", [{"name": " "}, {"industry": " "}, {"country_code": "XX"}])
+def test_invalid_customer_is_not_saved(conn, invalid):
+    with pytest.raises(HTTPException) as error:
+        customers.create_customer(conn, HELEN, **(NEW_CUSTOMER | invalid))
+    assert error.value.status_code == 422
+    assert not conn.execute("SELECT 1 FROM customers WHERE name='Avelin Glass'").fetchone()
+
+
+def test_duplicate_customer_does_not_disclose_the_owner_or_change_it(conn):
+    customers.create_customer(conn, HELEN, **NEW_CUSTOMER)
+    for user in (HELEN, CLAIRE):
+        with pytest.raises(HTTPException) as duplicate:
+            customers.create_customer(conn, user, **(NEW_CUSTOMER | {"name": "Avelin Glass"}))
+        assert duplicate.value.status_code == 409
+        assert duplicate.value.detail == "This customer name is already in use."
+    assert conn.execute(
+        "SELECT account_lead_id FROM customers WHERE name='Avelin Glass'"
+    ).fetchall() == [(HELEN,)]

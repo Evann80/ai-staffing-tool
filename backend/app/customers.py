@@ -8,7 +8,7 @@ from psycopg import Connection
 from psycopg.rows import dict_row
 
 from app import access
-from app.api.schemas import Contract
+from app.api.schemas import Contract, Customer
 from app.request_actions import require_customer
 
 
@@ -69,3 +69,43 @@ def create_contract(
             values,
         ).fetchone()
         return Contract(**row)
+
+
+def create_customer(
+    conn: Connection, user_id: int, *, name: str, industry: str, country_code: str
+) -> Customer:
+    """Assign a new customer to the account lead making the request.
+
+    Args:
+        conn: Open database connection.
+        user_id: Caller selected in the demo account switcher.
+        name: Customer's business name.
+        industry: Industry supplied by the account lead.
+        country_code: Country from the staffing directory.
+
+    Returns:
+        The saved customer with the region of its country.
+
+    Raises:
+        HTTPException: If the caller is not a lead or the details are invalid or duplicate.
+    """
+    access.require_role(conn, user_id, "account_lead")
+    name, industry = name.strip(), industry.strip()
+    if not name or not industry:
+        raise HTTPException(422, "Enter a customer name and industry.")
+    country = conn.execute(
+        "SELECT region_code FROM countries WHERE country_code = %s", (country_code,)
+    ).fetchone()
+    if not country:
+        raise HTTPException(422, "Choose a country from the list.")
+    with conn.cursor(row_factory=dict_row) as cur:
+        row = cur.execute(
+            """INSERT INTO customers (name, industry, country_code, account_lead_id)
+               VALUES (%s, %s, %s, %s)
+               ON CONFLICT (name) DO NOTHING
+               RETURNING customer_id, name, industry, country_code""",
+            (name, industry, country_code, user_id),
+        ).fetchone()
+        if not row:
+            raise HTTPException(409, "This customer name is already in use.")
+        return Customer(**row, region_code=country[0])
