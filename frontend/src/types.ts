@@ -523,6 +523,7 @@ export type UncoveredPeriod = {
 export type UnfilledDemand = {
   month: string;
   by_region: Array<RegionDemand>;
+  fte_without_region: number;
   lines_without_volume: number;
 };
 

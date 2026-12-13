@@ -36,6 +36,38 @@ def test_contract_value_and_gap(conn):
     assert value_per_fte(conn, MARCH).eur_per_fte is None
 
 
+def test_unfilled_demand_moves_to_france_when_the_region_is_set(conn):
+    conn.execute("TRUNCATE staffing_requests CASCADE")
+    conn.execute("""
+        INSERT INTO staffing_requests
+            (request_id,customer_id,engagement_type,requested_by,title,raw_text,status)
+        VALUES (1,1,'pre_sales',3,'Pilot','Pilot','needs_info'),
+               (2,1,'pre_sales',3,'Cancelled','Cancelled','cancelled');
+        INSERT INTO request_lines (line_id,request_id,label,headcount,fte,start_date,end_date)
+        VALUES (1,1,'March',1,1,'2027-03-01','2027-03-31'),
+               (2,1,'No dates',1,1,NULL,NULL),
+               (3,1,'No volume',1,NULL,'2027-03-01','2027-03-31'),
+               (4,1,'April',1,1,'2027-04-01','2027-04-30'),
+               (5,2,'Cancelled',1,1,'2027-03-01','2027-03-31');
+        INSERT INTO assignments (line_id,person_id,start_date,end_date,fte,status)
+        VALUES (1,1,'2027-03-01','2027-03-31',1,'proposed'),
+               (4,2,'2027-04-01','2027-04-30',0.5,'confirmed')
+    """)
+    before = demand(conn, MARCH)
+    assert before.fte_without_region == 1  # 23 uncovered FTE-days / 23 weekdays
+    assert len(before.by_region) == 5
+    assert all(region.fte == 0 for region in before.by_region)
+    assert before.lines_without_volume == 2
+    assert demand(conn, date(2027, 4, 1)).fte_without_region == 0.5
+
+    conn.execute("UPDATE request_lines SET region_code='FR' WHERE line_id=1")
+    after = demand(conn, MARCH)
+    assert after.fte_without_region == 0
+    assert (after.by_region[0].region_code, after.by_region[0].fte) == ("FR", 1)
+    assert all(region.fte == 0 for region in after.by_region[1:])
+    assert after.lines_without_volume == 2
+
+
 def test_reporting_permission_and_seed(conn):
     from fastapi import HTTPException
 
