@@ -5,7 +5,7 @@ import { Sunrise } from "../layout/icons";
 import RequestTable, { LeadRequests } from "../layout/RequestTable";
 import { useApi } from "../layout/useApi";
 import { QueueFilter } from "./QueueFilter";
-import { visibleRequests } from "./queue";
+import { updateQueueParam, visibleRequests } from "./queue";
 import type { QueueCounts, Region, RequestList, User } from "../types";
 
 type Props = {
@@ -107,14 +107,13 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
   const selected = filters.find((filter) => filter.id === params.get("queue"));
   const queue = selected?.id ?? defaultQueue;
   const latest = params.get("sort") === "latest";
-  const region = params.get("region") ?? "";
-  const lead = params.get("lead") ?? "";
+  const selectedRegions = new Set(params.getAll("region").filter(Boolean));
+  const selectedLeads = new Set(params.getAll("lead").filter(Boolean));
 
   function update(key: string, value: string) {
     // A previous selection may already be in the address bar while React is rendering.
     const next = new URLSearchParams(window.location.search);
-    if (value) next.set(key, value);
-    else next.delete(key);
+    updateQueueParam(next, key, value);
     setParams(next, { replace: true });
   }
 
@@ -123,8 +122,8 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
   const setOpenCount = useOutletContext<((count: number) => void) | null>();
   const counts = (list.data ?? list.previous)?.counts;
   const rows = list.loading || list.error ? undefined : list.data?.requests;
-  const visible = manager && rows ? visibleRequests(rows, region, lead, latest) : rows;
-  const refined = manager && !!(region || lead);
+  const visible = manager && rows ? visibleRequests(rows, selectedRegions, selectedLeads, latest) : rows;
+  const refined = manager && !!(selectedRegions.size || selectedLeads.size);
   const toggleStart = () => update("sort", latest ? "" : "latest");
   const Filters = manager ? ManagerFilters : LeadFilters;
 
@@ -168,9 +167,9 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
             )}
           </div>
           <div role="group" aria-label="Refine requests" className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
-            <QueueFilter kind="region" value={region} onChange={(value) => update("region", value)}
+            <QueueFilter kind="region" values={selectedRegions} onToggle={(value) => update("region", value)}
               options={(regions.data ?? []).map(({ region_code, name }) => ({ value: region_code, code: region_code, label: name }))} />
-            <QueueFilter kind="lead" value={lead} onChange={(value) => update("lead", value)}
+            <QueueFilter kind="lead" values={selectedLeads} onToggle={(value) => update("lead", value)}
               options={leads.map(({ user_id, full_name }) => ({ value: String(user_id), label: full_name }))
                 .sort((a, b) => a.label.localeCompare(b.label))} />
             <button type="button" className="col-span-2 text-action-link xl:hidden" onClick={toggleStart}>
