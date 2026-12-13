@@ -1,5 +1,7 @@
 """Automatic replacements on the committed request version, with real background tasks."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import Mock
 
 import pytest
@@ -43,11 +45,24 @@ def extend(path: str, end: str = "2027-02-05") -> None:
     assert response.json()["status"] == "proposed"
 
 
-def test_one_search_per_conflict_shared_across_managers(database, pilot, monkeypatch):
+@pytest.fixture
+def other_manager(database: Connection) -> TestClient:
+    """Add an independent reviewer before scheduling previews.
+
+    Args:
+        database: Seeded database shared by HTTP calls in this test.
+
+    Returns:
+        Client authenticated as the second manager.
+    """
     other = database.execute(
         """INSERT INTO users(full_name, email, role)
            VALUES ('Alex', 'alex@example.org', 'staffing_manager') RETURNING user_id"""
     ).fetchone()[0]
+    return TestClient(app, headers={"X-User-Id": str(other)})
+
+
+def test_one_search_per_conflict_shared_across_managers(pilot, other_manager, monkeypatch):
     search = Mock(wraps=planning.propose_fix)
     monkeypatch.setattr(planning, "propose_fix", search)
     extend(pilot)
@@ -57,7 +72,6 @@ def test_one_search_per_conflict_shared_across_managers(database, pilot, monkeyp
     first = manager.get(path).json()
     assert first["changes"][0]["person"]["full_name"] == "Oliver Whitfield"
     assert manager.get(path).json() == first
-    other_manager = TestClient(app, headers={"X-User-Id": str(other)})
     second = other_manager.get(path).json()
     assert second["proposal_id"] != first["proposal_id"]
     assert second["changes"] == first["changes"]
@@ -84,12 +98,21 @@ def test_conflict_free_extension_does_not_search(database, pilot, monkeypatch):
     assert database.execute("SELECT count(*) FROM proposals WHERE kind='fix'").fetchone() == (0,)
 
 
-def test_unavailable_cover_can_be_retried_without_changing_bookings(database, pilot):
+def block_cover(database: Connection) -> None:
+    """Put all potential replacements on leave for the Corwen extension.
+
+    Args:
+        database: Seeded database containing the two assigned people.
+    """
     database.execute(
         """INSERT INTO time_off(person_id, start_date, end_date)
            SELECT person_id, '2027-01-25', '2027-02-05' FROM people
            WHERE full_name NOT IN ('Oliver Whitfield', 'Grace Adeyemi')"""
     )
+
+
+def test_unavailable_cover_can_be_retried_without_changing_bookings(database, pilot):
+    block_cover(database)
     extend(pilot)
     before = manager.get(pilot).json()
     path = pilot + "/conflict-fix"
@@ -197,7 +220,11 @@ def test_failed_task_allows_manual_retry(pilot, monkeypatch):
     assert fresh["changes"] and manager.get(path).json() == fresh
 
 
-def test_interrupted_search_cannot_be_applied_or_overwrite_a_retry(database, pilot, monkeypatch):
+def test_interrupted_search_cannot_be_applied_or_overwrite_a_retry(
+    database, pilot, other_manager, monkeypatch
+):
+    search = Mock(wraps=planning.propose_fix)
+    monkeypatch.setattr(planning, "propose_fix", search)
     worker = suggestions._prepare
     delayed = Mock()
     monkeypatch.setattr(suggestions, "_prepare", delayed)
@@ -206,20 +233,24 @@ def test_interrupted_search_cannot_be_applied_or_overwrite_a_retry(database, pil
     path = pilot + "/conflict-fix"
     assert manager.get(path).json() == "generating"
     assert manager.post(path).status_code == 409
-    pid = database.execute("SELECT proposal_id FROM proposals WHERE kind='fix'").fetchone()[0]
+    pid = database.execute(
+        "SELECT proposal_id FROM proposals WHERE kind='fix' AND user_id=1"
+    ).fetchone()[0]
     apply = f"/api/proposals/{pid}/apply"
     assert manager.post(apply, json={}).status_code == 409
     database.execute(
         """UPDATE proposals SET payload=jsonb_build_object('generating_until', now())
-           WHERE proposal_id=%s""",
-        (pid,),
+           WHERE kind='fix'"""
     )
-    assert manager.get(path).json() == "failed"
+    assert manager.get(path).json() == other_manager.get(path).json() == "failed"
     refreshed = manager.post(path).json()
     assert refreshed["proposal_id"] != pid
+    # The other manager still has a pending but expired preview.
     worker(*delayed.call_args.args)
     assert manager.get(path).json() == refreshed
+    assert other_manager.post(path).json()["changes"] == refreshed["changes"]
     assert manager.post(apply, json={}).status_code == 409
+    search.assert_called_once()
 
 
 @pytest.mark.parametrize("action", ["apply", "retry"])
@@ -262,3 +293,45 @@ def test_cancelling_a_competing_request_cannot_validate_an_obsolete_fix(
     assert not after["conflicts"]
     assert after["events"] == before["events"]
     assert after["lines"] == before["lines"]
+
+
+@pytest.mark.parametrize("background", [False, True], ids=["manual", "background"])
+def test_overlapping_searches_without_cover_run_only_once(
+    database, pilot, other_manager, monkeypatch, background
+):
+    block_cover(database)
+    path = pilot + "/conflict-fix"
+    if not background:
+        extend(pilot)
+        assert manager.get(path).json() == other_manager.get(path).json() == "unavailable"
+    started, resume = Event(), Event()
+    propose = planning.propose_fix
+
+    def hold_search(conn, request):
+        """Hold the first search until the other reviewer receives a response."""
+        started.set()
+        assert resume.wait(timeout=10)
+        return propose(conn, request)
+
+    search = Mock(side_effect=hold_search)
+    monkeypatch.setattr(planning, "propose_fix", search)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(extend, pilot) if background else pool.submit(manager.post, path)
+        try:
+            assert started.wait(timeout=5)
+            if background:
+                # The UI offers a retry after the deadline, even if the worker is still alive.
+                database.execute(
+                    """UPDATE proposals SET payload=jsonb_build_object('generating_until', now())
+                       WHERE kind='fix'"""
+                )
+                assert other_manager.get(path).json() == "failed"
+            second = pool.submit(other_manager.post, path)
+            assert second.result(timeout=5).status_code == 409
+        finally:
+            resume.set()
+        result = first.result(timeout=5)
+        if not background:
+            assert result.status_code == 409
+    assert manager.get(path).json() == "unavailable"
+    search.assert_called_once()

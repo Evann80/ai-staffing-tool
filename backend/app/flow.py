@@ -2,6 +2,7 @@
 
 from fastapi import HTTPException
 from psycopg import Connection
+from psycopg.errors import LockNotAvailable
 from psycopg.types.json import Jsonb
 
 from app.api.schemas import Conflict, PersonRef
@@ -74,22 +75,27 @@ def save(
     ).fetchone()[0]
 
 
-def lock_request(conn: Connection, request_id: int) -> str:
+def lock_request(conn: Connection, request_id: int, *, wait: bool = True) -> str:
     """Lock an active request for the rest of the transaction.
 
     Args:
         conn: Transaction that will make the change.
         request_id: Request to lock before checking its status.
+        wait: Allow a busy request to finish, or reject an overlapping retry immediately.
 
     Returns:
         The status observed after acquiring the lock.
 
     Raises:
-        HTTPException: 409 if the request is missing or cancelled.
+        HTTPException: 409 if the request is missing, cancelled or busy in nonblocking mode.
     """
-    row = conn.execute(
-        "SELECT status FROM staffing_requests WHERE request_id=%s FOR UPDATE", (request_id,)
-    ).fetchone()
+    query = "SELECT status FROM staffing_requests WHERE request_id=%s FOR UPDATE"
+    if not wait:
+        query += " NOWAIT"
+    try:
+        row = conn.execute(query, (request_id,)).fetchone()
+    except LockNotAvailable as exc:
+        raise HTTPException(409, "This request is busy. Refresh and try again.") from exc
     if not row or row[0] == "cancelled":
         raise HTTPException(409, "This request is no longer active.")
     return row[0]

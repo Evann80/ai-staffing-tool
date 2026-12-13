@@ -110,44 +110,82 @@ def _prepare(request_id: int, version: int, line_id: int | None, ids: list[int])
     """
     try:
         with db.connect() as conn:
+            if line_id is None:
+                _prepare_fix(conn, request_id, version, ids)
+                return
+
+            # Team recommendations can wait on a model. Keep those outside a transaction.
             conn.autocommit = True
             if flow.version(conn, request_id) != version:
                 return
             request = requests_data.detail(conn, request_id)
             try:
-                if line_id is None:
-                    payload = (
-                        planning.propose_fix(conn, request)
-                        if request.conflicts
-                        else {"issue": "stale"}
-                    )
-                else:
-                    payload = build(conn, request, line_id, include_remote=False, recommend=True)
+                payload = build(conn, request, line_id, include_remote=False, recommend=True)
             except HTTPException as exc:
-                if line_id is None and exc.status_code == 409:
-                    payload = {"issue": "unavailable"}
-                elif line_id is not None and exc.status_code == 422:
-                    # A complete line may still have no working days.
-                    payload = {"line_id": line_id, "options": [], "ai": None}
-                else:
+                if exc.status_code != 422:
                     raise
+                # A complete line may still have no working days.
+                payload = {"line_id": line_id, "options": [], "ai": None}
+            _publish(conn, request_id, ids, payload)
     except Exception:
         # Starlette stops subsequent tasks on unhandled errors. Keep other lines independent.
         logger.exception("Could not prepare suggestions for request %s", request_id)
         payload = {"line_id": line_id, "options": [], "ai": None, "issue": "failed"}
+        try:
+            # A failed query may have invalidated the original connection.
+            with db.connect() as conn:
+                _publish(conn, request_id, ids, payload)
+        except Exception:
+            # If even this write fails, the stored deadline still frees the manager to retry.
+            logger.exception("Could not save suggestions for request %s", request_id)
 
-    # A failed query may have invalidated the original connection.
+
+def _prepare_fix(conn: Connection, request_id: int, version: int, ids: list[int]) -> None:
+    """Hold the same request lock as manual retries through search and publication.
+
+    Args:
+        conn: Transaction for the deterministic search.
+        request_id: Request whose first conflict needs cover.
+        version: Event that scheduled this search.
+        ids: Original pending previews, which may have expired or been replaced.
+    """
+    flow.lock_request(conn, request_id)
+    if flow.version(conn, request_id) != version:
+        return
+    active = conn.execute(
+        """SELECT 1 FROM proposals WHERE proposal_id=ANY(%s) AND status='pending'
+             AND (payload->>'generating_until')::timestamptz > statement_timestamp()
+           LIMIT 1""",
+        (ids,),
+    ).fetchone()
+    if not active:
+        return
+
+    request = requests_data.detail(conn, request_id)
     try:
-        with db.connect() as conn:
-            conn.execute(
-                """UPDATE proposals SET payload=%s
-                   WHERE proposal_id=ANY(%s) AND status='pending'
-                     AND event_id=(SELECT max(event_id) FROM request_events WHERE request_id=%s)""",
-                (Jsonb(payload), ids, request_id),
-            )
-    except Exception:
-        # If even this write fails, the stored deadline still frees the manager to retry.
-        logger.exception("Could not save suggestions for request %s", request_id)
+        payload = planning.propose_fix(conn, request) if request.conflicts else {"issue": "stale"}
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        payload = {"issue": "unavailable"}
+    _publish(conn, request_id, ids, payload)
+
+
+def _publish(conn: Connection, request_id: int, ids: list[int], payload: dict) -> None:
+    """Fill only the pending previews for the current request version.
+
+    Args:
+        conn: Connection publishing the calculation or its failure.
+        request_id: Request that triggered the task.
+        ids: Proposals originally scheduled for the managers.
+        payload: Shared result of the background task.
+    """
+    conn.execute(
+        """UPDATE proposals SET payload=%s
+           WHERE proposal_id=ANY(%s) AND status='pending' AND payload ? 'generating_until'
+             AND event_id=(SELECT max(event_id) FROM request_events WHERE request_id=%s)""",
+        (Jsonb(payload), ids, request_id),
+    )
 
 
 def is_current(conn: Connection, payload: dict) -> bool:
@@ -303,7 +341,8 @@ def retry_fix(conn: Connection, request_id: int, user_id: int) -> s.ConflictFixD
     Raises:
         HTTPException: If a search is pending or the conflict cannot be covered.
     """
-    flow.lock_request(conn, request_id)
+    # A queued retry would repeat the search if the first manager found no cover.
+    flow.lock_request(conn, request_id, wait=False)
     with fix_snapshot() as snapshot:
         current = latest_fix(snapshot, request_id, user_id)
         if isinstance(current, s.ConflictFixDraft):
