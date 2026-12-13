@@ -384,37 +384,15 @@ def test_contract_and_past_warnings_on_manual_entry(client: TestClient, delivery
     assert "Scoping" in warning and "contract" in warning and "past" not in warning
 
 
-def test_analysis_with_wrong_model_year_uses_selected_contract(
-    conn: Connection, client: TestClient, delivery: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def mock_completion(monkeypatch: pytest.MonkeyPatch, answer: dict) -> None:
+    """Supply one structured SDK reply while preserving the database audit."""
     import json
     from unittest.mock import AsyncMock
 
     from mistralai.client.chat import Chat
     from mistralai.client.models import ChatCompletionResponse
 
-    # A future contract more than one year away distinguishes contract lookup
-    # from simply taking the next occurrence of March.
-    conn.execute(
-        "UPDATE contracts SET start_date='2028-03-01', end_date='2028-04-30' WHERE contract_id=%s",
-        (delivery["contract_id"],),
-    )
-    text = "Two full-time people in France for forecasting from March 1 to April 30."
-    line = {
-        **delivery["lines"][0],
-        "period_quote": "March 1 to April 30",
-        "source_quote": text,
-        "location_quote": "France",
-        "effort": {"amount": 1, "unit": "fte", "quote": "full-time"},
-        "start_date": "2026-03-01",
-        "end_date": "2026-04-30",
-        "duration": None,
-        "skills": [
-            {**delivery["lines"][0]["skills"][0], "matched_from": "forecasting", "required": True}
-        ],
-    }
-    del line["fte"]
-    message = {"role": "assistant", "content": json.dumps({"title": "Pilot", "lines": [line]})}
+    message = {"role": "assistant", "content": json.dumps(answer)}
     reply = ChatCompletionResponse.model_validate(
         {
             "id": "test-completion",
@@ -427,12 +405,117 @@ def test_analysis_with_wrong_model_year_uses_selected_contract(
     )
     monkeypatch.setenv("MISTRAL_API_KEY", "offline")
     monkeypatch.setattr(Chat, "complete_async", AsyncMock(return_value=reply))
+
+
+def test_analysis_with_wrong_model_year_uses_selected_contract(
+    conn: Connection, client: TestClient, delivery: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A future contract more than one year away distinguishes contract lookup
+    # from simply taking the next occurrence of March.
+    conn.execute(
+        "UPDATE contracts SET start_date='2028-03-01', end_date='2028-04-30' WHERE contract_id=%s",
+        (delivery["contract_id"],),
+    )
+    text = "Deux personnes à temps plein en France pour la prévision du 1er mars au 30 avril."
+    line = {
+        **delivery["lines"][0],
+        "source_quote": text,
+        "location_quote": "France",
+        "effort": {"amount": None, "unit": "full_time", "quote": "temps plein"},
+        "start_date": {
+            "quote": "1er mars",
+            "month": 3,
+            "day": 1,
+            "day_quote": None,
+            "year": 2026,
+            "year_quote": None,
+        },
+        "end_date": {
+            "quote": "30 avril",
+            "month": 4,
+            "day": 30,
+            "day_quote": None,
+            "year": 2026,
+            "year_quote": None,
+        },
+        "duration": None,
+        "skills": [
+            {
+                **delivery["lines"][0]["skills"][0],
+                "matched_from": "prévision",
+                "context_quote": "pour la prévision",
+                "required": True,
+            }
+        ],
+    }
+    del line["fte"]
+    mock_completion(monkeypatch, {"title": "Pilot", "lines": [line]})
     body = {key: delivery[key] for key in ("customer_id", "contract_id", "engagement_type")}
     response = client.post("/requests/analyze", headers=CLAIRE, json={**body, "raw_text": text})
     assert response.status_code == 200
     [draft] = response.json()["lines"]
     assert (draft["start_date"], draft["end_date"]) == ("2028-03-01", "2028-04-30")
     assert draft["warning"] is None
+    assert draft["source_quote"] == text
+    assert draft["fte"] == 1
+    assert draft["skills"][0]["matched_from"] == "prévision"
+    assert draft["skills"][0]["name"] == "Forecasting"
+
+
+def test_approximate_change_saves_nothing_until_clarified(
+    conn: Connection, client: TestClient, delivery: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conn.execute("UPDATE demo_clock SET today='2027-01-15'")
+    created = client.post("/requests", headers=CLAIRE, json=delivery).json()
+    rid = created["request_id"]
+    [original] = detail(conn, rid).lines
+    # A complete request already has staffing options before the first plan change.
+    query = "SELECT proposal_id, kind FROM proposals WHERE request_id=%s ORDER BY proposal_id"
+    existing = conn.execute(query, (rid,)).fetchall()
+    assert all(kind == "options" for _, kind in existing)
+    phrase = "début mars de l’année prochaine"
+    text = f"Passe à 3 personnes et fais commencer la livraison {phrase}."
+    shift = {
+        "quote": phrase,
+        "month": 3,
+        "day": None,
+        "day_quote": None,
+        "year": "next",
+        "year_quote": "l’année prochaine",
+    }
+    edit = {
+        "line_id": original.line_id,
+        "source_quote": text,
+        "shift": shift,
+        "start_date": None,
+        "end_date": None,
+        "effort": None,
+        "headcount": 3,
+        "headcount_delta": None,
+        "region_code": None,
+        "remote_ok": None,
+    }
+    mock_completion(monkeypatch, {"edits": [edit]})
+    path = f"/requests/{rid}/plan-change"
+    response = client.post(path, headers=CLAIRE, json={"text": text})
+    assert response.status_code == 422 and "March 2028" in response.json()["detail"]
+    assert conn.execute(query, (rid,)).fetchall() == existing
+
+    exact = "le 1er mars de l’année prochaine"
+    clarified = text.replace(phrase, exact)
+    edit.update(source_quote=clarified, shift={**shift, "quote": exact, "day": 1})
+    mock_completion(monkeypatch, {"edits": [edit]})
+    response = client.post(path, headers=CLAIRE, json={"text": clarified})
+    assert response.status_code == 200
+    proposal = response.json()
+    assert {item["field"]: item["after"] for item in proposal["diff"]} == {
+        "start_date": "2028-03-01",
+        "end_date": "2028-04-30",
+        "headcount": "3",
+    }
+    assert "outside the contract" in proposal["warning"]
+    assert conn.execute(query, (rid,)).fetchall() == [*existing, (proposal["proposal_id"], "plan")]
+    assert detail(conn, rid).lines == [original]
 
 
 def test_default_seed_uses_live_clock_and_explicit_day_stays_fixed(

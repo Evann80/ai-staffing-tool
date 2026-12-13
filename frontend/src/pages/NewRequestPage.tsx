@@ -122,7 +122,7 @@ function NewRequest({ userId }: { userId: number }) {
         <header>
           <Link to="/requests" className="text-sm text-muted hover:text-action">← My requests</Link>
           <h1 className="page-title mt-5">Who do you need?</h1>
-          <p className="mt-2 text-muted">Paste a message or describe the work in your own words. You’ll review the details before sending.</p>
+          <p className="mt-2 text-muted">Paste a message or describe the work in your language. You’ll review the details before sending.</p>
         </header>
         <section className={`${card} flex flex-col gap-5 p-5 sm:p-7`}>
           <div className="flex items-center justify-between gap-2">
@@ -135,7 +135,7 @@ function NewRequest({ userId }: { userId: number }) {
               }}>Try an example ↗</button>
             )}
           </div>
-          <textarea id="description" required maxLength={4000} rows={4} value={text} onChange={(e) => setText(e.target.value)}
+          <textarea dir="auto" id="description" required maxLength={4000} rows={4} value={text} onChange={(e) => setText(e.target.value)}
             placeholder="For example, we need two people in France to forecast energy demand from March to April. We’ll also need part-time help to scope the work."
             className="w-full resize-y rounded-md text-[17px] leading-relaxed placeholder:text-muted/80" />
           <div className="flex flex-wrap gap-4 border-t border-line pt-5">
@@ -201,7 +201,7 @@ function NewRequest({ userId }: { userId: number }) {
             <label className={label}>
               Request title
               {analysis && <span className="font-normal text-muted">· suggested from your text, edit if needed</span>}
-              <input required className={`${input} min-h-[42px] px-3 text-[15px] font-semibold`} value={title} onChange={(e) => setTitle(e.target.value)} />
+              <input dir="auto" required className={`${input} min-h-[42px] px-3 text-[15px] font-semibold`} value={title} onChange={(e) => setTitle(e.target.value)} />
             </label>
             {lines.map(({ value, source }, index) => {
               const missing = emptyFields({ value, source });
@@ -214,7 +214,7 @@ function NewRequest({ userId }: { userId: number }) {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <label className="flex min-w-0 basis-full items-center gap-1 text-[15px] font-semibold sm:flex-1">
                       {index + 1} ·
-                      <input className="min-w-0 flex-1 rounded hover:bg-page focus:bg-white" required value={value.label}
+                      <input dir="auto" className="min-w-0 flex-1 rounded hover:bg-page focus:bg-white" required value={value.label}
                         placeholder="Name this need" aria-label={`Need ${index + 1} title`}
                         onChange={(e) => update({ ...value, label: e.target.value })} />
                     </label>
@@ -225,7 +225,7 @@ function NewRequest({ userId }: { userId: number }) {
                     {lines.length > 1 && <button type="button" className={textButton} aria-label={`Remove need ${index + 1}`}
                       onClick={() => setLines(lines.filter((_, i) => i !== index))}>Remove</button>}
                   </div>
-                  {source?.source_quote && <p className="text-[13px] text-muted italic">From your text: “{source.source_quote}”</p>}
+                  {source?.source_quote && <p className="text-[13px] text-muted italic">From your text: “<bdi>{source.source_quote}</bdi>”</p>}
                   <LineFields {...options} mode="request" line={value} matches={source?.skills} onChange={update} />
                   {missing > 0 && source?.question && (
                     <div className="flex items-start gap-3 rounded border border-[#ffdccf] bg-[#fff7f3] px-3.5 py-3 font-medium">
@@ -242,7 +242,7 @@ function NewRequest({ userId }: { userId: number }) {
                 <span role="status" className="rounded bg-needs-info-bg px-3 py-2 text-[13px] text-needs-info">
                   <strong className="font-semibold">Missing details.</strong> You can submit now and answer later.
                 </span>
-              ) : <span className="text-[13px] text-muted">Check your details before submitting.</span>}
+              ) : <span className="text-[13px] text-muted">Once complete, your request will be matched automatically. A staffing manager reviews the options.</span>}
               <button className={`${primary} min-h-10 px-4`} type="submit" disabled={!ready}>
                 {busy === "submit" ? "Submitting…" : "Submit request"}
               </button>
