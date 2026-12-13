@@ -17,12 +17,12 @@ function describe(segment: AvailabilitySegment) {
   return `${period(segment)} · ${availability[segment.kind].name} · ${segment.free_fte} FTE free`;
 }
 
-export function AvailabilityBar({ candidate }: { candidate: Candidate }) {
+export function AvailabilityBar({ candidate, showLabel }: { candidate: Candidate; showLabel?: boolean }) {
   if (!candidate.availability.length) return <span className="text-muted">No calendar</span>;
   return (
-    <details>
-      <summary aria-label={`Availability for ${candidate.person.full_name}`} className="cursor-pointer list-none py-2">
-        <span className="flex h-3 overflow-hidden rounded-[3px]">
+    <details className="group">
+      <summary aria-label={`Availability by date for ${candidate.person.full_name}`} className="flex cursor-pointer list-none items-center gap-3 py-2">
+        <span className="flex h-3 flex-1 overflow-hidden rounded-[3px]">
           {candidate.availability.map((segment) => {
             // Scale the bar to inclusive calendar dates. Working days and FTE come from the API.
             const width = 1 + (Date.parse(segment.end_date) - Date.parse(segment.start_date)) / 86_400_000;
@@ -36,6 +36,11 @@ export function AvailabilityBar({ candidate }: { candidate: Candidate }) {
             );
           })}
         </span>
+        {showLabel && (
+          <span className="inline-flex items-center gap-1 text-[13px] font-medium text-action">
+            Availability by date <span className="group-open:rotate-180" aria-hidden="true">⌄</span>
+          </span>
+        )}
       </summary>
       {candidate.availability.map((segment) => (
         <p key={segment.start_date} className="mb-1 text-xs text-muted">{describe(segment)}</p>

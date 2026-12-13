@@ -38,7 +38,7 @@ export function RequestHeader({ request, today, change, refresh }: HeaderProps) 
   return (
     <>
       <header>
-        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
           <div>
             <Link to={"/queue" + search} className="hover:text-action">← Staffing requests</Link>
             <span className="mx-2 text-input">/</span>#{request.request_id}
@@ -60,8 +60,8 @@ export function RequestHeader({ request, today, change, refresh }: HeaderProps) 
           <span>· {contract ? "Delivery" : "Pre-sales"}</span>
           {contract && <span>· {contract.name !== title && contract.name + " · "}{amount}</span>}
           <span>· {request.account_lead.full_name}</span>
-          <details className="basis-full pt-1">
-            <summary className="w-fit cursor-pointer font-medium hover:text-action">Original request</summary>
+          <details className="open:basis-full">
+            <summary className="w-fit cursor-pointer font-medium text-action hover:underline">Original request</summary>
             <p className="mt-2 text-xs">From {request.requested_by.full_name} on {day(request.created_at, true)}</p>
             <p dir="auto" className="mt-2 whitespace-pre-wrap text-ink-soft">{request.raw_text}</p>
           </details>

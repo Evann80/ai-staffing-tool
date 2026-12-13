@@ -28,8 +28,8 @@ export function StaffingPlan({ request, step, select }: Props) {
   const preview = status === "needs_info";
   const summary = confirmed ? "Booked team" : "Review proposal";
   return (
-    <nav id="staffing-plan" aria-label="Staffing plan" className="surface min-w-0 scroll-mt-5 p-3.5">
-      <div className="flex items-center justify-between gap-2 px-1.5 pt-1 pb-3">
+    <nav id="staffing-plan" aria-label="Staffing plan" className="surface min-w-0 scroll-mt-5 p-2.5 lg:p-3.5">
+      <div className="flex items-center justify-between gap-2 px-1.5 pb-2 lg:pt-1 lg:pb-3">
         <h2 className="text-base font-semibold tracking-tight">Staffing plan</h2>
         <span className="text-[13px] text-muted">{lines.length} {lines.length === 1 ? "need" : "needs"}</span>
       </div>
@@ -40,17 +40,17 @@ export function StaffingPlan({ request, step, select }: Props) {
           return (
             <li key={line.line_id}>
               <button onClick={() => select(line.line_id)} aria-current={step === line.line_id ? "step" : undefined}
-                className="group flex h-full w-full items-start gap-2.5 rounded-[10px] border border-transparent px-2.5 py-3 text-left hover:bg-page aria-[current=step]:border-[#f5b294] aria-[current=step]:bg-action-tint">
+                className="group flex h-full w-full items-start gap-2.5 rounded-[10px] border border-transparent px-2.5 py-2 text-left hover:bg-page lg:py-3 aria-[current=step]:border-[#f5b294] aria-[current=step]:bg-action-tint">
                 <span className="grid size-6 shrink-0 place-items-center rounded-full bg-line-soft font-mono text-xs font-medium text-ink-soft group-aria-[current=step]:bg-action group-aria-[current=step]:text-white">
                   {index + 1}
                 </span>
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 flex-1 max-lg:flex max-lg:flex-wrap max-lg:items-baseline max-lg:justify-between max-lg:gap-x-2">
                   <span className="block pt-0.5 text-sm font-semibold group-aria-[current=step]:text-action">{line.label}</span>
-                  <span className="mt-1 block text-[13px] font-medium">
+                  <span className="block text-[13px] font-medium lg:mt-1">
                     {needState(request, line, conflict)}
-                    <span className="font-normal text-muted"> · {volume(line)}</span>
+                    <span className="hidden font-normal text-muted lg:inline"> · {volume(line)}</span>
                   </span>
-                  {names.length > 0 && <span className="mt-1 block text-xs text-muted">{names.join(", ")}</span>}
+                  {names.length > 0 && <span className="mt-1 hidden text-xs text-muted lg:block">{names.join(", ")}</span>}
                 </span>
                 <span className="pt-0.5 text-muted group-aria-[current=step]:text-action" aria-hidden="true">{step === line.line_id ? "●" : "→"}</span>
               </button>
@@ -58,7 +58,7 @@ export function StaffingPlan({ request, step, select }: Props) {
           );
         })}
       </ol>
-      <div className="mt-2 border-t border-line-soft pt-3">
+      <div className="mt-2 border-t border-line-soft pt-2 lg:pt-3">
         {proposed || confirmed ? (
           reviewing ? (
             <p aria-current="step" className="rounded-lg bg-action-tint px-3 py-2.5 text-sm font-semibold text-action">
@@ -70,7 +70,7 @@ export function StaffingPlan({ request, step, select }: Props) {
         ) : (
           <p className="px-1.5 pb-1 text-[13px] leading-relaxed text-muted">
             {preview ? "Resolve missing details to start a proposal." :
-              lines.length === 1 ? "Review the proposal before booking anyone." : "Choose people for each need, then review and confirm the proposal."}
+              lines.length === 1 ? "Review the proposal before booking anyone." : "Choose people, then review and confirm."}
           </p>
         )}
         {(proposed || confirmed) && (

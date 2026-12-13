@@ -111,7 +111,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const needsInfo = request.status === "needs_info";
   return (
     <fieldset disabled={saving} className="min-w-0 leading-[1.45] wrap-anywhere">
-      <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_clamp(300px,25vw,350px)] lg:grid-rows-[auto_1fr] xl:gap-x-6">
+      <div className="grid min-w-0 items-start gap-3.5 lg:gap-5 lg:grid-cols-[minmax(0,1fr)_clamp(300px,25vw,350px)] lg:grid-rows-[auto_1fr] xl:gap-x-6">
         <div className="min-w-0 space-y-4">
           <RequestHeader request={request} today={today} change={change} refresh={reload} />
           <MissingDetails request={request} />

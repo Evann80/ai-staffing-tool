@@ -27,7 +27,7 @@ export default function AppLayout(props: HeaderProps) {
   return (
     <div className="min-h-screen">
       <Header {...props} openCount={openCount} requestLead={requestLead} />
-      <main className={`mx-auto w-[92%] pt-7 pb-14 sm:pt-10 ${onRequest ? "max-w-[1300px] lg:w-[94%]" : "max-w-[1140px] sm:w-[90%]"}`}>
+      <main className={`mx-auto w-[92%] pb-14 ${onRequest ? "max-w-[1300px] pt-4 sm:pt-6 lg:w-[94%]" : "max-w-[1140px] pt-7 sm:w-[90%] sm:pt-10"}`}>
         <Outlet context={{ setOpenCount, setRequestLead, switchLead: props.onLeadChange, today: props.meta.today }} />
       </main>
     </div>

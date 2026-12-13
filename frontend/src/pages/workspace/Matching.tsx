@@ -95,7 +95,8 @@ function Options({ userId, save, line, remote, readOnly, browse, lookup, clearPr
         <>
           <div className="flex flex-wrap items-center justify-between gap-2" hidden={!!lookup}>
             <h3 className="text-sm font-medium text-ink-soft">
-              {readOnly ? "Team preview" : line.headcount === 1 ? "Select an option to review the fit" : "Choose a team to see its schedule"}
+              {readOnly ? "Team preview" : data.options.length === 1 ? "One suggested schedule"
+                : line.headcount === 1 ? "Select an option to review the fit" : "Choose a team to see its schedule"}
             </h3>
             {!readOnly && (
               <button className={link + " inline-flex items-center gap-1.5"} disabled={busy} onClick={() => generate(true)}>
@@ -139,7 +140,7 @@ export function Matching({ region, awaitingInfo, conflict, clearPeriod, ...optio
     ? { personId: selected, showTeams }
     : undefined;
   return (
-    <div className="min-w-0 space-y-4">
+    <div className="min-w-0 space-y-3">
       <div className="space-y-2">
         <h2 className="section-title">{line.label}</h2>
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-ink-soft">
@@ -173,7 +174,7 @@ export function Matching({ region, awaitingInfo, conflict, clearPeriod, ...optio
         <p className="surface p-5 text-sm text-muted">Ask the account lead for the missing details to see teams for this need.</p>
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
             <div role="group" aria-label="Staffing method" className="inline-flex max-w-full rounded-[11px] bg-line-soft p-1">
               <button ref={teamTab} className="segment" aria-pressed={!people} onClick={showTeams}>
                 <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
@@ -196,10 +197,8 @@ export function Matching({ region, awaitingInfo, conflict, clearPeriod, ...optio
           </div>
           {awaitingInfo && <p className="text-sm text-needs-info">Preview only. You can propose a team once the account lead clarifies this request.</p>}
           {/* Switching methods keeps a reviewed schedule. Changing remote permission invalidates it. */}
-          <div hidden={!people}>
-            <FindPerson {...options} remote={remote} conflict={conflict} clearPeriod={clearPeriod}
-              showTeams={showTeams} selected={selected} setSelected={setSelected} />
-          </div>
+          <FindPerson {...options} visible={people} remote={remote} conflict={conflict} clearPeriod={clearPeriod}
+            showTeams={showTeams} selected={selected} setSelected={setSelected} />
           <div hidden={people && !lookup}>
             <Options key={String(remote)} {...options} remote={remote} readOnly={awaitingInfo}
               lookup={lookup} browse={() => setPeople(true)} />

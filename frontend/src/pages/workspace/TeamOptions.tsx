@@ -74,14 +74,16 @@ export function TeamOptions(props: Props) {
     setSelected(team);
     lookup?.showTeams();
     // Stacked options can put the selected schedule several screens below a tap.
-    if (lookup || window.innerWidth < 640) {
-      requestAnimationFrame(() => {
-        const panel = details.current;
-        if (!panel) return;
+    requestAnimationFrame(() => {
+      const panel = details.current;
+      if (!panel) return;
+      if (lookup || window.innerWidth < 640) {
         panel.focus({ preventScroll: true });
         if (panel.getBoundingClientRect().top > window.innerHeight / 2) panel.scrollIntoView();
-      });
-    }
+      } else {
+        panel.querySelector("header")?.scrollIntoView({ block: "nearest" });
+      }
+    });
   }
 
   if (lookup) {
@@ -110,6 +112,15 @@ export function TeamOptions(props: Props) {
             <button className={link} onClick={lookup.showTeams}>View all team options →</button>
           </>
         )}
+      </div>
+    );
+  }
+
+  // A single schedule has nothing to compare. Show its people and action directly.
+  if (data.options.length === 1 && option) {
+    return (
+      <div role="group" aria-label="Team options" ref={details} tabIndex={-1} className="scroll-mt-4 rounded-[15px]">
+        <TeamDetails {...props} option={option} />
       </div>
     );
   }
@@ -173,9 +184,14 @@ function TeamDetails({ userId, line, data, busy, save, option, remote }: Props &
   const choice = individual ? name : `team ${option.key}`;
   return (
     <article className="surface text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft px-5 py-3.5">
+      <header className="flex scroll-m-4 flex-wrap items-center justify-between gap-3 border-b border-line-soft px-5 py-3.5">
         <div>
           <h4 className="text-base font-semibold">{individual ? "Option" : "Team"} {option.key} · {option.title}</h4>
+          {data.options.length === 1 && (
+            <p className={option.short_days ? "text-needs-info" : "text-confirmed"}>
+              {option.coverage_pct}% covered{option.short_days > 0 && ` · ${option.short_days} FTE-days open`}
+            </p>
+          )}
           {save && <p className="mt-1 text-[13px] text-muted">
             {replacing ? "Replaces this need’s proposal only." : "Review before booking. You can still change this choice."}
           </p>}
@@ -191,7 +207,7 @@ function TeamDetails({ userId, line, data, busy, save, option, remote }: Props &
             {replacing ? `Replace with ${choice}` : `Add ${choice} to proposal`} <span aria-hidden="true">→</span>
           </button>
         )}
-      </div>
+      </header>
       <div className="space-y-3 px-5 py-4">
         <ul className="space-y-2.5">
           {option.assignments.map((item, index) => (

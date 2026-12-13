@@ -8,6 +8,7 @@ import { searchPeople } from "../search";
 
 type Props = Actions & { line: RequestLine; remote: boolean };
 type PickerProps = Props & {
+  visible: boolean;
   conflict: Conflict | null;
   clearPeriod: () => void;
   showTeams: () => void;
@@ -15,10 +16,12 @@ type PickerProps = Props & {
   setSelected: (personId?: number) => void;
 };
 
-export function FindPerson({ conflict, clearPeriod, showTeams, selected, setSelected, ...props }: PickerProps) {
+export function FindPerson({ visible, conflict, clearPeriod, showTeams, selected, setSelected, ...props }: PickerProps) {
   const [name, setName] = useState("");
   const searching = !!name.trim();
-  const { data, error, retry } = useApi<PersonRef[]>(props.userId, searching ? "/people" : null);
+  const { data, error, retry } = useApi<PersonRef[]>(props.userId, visible && searching ? "/people" : null);
+  // Preserve the typed name across tabs without loading candidate calendars in the background.
+  if (!visible) return null;
   const matches = searchPeople(data ?? [], name);
   const multiple = props.line.headcount !== 1;
 
@@ -102,7 +105,7 @@ function Fit({ userId, line, remote, save, personId }: Props & { personId: numbe
         </div>
         <AvailabilityDays candidate={candidate} fte={line.fte} />
       </div>
-      <AvailabilityBar candidate={candidate} />
+      <AvailabilityBar candidate={candidate} showLabel />
       {assignment ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-3">
           <div className="space-y-1">
