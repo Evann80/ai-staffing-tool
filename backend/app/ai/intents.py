@@ -78,9 +78,15 @@ class DateMention(Output):
         Returns:
             A supported calendar mention, or None for invalid evidence.
         """
-        if not quoted(self.quote, source) or not 1 <= self.month <= 12:
+        if not 1 <= self.month <= 12:
             return None
-        numbers = NUMBERS.findall(with_trailing_year(self.quote, source, last=last))
+        quote = self.quote
+        if not quoted(quote, source):
+            # A model may repeat the range's shared year on the first boundary.
+            quote = re.sub(r",?\s+\d{4}$", "", quote)
+            if not quoted(quote, source):
+                return None
+        numbers = NUMBERS.findall(with_trailing_year(quote, source, last=last))
         if not self._consistent(numbers):
             return None
 
@@ -91,7 +97,7 @@ class DateMention(Output):
             year = years[0]
         elif isinstance(self.year, str) and quoted(self.year_quote, source):
             year = today.year + YEAR_OFFSETS[self.year]
-        elif isinstance(self.year, int) and quoted(self.year_quote, self.quote):
+        elif isinstance(self.year, int) and quoted(self.year_quote, quote):
             year = self.year
         else:
             # Discard an uncited year while preserving the verified month and day.
@@ -134,6 +140,8 @@ class Duration(Output):
         if self.amount <= 0 or not quoted(self.quote, source):
             return False
         if not agrees_with_amount(self.quote, self.amount):
+            return False
+        if re.search(r"\b(few|several|quelques|plusieurs|or|ou)\b", self.quote, re.IGNORECASE):
             return False
         # Other languages still use the model's interpretation of the original quote.
         markers = {"days": r"days?|jours?", "weeks": r"weeks?|semaines?", "months": r"months?|mois"}
@@ -236,7 +244,9 @@ class SkillMatch(Output):
 class Need(Output):
     """Information present or missing in one part of the original request."""
 
-    source_quote: str
+    source_quote: str = Field(
+        description="Full original clause including the task even when it precedes the headcount."
+    )
     label: str = Field(description="Short English description of the work for this line.")
     headcount: int | None
     effort: Effort | None

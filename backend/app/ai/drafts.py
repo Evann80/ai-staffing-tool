@@ -1,5 +1,6 @@
 """Turn Mistral's reading of a staffing request into editable lines and field changes."""
 
+import re
 from datetime import date
 from typing import LiteralString
 
@@ -59,6 +60,8 @@ Summarize the project and each line in English. Return no lines if there is no
 staffing need. Separate phases with different dates or staffing.
 A request for a single person, including a singular indefinite pronoun, has headcount 1.
 Leave genuinely unspecified headcounts null.
+Start source_quote at the beginning of each task clause, including a leading
+"For <task>," or "Pour <task>," before the staffing details.
 Carry a shared project region across phases unless another is stated. Copy the exact
 location words (city, country, region) from raw_text into location_quote. A customer
 name is never location evidence. Without a location both location_quote and region_code
@@ -68,7 +71,8 @@ from a known start, use duration and leave end_date null. A week of work startin
 on a given Monday lasts one week. Quote the number and its unit together. Keep
 days, weeks and months in their ORIGINAL unit, never convert or calculate dates.
 "deux mois" -> {"quote":"deux mois","amount":2,"unit":"months"}.
-An allocation such as three days per week is not a duration. Otherwise duration is null.
+Do not estimate vague durations ('a few weeks', 'quelques semaines') or treat days
+per week as a duration. Use null unless one exact duration is given.
 Map each distinct task to the most specific catalog skill. Do not add related
 skills unless the text separately requests that work. For each skill,
 first copy the entire supporting clause verbatim from source_quote into context_quote.
@@ -98,16 +102,16 @@ that phase. Omit lines mentioned solely to exclude them or leave them unchanged.
 Match discovery, scoping or cadrage to preparatory work, separate from delivery.
 Keep an approximate month as a date with day=null so the reviewer can clarify it.
 For other unclear targets or unsupported changes return an empty edits list.
-Never silently drop part of a requested change.
+Do not estimate vague quantities. Return no edits for ambiguous or conflicting
+instructions. Never silently drop part of a requested change.
 Choose the date operation separately for each affected phase:
-- Any deadline explicitly kept means shift=null. For example, "delay the start by
-  one day, keeping the end date" means start_date={"quote":"one day","amount":1,
-  "unit":"days","direction":"later"}, end_date=null. Apply this to each affected line.
-- An extension or shortening moves only end_date. Extra days are a later offset.
-- Two explicit boundaries use start_date and end_date without shift.
-- Moving a period or rescheduling its start moves BOTH dates by default. Put the
-  new start date or relative offset in shift. Leave start_date and end_date null.
-  Keep any requested staffing edits even when also shifting dates.
+- By default a change of start or a delay of a phase moves BOTH dates. Set shift
+  to the new start or relative offset. Keep start_date and end_date null.
+  This includes shifting a delivery phase ("décale la livraison"), NOT just its end.
+  Same duration ALWAYS means shift, including when a staffing change is also given.
+- Use only end_date for an explicit extension, shortening or change of deadline.
+- Use only start_date when the end of THIS phase is explicitly held fixed.
+- Use start_date and end_date together only when two new boundaries were given.
 Neither the contract end nor a request to preserve another phase fixes that deadline.
 Dates identifying an existing period are not new dates. A target month and day uses
 DateMention. Never convert a target date to an offset.
@@ -183,10 +187,27 @@ def _date_mentions(
     first: DateMention | Offset | None, last: DateMention | Offset | None, source: str, today: date
 ) -> tuple[CalendarDay | None, CalendarDay | None]:
     """Read both date citations before resolving shared years and durations."""
-    return (
-        first.read(source, today) if isinstance(first, DateMention) else None,
-        last.read(source, today, last=True) if isinstance(last, DateMention) else None,
+    start = first.read(source, today) if isinstance(first, DateMention) else None
+    end = last.read(source, today, last=True) if isinstance(last, DateMention) else None
+    # In "22 au 26 février", the model may expand "22" into a non-verbatim "22 février".
+    # Require both literal days side by side and the other endpoint's verified month.
+    if not isinstance(first, DateMention) or not isinstance(last, DateMention):
+        return start, end
+    if first.month != last.month or not first.day or not last.day or bool(start) == bool(end):
+        return start, end
+    days = re.search(
+        rf"(?<![\d/.-])(0?{first.day}(?:er|st|nd|rd|th)?)\s*(?:au|to|through|[-–—])\s*"
+        rf"(0?{last.day})(?![\d/-])",
+        source,
+        re.IGNORECASE,
     )
+    if days:
+        # Drop only the other day and separator, so "2 to 4 people" cannot supply a month.
+        if not start:
+            start = first.read(source[: days.end(1)] + source[days.end() :], today)
+        else:
+            end = last.read(source[: days.start()] + source[days.start(2) :], today, last=True)
+    return start, end
 
 
 def _draft(
