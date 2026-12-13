@@ -9,10 +9,12 @@ from psycopg import Connection, Error
 
 from app.ai.client import completion
 from app.ai.intents import (
+    DateChange,
     DateMention,
     Edit,
     Extraction,
     Need,
+    NewPeriod,
     Offset,
     Plan,
     RelativeDay,
@@ -114,32 +116,40 @@ Keep an approximate month as a date with day=null so the reviewer can clarify it
 For other unclear targets or unsupported changes return an empty edits list.
 Do not estimate vague quantities. Return no edits for ambiguous or conflicting
 instructions. Never silently drop part of a requested change.
-For EACH phase read all sentences, including any instruction to keep a deadline.
-Choose ONE date operation. All other date fields MUST be null.
-- Two NEW boundaries: use start_date and end_date together, shift=null. For
-  "change to 4–18 May", start_date is 4 May, end_date is 18 May, shift is null.
-  Dates identifying the existing period are not new boundaries.
-- New start, SAME END: use only start_date, shift=null and end_date=null.
-  "Démarrer le 5 mai. On garde la même échéance." means change start_date only.
-- An extension, shortening or change of deadline uses only end_date.
-- Otherwise moving the start or delaying the phase moves BOTH dates. Use only
-  shift with the new start or relative offset. Keep start_date and end_date null.
-  "Démarrer le 5 mai. On garde la même durée." means shift to 5 May.
-  This includes delaying delivery ("décale la livraison") and shifts with new staffing.
-A statement preserving ANOTHER phase or the contract never fixes this phase's end.
+For each phase, read all sentences, including any deadline. Match a reference to
+implementation or delivery to the main work when the other phase is preparatory.
+Use dates=null when the schedule does not change. Otherwise choose ONE operation:
+- Two new boundaries ALWAYS use start_date and end_date together, without action.
+  Dates describing the original period are not new boundaries.
+- For one new date or offset, use action and target. Read any constraint first:
+  Preserving DURATION always means move_period, even with a staffing change.
+  Keep both the new staffing and the new start in that edit.
+  Preserving the END of this phase means start_only.
+  A new deadline, extension, shortening or change of finish means end_only.
+  Otherwise a new start or moving a phase earlier or later means move_period.
+  "Démarrer le 5 mai. On garde l'échéance." -> start_only.
+  "Démarrer le 5 mai. On garde la durée." -> move_period.
+  "Move delivery earlier" -> move_period, "finish earlier" -> end_only.
+  "Avancer la réalisation" -> move_period, "finir plus tôt" -> end_only.
+  "Start one week later, same deadline" -> start_only.
+  Preserving another phase or the contract never fixes this phase's end.
 Use DateMention for a target day and month. Never convert a target date to an offset.
-For any relative change use Offset, even in start_date or end_date. Copy the
-count and unit including adjacent direction words. Never compute the new date.
-Keep the original days, weeks or months. Always use a POSITIVE amount. Choose direction
-separately: "later" for postponing, pushing back or extending, "earlier" for bringing
-forward or shortening. For an ambiguous direction return no edits.
-Examples of shift values:
-"move to 2028-07-12" -> {"quote":"2028-07-12","month":7,"day":12,"day_quote":null,
-"year":2028,"year_quote":"2028"}
-"move to June 5 next year" -> {"quote":"June 5 next year","month":6,"day":5,
-"day_quote":null,"year":"next","year_quote":"next year"}
-"one week later" -> {"quote":"one week later","amount":1,"unit":"weeks","direction":"later"}
-"avance de trois jours" -> {"quote":"trois jours","amount":3,"unit":"days","direction":"earlier"}
+For any relative change use Offset. Copy the count and unit including adjacent
+direction words. Never compute the new date. Keep the original days, weeks or months.
+Use a POSITIVE amount. For postponing, moving back by a duration or extending,
+direction is "later". For bringing forward or shortening it is "earlier".
+For an ambiguous direction return no edits.
+Examples of dates:
+"reschedule for 4–18 May" -> {
+  "start_date":{"quote":"4","month":5,"day":4,"day_quote":null,"year":null,"year_quote":null},
+  "end_date":{"quote":"18 May","month":5,"day":18,"day_quote":null,"year":null,"year_quote":null}}
+"start June 5 next year, same duration" ->
+{"action":"move_period","target":{"quote":"June 5 next year",
+"month":6,"day":5,"day_quote":null,"year":"next","year_quote":"next year"}}
+"one week later" -> {"action":"move_period","target":{"quote":"one week later",
+"amount":1,"unit":"weeks","direction":"later"}}
+"push back by two weeks" -> {"action":"move_period","target":{"quote":"back by two weeks",
+"amount":2,"unit":"weeks","direction":"later"}}
 Use headcount for a new total, headcount_delta for people added or removed.
 Use effort only for an explicitly specified new allocation per person.
 """
@@ -387,20 +397,26 @@ def _changed_period(
     line: s.RequestLine, edit: Edit, dates: RequestDates, source: str
 ) -> tuple[date | None, date | None]:
     """A shift preserves the stored duration. Otherwise either endpoint can move."""
-    if edit.shift and (edit.start_date or edit.end_date):
-        raise HTTPException(422, "Clarify whether to move the period or change its dates.")
-    first = edit.shift or edit.start_date
-    start_day, end_day = _date_mentions(first, edit.end_date, source, dates.today)
+    if edit.dates is None:
+        return line.start_date, line.end_date
+    change = edit.dates
+    if isinstance(change, NewPeriod):
+        first, last = change.start_date, change.end_date
+    elif change.action == "end_only":
+        first, last = None, change.target
+    else:
+        first, last = change.target, None
+    start_day, end_day = _date_mentions(first, last, source, dates.today)
     for mention in (start_day, end_day):
         if mention and mention.day is None:
             raise HTTPException(422, f"Specify the exact day in {mention.month_label()}.")
     start, end = dates.resolve(start_day, end_day)
     start = _move(line.start_date, first, start, source)
-    if edit.shift is not None:
+    if isinstance(change, DateChange) and change.action == "move_period":
         if start is None or line.start_date is None or line.end_date is None:
             raise HTTPException(422, "Set both dates before shifting a period.")
         return start, start + (line.end_date - line.start_date)
-    return start, _move(line.end_date, edit.end_date, end, source)
+    return start, _move(line.end_date, last, end, source)
 
 
 def _diff(

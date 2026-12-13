@@ -310,20 +310,26 @@ class Extraction(Output):
     lines: list[Need]
 
 
+class DateChange(Output):
+    """What to change and by how much, or on which date."""
+
+    action: Literal["move_period", "start_only", "end_only"]
+    target: DateMention | Offset
+
+
+class NewPeriod(Output):
+    """Two explicitly requested boundaries for the same phase."""
+
+    start_date: DateMention | Offset
+    end_date: DateMention | Offset
+
+
 class Edit(Output):
     """An intent affecting an existing line. Null leaves a field unchanged."""
 
     line_id: int
     source_quote: str = Field(description="Verbatim change instruction including the new values.")
-    shift: DateMention | Offset | None = Field(
-        description="Use only when BOTH dates move together. Null if either boundary stays fixed."
-    )
-    start_date: DateMention | Offset | None = Field(
-        description="New start when the end is fixed or separately specified. Null for a shift."
-    )
-    end_date: DateMention | Offset | None = Field(
-        description="New end for an extension, shortening or explicit range. Null for a shift."
-    )
+    dates: DateChange | NewPeriod | None
     effort: Effort | None
     headcount: int | None
     headcount_delta: int | None

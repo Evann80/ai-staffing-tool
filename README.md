@@ -86,7 +86,7 @@ Mistral extracts the original count and unit. Python calculates inclusive dates.
 
 At intake, “today”, “tomorrow” and “next Monday” use the date shown in the app. A named next weekday means its next occurrence, strictly after that date. Work covering “next week” runs from the following Monday through Friday. A one-hour event sometime next week still needs a specific day.
 
-For changes, Mistral also indicates **earlier** or **later**. A shift moves the start and preserves the elapsed days between the two dates. An extension changes only the end. Moving one calendar month clips a date to the last available day if needed. Review both dates and the affected phase before applying the proposal.
+For plan changes, Mistral selects one operation per phase. It can move the period, change just the start, change just the end or supply a new range. Relative changes include **earlier** or **later**. Moving the period preserves its elapsed days. Starting a week later with a fixed deadline leaves the end untouched. Moving one calendar month clips a date to the last available day if needed. Review both dates and the affected phase before applying the proposal.
 
 ## How decisions work
 
@@ -127,7 +127,7 @@ The tests compare staffing facts and check that citations appear verbatim in the
 (cd backend && uv run --locked --group eval pytest -v -s evals/orvane.py evals/multilingual.py)
 ```
 
-For fifteen additional billable checks covering months, weeks, relative days, compact ranges, shift direction, fixed deadlines and an approximate start, run the date cases separately.
+For seventeen additional billable checks covering months, weeks, relative days, compact ranges, shift direction, fixed deadlines and an approximate start, run the date cases separately.
 
 ```bash
 (cd backend && ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k test_date)

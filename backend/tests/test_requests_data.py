@@ -496,9 +496,7 @@ def test_approximate_change_saves_nothing_until_clarified(
     edit = {
         "line_id": original.line_id,
         "source_quote": text,
-        "shift": shift,
-        "start_date": None,
-        "end_date": None,
+        "dates": {"action": "move_period", "target": shift},
         "effort": None,
         "headcount": 3,
         "headcount_delta": None,
@@ -513,7 +511,8 @@ def test_approximate_change_saves_nothing_until_clarified(
 
     exact = "le 1er mars de l’année prochaine"
     clarified = text.replace(phrase, exact)
-    edit.update(source_quote=clarified, shift={**shift, "quote": exact, "day": 1})
+    edit["source_quote"] = clarified
+    edit["dates"]["target"] = {**shift, "quote": exact, "day": 1}
     mock_completion(monkeypatch, {"edits": [edit]})
     response = client.post(path, headers=CLAIRE, json={"text": clarified})
     assert response.status_code == 200

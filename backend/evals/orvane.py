@@ -4,7 +4,7 @@ Run `uv run --locked pytest -v -s evals/orvane.py` from backend with a configure
 Five billable calls write only audit metadata. To compare models on changes alone,
 set MISTRAL_PLAN_MODEL to a dated model ID and select `-k change` (three calls).
 
-Run fifteen additional date cases in isolation (fifteen calls):
+Run seventeen additional date cases in isolation (seventeen calls):
     ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k test_date
 """
 
@@ -220,6 +220,14 @@ def test_date_relative_intake(message: str, start: int | None, end: int | None) 
             [(10, "start_date", "2027-03-01", "2027-03-22")],
         ),
         (
+            "Delivery must still end on April 30, but start one week later.",
+            [(10, "start_date", "2027-03-01", "2027-03-08")],
+        ),
+        (
+            "Pour le cadrage, termine deux jours plus tôt. Garde toutes les autres dates.",
+            [(11, "end_date", "2027-02-26", "2027-02-24")],
+        ),
+        (
             "Change scoping to 8–19 February 2027. Keep delivery as agreed.",
             [
                 (11, "start_date", "2027-02-01", "2027-02-08"),
@@ -245,6 +253,8 @@ def test_date_relative_intake(message: str, start: int | None, end: int | None) 
         "extension",
         "fixed-deadline",
         "fixed-deadline-separate-sentence",
+        "offset-with-fixed-deadline",
+        "earlier-finish",
         "new-scoping-range",
         "same-duration-and-headcount",
     ],
