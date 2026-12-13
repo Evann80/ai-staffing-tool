@@ -78,3 +78,116 @@ def test_conflict_free_extension_does_not_search(database, pilot, monkeypatch):
     assert manager.get(pilot + "/conflict-fix").json() is None
     search.assert_not_called()
     assert database.execute("SELECT count(*) FROM proposals WHERE kind='fix'").fetchone() == (0,)
+
+
+def test_unavailable_cover_can_be_retried_without_changing_bookings(database, pilot):
+    database.execute(
+        """INSERT INTO time_off(person_id, start_date, end_date)
+           SELECT person_id, '2027-01-25', '2027-02-05' FROM people
+           WHERE full_name NOT IN ('Oliver Whitfield', 'Grace Adeyemi')"""
+    )
+    extend(pilot)
+    before = manager.get(pilot).json()
+    path = pilot + "/conflict-fix"
+    assert manager.get(path).json() == "unavailable"
+    assert manager.post(path).status_code == 409
+    assert manager.get(pilot).json() == before
+    database.execute("DELETE FROM time_off WHERE start_date='2027-01-25' AND end_date='2027-02-05'")
+    fix = manager.post(path).json()
+    assert fix["changes"] and manager.get(path).json() == fix
+    assert manager.get(pilot).json() == before
+
+
+def test_new_leave_hides_and_blocks_a_saved_replacement(database, pilot):
+    extend(pilot)
+    path = pilot + "/conflict-fix"
+    fix = manager.get(path).json()
+    cover = fix["changes"][1]
+    database.execute(
+        """INSERT INTO time_off(person_id, start_date, end_date)
+           VALUES (%s, %s, %s)""",
+        (cover["person"]["person_id"], cover["start_date"], cover["start_date"]),
+    )
+    before = manager.get(pilot).json()
+    assert manager.get(path).json() == "stale"
+    apply = f"/api/proposals/{fix['proposal_id']}/apply"
+    assert manager.post(apply, json={}).status_code == 409
+    assert manager.get(pilot).json() == before
+    assert manager.post(path).status_code == 409
+    # Another qualified person becomes available after the failed retry.
+    database.execute(
+        """WITH newcomer AS (
+               INSERT INTO people(full_name, job_title, seniority, country_code, city,
+                                  capacity_fte, bio)
+               SELECT 'Taylor', job_title, seniority, country_code, city, 1, bio
+               FROM people WHERE person_id=%s RETURNING person_id
+           )
+           INSERT INTO person_skills(person_id, skill_id, level)
+           SELECT newcomer.person_id, skill_id, level FROM newcomer CROSS JOIN person_skills s
+           WHERE s.person_id=%s""",
+        (cover["person"]["person_id"], cover["person"]["person_id"]),
+    )
+    fresh = manager.post(path).json()
+    assert fresh["proposal_id"] != fix["proposal_id"]
+    assert fresh["changes"][1]["person"]["full_name"] == "Taylor"
+    assert manager.get(path).json() == fresh
+    assert manager.post(f"/api/proposals/{fresh['proposal_id']}/reject").status_code == 200
+    assert manager.get(path).json() is None
+
+
+def test_fix_becomes_stale_when_the_original_conflict_disappears(database, pilot):
+    extend(pilot)
+    path = pilot + "/conflict-fix"
+    fix = manager.get(path).json()
+    database.execute(
+        """UPDATE assignments SET status='released'
+           WHERE person_id=%s AND start_date='2027-01-25' AND status='confirmed'""",
+        (fix["changes"][0]["person"]["person_id"],),
+    )
+    assert not manager.get(pilot).json()["conflicts"]
+    assert manager.get(path).json() == "stale"
+    assert manager.post(f"/api/proposals/{fix['proposal_id']}/apply", json={}).status_code == 409
+
+
+def test_each_fix_requires_approval_and_prepares_only_the_next_gap(database, pilot, monkeypatch):
+    database.execute(
+        """INSERT INTO time_off(person_id, start_date, end_date)
+           SELECT person_id, '2027-01-18', '2027-01-18' FROM people
+           WHERE full_name='Oliver Whitfield'"""
+    )
+    search = Mock(wraps=planning.propose_fix)
+    monkeypatch.setattr(planning, "propose_fix", search)
+    original = manager.get(pilot).json()["lines"][0]["assignments"]
+    extend(pilot)
+    report = "/api/kpis?as_of=2027-01-18"
+    leadership = TestClient(app, headers={"X-User-Id": "2"})
+    kpis = leadership.get(report).json()
+    path = pilot + "/conflict-fix"
+    assert len(manager.get(pilot).json()["conflicts"]) == 2
+    for index, start in enumerate(["2027-01-18", "2027-01-25"], start=1):
+        fix = manager.get(path).json()
+        assert fix["changes"][0]["start_date"] == start
+        assert search.call_count == index
+        url = f"/api/proposals/{fix['proposal_id']}/apply"
+        assert manager.post(url, json={}).status_code == 200
+        assert manager.post(url, json={}).status_code == 409
+        request = manager.get(pilot).json()
+        assert request["status"] == "proposed"
+        assert len(request["conflicts"]) == 2 - index
+        assignments = request["lines"][0]["assignments"]
+        assert [a for a in assignments if a["status"] == "confirmed"] == original
+        assert leadership.get(report).json() == kpis
+    assert manager.get(path).json() is None
+    assert search.call_count == 2
+    review = {"event_id": request["events"][-1]["event_id"]}
+    assert manager.post(pilot + "/confirm", json=review).json()["status"] == "confirmed"
+
+
+def test_failed_task_allows_manual_retry(pilot, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(planning, "propose_fix", Mock(side_effect=RuntimeError("Interrupted")))
+        extend(pilot)
+    path = pilot + "/conflict-fix"
+    assert manager.get(path).json() == "failed"
+    fresh = manager.post(path).json()
+    assert fresh["changes"] and manager.get(path).json() == fresh

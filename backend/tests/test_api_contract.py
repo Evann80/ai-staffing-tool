@@ -361,6 +361,12 @@ def test_request_clarification_staffing_change_and_repair(database):
     assert draft["warning"]
     assert lead.get("/api" + path).json()["lines"][0]["start_date"] == "2027-03-01"
     post(lead, f"/proposals/{draft['proposal_id']}/apply")
+    preview = manager.get("/api" + path + "/conflict-fix").json()
+    outgoing, cover = preview["changes"]
+    assert outgoing["person"]["full_name"] == "Karim Haddad"
+    assert cover["person"]["full_name"] == "Inès Marchetti"
+    assert (cover["start_date"], cover["end_date"]) == ("2027-04-12", "2027-04-23")
+    assert preview["rationale"] and preview["ai"] is None
     request = manager.get("/api" + path).json()
     assert request["status"] == "proposed"
     assert request["conflicts"][0]["person"]["full_name"] == "Karim Haddad"
