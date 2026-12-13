@@ -125,7 +125,7 @@ The tests compare staffing facts and check that citations appear verbatim in the
 (cd backend && uv run --locked --group eval pytest -v -s evals/orvane.py evals/multilingual.py)
 ```
 
-For ten additional billable checks covering months, weeks, compact ranges, shift direction, fixed deadlines and an approximate start, run the date cases separately.
+For twelve additional billable checks covering months, weeks, compact ranges, shift direction, fixed deadlines and an approximate start, run the date cases separately.
 
 ```bash
 (cd backend && ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k test_date)

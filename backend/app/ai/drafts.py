@@ -104,17 +104,20 @@ Keep an approximate month as a date with day=null so the reviewer can clarify it
 For other unclear targets or unsupported changes return an empty edits list.
 Do not estimate vague quantities. Return no edits for ambiguous or conflicting
 instructions. Never silently drop part of a requested change.
-Choose the date operation separately for each affected phase:
-- By default a change of start or a delay of a phase moves BOTH dates. Set shift
-  to the new start or relative offset. Keep start_date and end_date null.
-  This includes shifting a delivery phase ("décale la livraison"), NOT just its end.
-  Same duration ALWAYS means shift, including when a staffing change is also given.
-- Use only end_date for an explicit extension, shortening or change of deadline.
-- Use only start_date when the end of THIS phase is explicitly held fixed.
-- Use start_date and end_date together only when two new boundaries were given.
-Neither the contract end nor a request to preserve another phase fixes that deadline.
-Dates identifying an existing period are not new dates. A target month and day uses
-DateMention. Never convert a target date to an offset.
+For EACH phase read all sentences, including any instruction to keep a deadline.
+Choose ONE date operation. All other date fields MUST be null.
+- Two NEW boundaries: use start_date and end_date together, shift=null. For
+  "change to 4–18 May", start_date is 4 May, end_date is 18 May, shift is null.
+  Dates identifying the existing period are not new boundaries.
+- New start, SAME END: use only start_date, shift=null and end_date=null.
+  "Démarrer le 5 mai. On garde la même échéance." means change start_date only.
+- An extension, shortening or change of deadline uses only end_date.
+- Otherwise moving the start or delaying the phase moves BOTH dates. Use only
+  shift with the new start or relative offset. Keep start_date and end_date null.
+  "Démarrer le 5 mai. On garde la même durée." means shift to 5 May.
+  This includes delaying delivery ("décale la livraison") and shifts with new staffing.
+A statement preserving ANOTHER phase or the contract never fixes this phase's end.
+Use DateMention for a target day and month. Never convert a target date to an offset.
 For any relative change use Offset, even in start_date or end_date. Copy the
 count and unit including adjacent direction words. Never compute the new date.
 Keep the original days, weeks or months. Always use a POSITIVE amount. Choose direction

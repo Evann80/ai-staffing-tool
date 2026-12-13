@@ -4,7 +4,7 @@ Run `uv run --locked pytest -v -s evals/orvane.py` from backend with a configure
 Five billable calls write only audit metadata. To compare models on changes alone,
 set MISTRAL_PLAN_MODEL to a dated model ID and select `-k change` (three calls).
 
-Run ten additional date cases in isolation (ten calls):
+Run twelve additional date cases in isolation (twelve calls):
     ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k test_date
 """
 
@@ -198,6 +198,17 @@ def test_date_intake(period: str, start: str, end: str) -> None:
             [(10, "start_date", "2027-03-01", "2027-03-15")],
         ),
         (
+            "Repousse le début de la livraison au 22 mars. La date de fin reste inchangée.",
+            [(10, "start_date", "2027-03-01", "2027-03-22")],
+        ),
+        (
+            "Change scoping to 8–19 February 2027. Keep delivery as agreed.",
+            [
+                (11, "start_date", "2027-02-01", "2027-02-08"),
+                (11, "end_date", "2027-02-26", "2027-02-19"),
+            ],
+        ),
+        (
             (
                 "El trabajo previo se queda como estaba. Para la entrega necesitamos ahora tres "
                 "personas a partir del 1 de marzo del año que viene, con la misma duración."
@@ -209,7 +220,16 @@ def test_date_intake(period: str, start: str, end: str) -> None:
             ],
         ),
     ],
-    ids=["later", "earlier", "shift", "extension", "fixed-deadline", "same-duration-and-headcount"],
+    ids=[
+        "later",
+        "earlier",
+        "shift",
+        "extension",
+        "fixed-deadline",
+        "fixed-deadline-separate-sentence",
+        "new-scoping-range",
+        "same-duration-and-headcount",
+    ],
 )
 def test_date_changes(
     english_plan: RequestDetail, message: str, expected: list[tuple[int, str, str, str]]
