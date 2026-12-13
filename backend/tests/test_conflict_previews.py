@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg import Connection
 
-from app import planning, suggestions
+from app import matching, planning, suggestions
 from app.api.main import app
 
 manager = TestClient(app, headers={"X-User-Id": "1"})
@@ -220,3 +220,45 @@ def test_interrupted_search_cannot_be_applied_or_overwrite_a_retry(database, pil
     worker(*delayed.call_args.args)
     assert manager.get(path).json() == refreshed
     assert manager.post(apply, json={}).status_code == 409
+
+
+@pytest.mark.parametrize("action", ["apply", "retry"])
+def test_cancelling_a_competing_request_cannot_validate_an_obsolete_fix(
+    database, pilot, monkeypatch, action
+):
+    extend(pilot)
+    path = pilot + "/conflict-fix"
+    fix = manager.get(path).json()
+    cover = fix["changes"][1]["person"]["person_id"]
+    # Kalvero already occupies Oliver. Reserve his suggested replacement there too.
+    rid, line = database.execute(
+        """SELECT request_id, line_id FROM request_lines JOIN staffing_requests USING(request_id)
+           WHERE title LIKE 'Kalvero%' AND label='Architecture review'"""
+    ).fetchone()
+    competing = f"/api/requests/{rid}"
+    check = f"/api/lines/{line}/people/{cover}"
+    fit = manager.get(check + "?include_remote=true").json()
+    review = {"include_remote": True, "event_id": fit["event_id"]}
+    assert manager.post(check + "/propose", json=review).status_code == 200
+    event = manager.get(competing).json()["events"][-1]
+    assert manager.post(competing + "/confirm", json={"event_id": event["event_id"]}).is_success
+    assert manager.get(path).json() == "stale"
+    before = manager.get(pilot).json()
+    assert before["conflicts"]
+
+    # Cancellation releases both people between the two checks. There was never
+    # a point when Oliver still needed cover and the replacement was available.
+    can_replace = matching.can_replace
+
+    def cancel_then_check(*args, **kwargs):
+        """Cancel Kalvero after the conflict read, before checking the replacement."""
+        assert manager.post(competing + "/cancel", json={}).is_success
+        return can_replace(*args, **kwargs)
+
+    monkeypatch.setattr(matching, "can_replace", cancel_then_check)
+    target = f"/api/proposals/{fix['proposal_id']}/apply" if action == "apply" else path
+    assert manager.post(target, json={}).status_code == 409
+    after = manager.get(pilot).json()
+    assert not after["conflicts"]
+    assert after["events"] == before["events"]
+    assert after["lines"] == before["lines"]

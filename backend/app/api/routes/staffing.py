@@ -196,8 +196,7 @@ def get_conflict_fix(request_id: int, user_id: UserId) -> suggestions.FixPreview
     Raises:
         HTTPException: If the caller cannot review this request.
     """
-    with db.connect() as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+    with suggestions.fix_snapshot() as conn:
         access.request_role(conn, user_id, request_id, "staffing_manager")
         return suggestions.latest_fix(conn, request_id, user_id)
 

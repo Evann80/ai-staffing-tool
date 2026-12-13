@@ -2,6 +2,8 @@
 
 import logging
 from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Literal
 
 from fastapi import BackgroundTasks, HTTPException
@@ -213,11 +215,26 @@ def latest(conn: Connection, line_id: int, user_id: int) -> s.StaffingOptions | 
 FixPreview = s.ConflictFixDraft | Literal["generating", "failed", "unavailable", "stale"] | None
 
 
+@contextmanager
+def fix_snapshot() -> Iterator[Connection]:
+    """Read the conflict and the replacement's capacity at the same instant.
+
+    On writes, open this snapshot after locking the reviewed request. Its version
+    is then stable, but a different request could still release both people.
+
+    Yields:
+        A read-only connection for all checks on one replacement.
+    """
+    with db.connect() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        yield conn
+
+
 def fix_is_current(conn: Connection, request_id: int, payload: dict) -> bool:
     """Check that the original conflict and its proposed cover are still valid.
 
     Args:
-        conn: Connection reading the current commitments.
+        conn: Snapshot shared by the conflict and capacity checks.
         request_id: Request whose event version has already been checked.
         payload: Saved fix or an unfinished preview.
 
@@ -287,27 +304,28 @@ def retry_fix(conn: Connection, request_id: int, user_id: int) -> s.ConflictFixD
         HTTPException: If a search is pending or the conflict cannot be covered.
     """
     flow.lock_request(conn, request_id)
-    current = latest_fix(conn, request_id, user_id)
-    if isinstance(current, s.ConflictFixDraft):
-        return current
-    if current == "generating":
-        raise HTTPException(409, "A replacement is already being prepared.")
+    with fix_snapshot() as snapshot:
+        current = latest_fix(snapshot, request_id, user_id)
+        if isinstance(current, s.ConflictFixDraft):
+            return current
+        if current == "generating":
+            raise HTTPException(409, "A replacement is already being prepared.")
 
-    version = flow.version(conn, request_id)
-    # Share the calculation, never the id a manager can approve or dismiss.
-    other = conn.execute(
-        """SELECT payload FROM proposals
-           WHERE request_id=%s AND event_id=%s AND kind='fix' AND status='pending'
-             AND user_id<>%s AND payload ? 'conflict'
-           ORDER BY proposal_id DESC LIMIT 1""",
-        (request_id, version, user_id),
-    ).fetchone()
-    if other and fix_is_current(conn, request_id, other[0]):
-        payload = other[0]
-    else:
-        payload = planning.propose_fix(conn, requests_data.detail(conn, request_id))
-        if not fix_is_current(conn, request_id, payload):
-            raise HTTPException(409, "Availability changed. Review the current conflict.")
+        version = flow.version(snapshot, request_id)
+        # Share the calculation, never the id a manager can approve or dismiss.
+        other = snapshot.execute(
+            """SELECT payload FROM proposals
+               WHERE request_id=%s AND event_id=%s AND kind='fix' AND status='pending'
+                 AND user_id<>%s AND payload ? 'conflict'
+               ORDER BY proposal_id DESC LIMIT 1""",
+            (request_id, version, user_id),
+        ).fetchone()
+        if other and fix_is_current(snapshot, request_id, other[0]):
+            payload = other[0]
+        else:
+            payload = planning.propose_fix(snapshot, requests_data.detail(snapshot, request_id))
+            if not fix_is_current(snapshot, request_id, payload):
+                raise HTTPException(409, "Availability changed. Review the current conflict.")
 
     conn.execute(
         """UPDATE proposals SET status='rejected'

@@ -85,8 +85,12 @@ def propose_team(
     Raises:
         HTTPException: 422 for an unknown option or 409 for an empty or outdated team.
     """
-    if kind == "fix" and not suggestions.fix_is_current(conn, request_id, payload):
-        raise HTTPException(409, "This fix is no longer available. Review the current conflict.")
+    if kind == "fix":
+        with suggestions.fix_snapshot() as snapshot:
+            if not suggestions.fix_is_current(snapshot, request_id, payload):
+                raise HTTPException(
+                    409, "This fix is no longer available. Review the current conflict."
+                )
     line_id = payload["line_id"]
     summary = "Proposed a replacement for the conflicting dates"
     if kind == "options":
