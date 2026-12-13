@@ -2,6 +2,7 @@
 
 import psycopg
 from fastapi import HTTPException
+from pydantic import Field
 
 from app.ai.client import Output, completion
 from app.api import schemas as s
@@ -10,10 +11,13 @@ RECOMMEND = """Choose one existing option key for the specified line of this pro
 Consider coverage, continuity and handovers. Prefer relevant project experience when
 coverage is comparable. Use only professional experience in the supplied biographies.
 Do not infer skills from names or treat absence of evidence as a lack of ability.
-Write a concise rationale explaining the trade-off in at most two sentences.
 Support each experience claim with an exact contiguous quote copied from that person's
 bio, including original case and punctuation. Cite only people assigned to your chosen
 option. If no relevant experience is documented, return empty evidence and state the gap.
+After selecting evidence, write the rationale in English in at most two sentences.
+Explain the coverage or continuity trade-off and the specific work each cited person
+did. Attribute each example separately. Focus on project tasks. Omit locations and
+language skills, which are handled by the staffing filters.
 Never change assignments, coverage or short_days. Do not invent other options.
 """
 
@@ -29,8 +33,8 @@ class Choice(Output):
     """The model may explain a choice, but cannot supply assignments or scores."""
 
     key: str
-    rationale: str
     evidence: list[Quote]
+    rationale: str = Field(description="Explain the choice in English using the cited work.")
 
 
 def _explain(option: s.StaffingOption, choice: Choice, bios: dict[int, str]) -> s.StaffingOption:

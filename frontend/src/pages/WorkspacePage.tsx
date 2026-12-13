@@ -1,7 +1,7 @@
 import { useApi } from "../layout/useApi";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { api } from "../api";
+import { api, ConflictError } from "../api";
 import type { Conflict, Region, RequestDetail } from "../types";
 import { Assignments } from "./workspace/Assignments";
 import { Failure, link, messageOf } from "./workspace/common";
@@ -24,19 +24,19 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const [selected, setSelected] = useState<number>();
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState("");
+  const [saveError, setSaveError] = useState<{ message: string; optionLine?: number }>();
   const [notice, setNotice] = useState("");
 
   function reload() {
     setConflict(null);
-    setSaveError("");
+    setSaveError(undefined);
     setNotice("");
     refresh();
   }
 
-  async function save(path: string, body: unknown, message: string) {
+  async function save(path: string, body: unknown, message: string, optionLine?: number) {
     setSaving(true);
-    setSaveError("");
+    setSaveError(undefined);
     setNotice("");
     try {
       await api(userId, path, body);
@@ -44,7 +44,8 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
       reload();
       setNotice(message);
     } catch (error) {
-      setSaveError(messageOf(error));
+      if (error instanceof ConflictError) reload();
+      setSaveError({ message: messageOf(error), optionLine });
     } finally {
       setSaving(false);
       window.scrollTo(0, 0);
@@ -78,7 +79,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const header = (
     <div className="min-w-0 space-y-5">
       <RequestHeader request={request} today={today} change={change} refresh={reload} />
-      {saveError && <Failure error={saveError} />}
+      {saveError && <Failure error={saveError.message} />}
       {saving && <p role="status">Saving…</p>}
       {notice && <p className="rounded-xl bg-confirmed-bg px-4 py-3 text-confirmed" role="status">{notice}</p>}
     </div>
@@ -98,7 +99,9 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
           />
           {line ? <Matching
             key={line.line_id}
-            {...actions}
+            userId={userId}
+            save={(path, body, message) => save(path, body, message, line.line_id)}
+            clearProposalError={saveError?.optionLine === line.line_id ? () => setSaveError(undefined) : undefined}
             line={line}
             region={region?.name ?? line.region_code ?? "Region pending"}
             awaitingInfo={request.status === "needs_info"}
