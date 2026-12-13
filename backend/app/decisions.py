@@ -51,6 +51,10 @@ def decide(
         if kind == "plan":
             status = planning.change_plan(conn, request_id, user_id, payload)
         else:
+            if status not in {"ready_to_staff", "proposed", "confirmed"}:
+                raise HTTPException(
+                    409, "Complete the outstanding information before proposing a team."
+                )
             propose_team(conn, request_id, user_id, kind, payload, option_key)
             status = "proposed"
     outcome = "applied" if apply else "rejected"
@@ -81,6 +85,12 @@ def propose_team(
     Raises:
         HTTPException: 422 for an unknown option or 409 for an empty or outdated team.
     """
+    if kind == "fix":
+        with suggestions.fix_snapshot() as snapshot:
+            if not suggestions.fix_is_current(snapshot, request_id, payload):
+                raise HTTPException(
+                    409, "This fix is no longer available. Review the current conflict."
+                )
     line_id = payload["line_id"]
     summary = "Proposed a replacement for the conflicting dates"
     if kind == "options":

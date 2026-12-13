@@ -1298,6 +1298,80 @@
       }
     },
     "/api/requests/{request_id}/conflict-fix": {
+      "get": {
+        "tags": [
+          "staffing"
+        ],
+        "summary": "Get Conflict Fix",
+        "description": "Read the current replacement without running a new search.\n\nArgs:\n    request_id: Request under review.\n    user_id: Staffing manager reviewing the conflict.\n\nReturns:\n    A checked replacement, a preparation state, or null if no preview is pending.\n\nRaises:\n    HTTPException: If the caller cannot review this request.",
+        "operationId": "get_conflict_fix_api_requests__request_id__conflict_fix_get",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictFixDraft"
+                    },
+                    {
+                      "enum": [
+                        "generating",
+                        "failed",
+                        "unavailable",
+                        "stale"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Conflict Fix Api Requests  Request Id  Conflict Fix Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "staffing"

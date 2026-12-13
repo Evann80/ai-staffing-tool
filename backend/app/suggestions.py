@@ -1,13 +1,16 @@
-"""Prepare versioned staffing options for managers without reserving anyone."""
+"""Prepare versioned teams and conflict fixes without reserving anyone."""
 
 import logging
 from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Literal
 
 from fastapi import BackgroundTasks, HTTPException
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from app import ai, db, flow, matching, requests_data
+from app import ai, db, flow, matching, planning, requests_data
 from app.api import schemas as s
 
 logger = logging.getLogger(__name__)
@@ -43,51 +46,75 @@ def build(
 def schedule(
     conn: Connection, tasks: BackgroundTasks, result: s.RequestStatusChange | s.ProposalOutcome
 ) -> None:
-    """Create manager-owned previews and schedule one calculation per unstaffed line.
+    """Schedule shared previews for the first conflict and complete, unstaffed lines.
 
-    A staged team changes the request version and the capacity available to sibling
-    lines. Only prepare the remaining needs, using the new version.
+    Each proposed team changes the request version. Handle the first remaining
+    conflict before starting any slower recommendations on unstaffed lines.
 
     Args:
         conn: Transaction recording the event that triggered the suggestions.
         tasks: FastAPI tasks run after the transaction commits and the response is sent.
         result: Outcome of submission, clarification or proposal approval.
     """
-    if result.status not in {"ready_to_staff", "proposed"}:
+    if result.status not in {"needs_info", "ready_to_staff", "proposed"}:
         return
     rid = result.request_id
-    version = flow.version(conn, rid)
+    request = requests_data.detail(conn, rid)
+    event = max(request.events, key=lambda item: item.event_id)
+    # Discussion advances the version, but only field edits warrant a new ranking.
+    if request.pending_question or (event.type == "question_answered" and not event.diff):
+        return
+    if request.conflicts:
+        rows = conn.execute(
+            """INSERT INTO proposals(request_id, user_id, kind, event_id, payload)
+               SELECT %s, user_id, 'fix', %s,
+                      jsonb_build_object('generating_until', now() + interval '1 minute')
+               FROM users WHERE role='staffing_manager'
+               RETURNING proposal_id""",
+            (rid, event.event_id),
+        )
+        ids = [row[0] for row in rows]
+        if ids:
+            tasks.add_task(_prepare, rid, event.event_id, None, ids)
+    line_ids = [
+        line.line_id for line in request.lines if not line.missing_fields and not line.assignments
+    ]
+    if not line_ids:
+        return
     rows = conn.execute(
         """INSERT INTO proposals(request_id, user_id, kind, event_id, payload)
            SELECT request_id, user_id, 'options', %s,
                   jsonb_build_object('line_id', line_id, 'options', '[]'::jsonb,
                                      'generating_until', now() + interval '1 minute')
            FROM request_lines CROSS JOIN users
-           WHERE request_id=%s AND role='staffing_manager'
-             AND NOT EXISTS (SELECT FROM assignments a WHERE a.line_id=request_lines.line_id
-                             AND a.status IN ('confirmed', 'proposed'))
+           WHERE line_id=ANY(%s) AND role='staffing_manager'
            ORDER BY line_id
            RETURNING (payload->>'line_id')::int, proposal_id""",
-        (version, rid),
+        (event.event_id, line_ids),
     )
     previews = defaultdict(list)
     for line_id, proposal_id in rows:
         previews[line_id].append(proposal_id)
     for line_id, ids in previews.items():
-        tasks.add_task(_prepare, rid, version, line_id, ids)
+        tasks.add_task(_prepare, rid, event.event_id, line_id, ids)
 
 
-def _prepare(request_id: int, version: int, line_id: int, ids: list[int]) -> None:
-    """Fill one line's previews without holding a transaction during inference.
+def _prepare(request_id: int, version: int, line_id: int | None, ids: list[int]) -> None:
+    """Fill a shared preview without holding a transaction during inference.
 
     Args:
         request_id: Committed request.
         version: Triggering event, checked before and after generation.
-        line_id: Need shared by all reviewers.
+        line_id: Line for staffing options, or None for the request's first conflict.
         ids: One pending proposal per manager.
     """
     try:
         with db.connect() as conn:
+            if line_id is None:
+                _prepare_fix(conn, request_id, version, ids)
+                return
+
+            # Team recommendations can wait on a model. Keep those outside a transaction.
             conn.autocommit = True
             if flow.version(conn, request_id) != version:
                 return
@@ -95,27 +122,70 @@ def _prepare(request_id: int, version: int, line_id: int, ids: list[int]) -> Non
             try:
                 payload = build(conn, request, line_id, include_remote=False, recommend=True)
             except HTTPException as exc:
-                # A complete line may still have no working days.
                 if exc.status_code != 422:
                     raise
+                # A complete line may still have no working days.
                 payload = {"line_id": line_id, "options": [], "ai": None}
+            _publish(conn, request_id, ids, payload)
     except Exception:
         # Starlette stops subsequent tasks on unhandled errors. Keep other lines independent.
-        logger.exception("Could not prepare staffing options for line %s", line_id)
+        logger.exception("Could not prepare suggestions for request %s", request_id)
         payload = {"line_id": line_id, "options": [], "ai": None, "issue": "failed"}
+        try:
+            # A failed query may have invalidated the original connection.
+            with db.connect() as conn:
+                _publish(conn, request_id, ids, payload)
+        except Exception:
+            # If even this write fails, the stored deadline still frees the manager to retry.
+            logger.exception("Could not save suggestions for request %s", request_id)
 
-    # A failed query may have invalidated the original connection.
+
+def _prepare_fix(conn: Connection, request_id: int, version: int, ids: list[int]) -> None:
+    """Hold the same request lock as manual retries through search and publication.
+
+    Args:
+        conn: Transaction for the deterministic search.
+        request_id: Request whose first conflict needs cover.
+        version: Event that scheduled this search.
+        ids: Original pending previews, which may have expired or been replaced.
+    """
+    flow.lock_request(conn, request_id)
+    if flow.version(conn, request_id) != version:
+        return
+    active = conn.execute(
+        """SELECT 1 FROM proposals WHERE proposal_id=ANY(%s) AND status='pending'
+             AND (payload->>'generating_until')::timestamptz > statement_timestamp()
+           LIMIT 1""",
+        (ids,),
+    ).fetchone()
+    if not active:
+        return
+
+    request = requests_data.detail(conn, request_id)
     try:
-        with db.connect() as conn:
-            conn.execute(
-                """UPDATE proposals SET payload=%s
-                   WHERE proposal_id=ANY(%s) AND status='pending'
-                     AND event_id=(SELECT max(event_id) FROM request_events WHERE request_id=%s)""",
-                (Jsonb(payload), ids, request_id),
-            )
-    except Exception:
-        # If even this write fails, the stored deadline still frees the manager to retry.
-        logger.exception("Could not save staffing options for line %s", line_id)
+        payload = planning.propose_fix(conn, request) if request.conflicts else {"issue": "stale"}
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        payload = {"issue": "unavailable"}
+    _publish(conn, request_id, ids, payload)
+
+
+def _publish(conn: Connection, request_id: int, ids: list[int], payload: dict) -> None:
+    """Fill only the pending previews for the current request version.
+
+    Args:
+        conn: Connection publishing the calculation or its failure.
+        request_id: Request that triggered the task.
+        ids: Proposals originally scheduled for the managers.
+        payload: Shared result of the background task.
+    """
+    conn.execute(
+        """UPDATE proposals SET payload=%s
+           WHERE proposal_id=ANY(%s) AND status='pending' AND payload ? 'generating_until'
+             AND event_id=(SELECT max(event_id) FROM request_events WHERE request_id=%s)""",
+        (Jsonb(payload), ids, request_id),
+    )
 
 
 def is_current(conn: Connection, payload: dict) -> bool:
@@ -178,3 +248,128 @@ def latest(conn: Connection, line_id: int, user_id: int) -> s.StaffingOptions | 
         options=payload["options"],
         issue=payload.get("issue"),
     )
+
+
+FixPreview = s.ConflictFixDraft | Literal["generating", "failed", "unavailable", "stale"] | None
+
+
+@contextmanager
+def fix_snapshot() -> Iterator[Connection]:
+    """Read the conflict and the replacement's capacity at the same instant.
+
+    On writes, open this snapshot after locking the reviewed request. Its version
+    is then stable, but a different request could still release both people.
+
+    Yields:
+        A read-only connection for all checks on one replacement.
+    """
+    with db.connect() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        yield conn
+
+
+def fix_is_current(conn: Connection, request_id: int, payload: dict) -> bool:
+    """Check that the original conflict and its proposed cover are still valid.
+
+    Args:
+        conn: Snapshot shared by the conflict and capacity checks.
+        request_id: Request whose event version has already been checked.
+        payload: Saved fix or an unfinished preview.
+
+    Returns:
+        Whether the fix still covers the first conflict on the reviewed request.
+    """
+    if not payload.get("conflict"):
+        return False
+    conflicts = flow.conflicts(conn, request_id)
+    if not conflicts or conflicts[0].model_dump(mode="json") != payload["conflict"]:
+        return False
+    gap = conflicts[0]
+    replacement = next(c for c in payload["changes"] if c["action"] == "add")
+    return matching.can_replace(
+        conn,
+        payload["line_id"],
+        replacement["person"]["person_id"],
+        gap.start_date,
+        gap.end_date,
+        replacement["fte"],
+    )
+
+
+def latest_fix(conn: Connection, request_id: int, user_id: int) -> FixPreview:
+    """Read the manager's saved fix without starting another search.
+
+    Args:
+        conn: Authorized workspace connection.
+        request_id: Request with a proposed team.
+        user_id: Manager reviewing the suggestion.
+
+    Returns:
+        A verified fix, its preparation state, or None after dismissal or a version change.
+    """
+    row = conn.execute(
+        """SELECT proposal_id, payload, (payload->>'generating_until')::timestamptz > now()
+           FROM proposals p WHERE request_id=%s AND user_id=%s AND kind='fix'
+             AND status='pending'
+             AND event_id=(SELECT max(event_id) FROM request_events WHERE request_id=p.request_id)
+           ORDER BY proposal_id DESC LIMIT 1""",
+        (request_id, user_id),
+    ).fetchone()
+    if not row:
+        return None
+    pid, payload, waiting = row
+    if "generating_until" in payload:
+        return "generating" if waiting else "failed"
+    if payload.get("issue"):
+        return payload["issue"]
+    if not fix_is_current(conn, request_id, payload):
+        return "stale"
+    return s.ConflictFixDraft(proposal_id=pid, ai=None, **payload)
+
+
+def retry_fix(conn: Connection, request_id: int, user_id: int) -> s.ConflictFixDraft:
+    """Serialize retries and reuse a valid result from another reviewer.
+
+    Args:
+        conn: Authorized workspace transaction.
+        request_id: Request whose first conflict needs cover.
+        user_id: Manager requesting a new review after failure or dismissal.
+
+    Returns:
+        A verified suggestion with a proposal id owned by this manager.
+
+    Raises:
+        HTTPException: If a search is pending or the conflict cannot be covered.
+    """
+    # A queued retry would repeat the search if the first manager found no cover.
+    flow.lock_request(conn, request_id, wait=False)
+    with fix_snapshot() as snapshot:
+        current = latest_fix(snapshot, request_id, user_id)
+        if isinstance(current, s.ConflictFixDraft):
+            return current
+        if current == "generating":
+            raise HTTPException(409, "A replacement is already being prepared.")
+
+        version = flow.version(snapshot, request_id)
+        # Share the calculation, never the id a manager can approve or dismiss.
+        other = snapshot.execute(
+            """SELECT payload FROM proposals
+               WHERE request_id=%s AND event_id=%s AND kind='fix' AND status='pending'
+                 AND user_id<>%s AND payload ? 'conflict'
+               ORDER BY proposal_id DESC LIMIT 1""",
+            (request_id, version, user_id),
+        ).fetchone()
+        if other and fix_is_current(snapshot, request_id, other[0]):
+            payload = other[0]
+        else:
+            payload = planning.propose_fix(snapshot, requests_data.detail(snapshot, request_id))
+            if not fix_is_current(snapshot, request_id, payload):
+                raise HTTPException(409, "Availability changed. Review the current conflict.")
+
+    conn.execute(
+        """UPDATE proposals SET status='rejected'
+           WHERE request_id=%s AND user_id=%s AND kind='fix' AND status='pending'""",
+        (request_id, user_id),
+    )
+    pid = flow.save(conn, request_id, user_id, "fix", payload, version)
+    return s.ConflictFixDraft(proposal_id=pid, ai=None, **payload)

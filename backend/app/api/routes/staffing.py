@@ -4,7 +4,7 @@ from datetime import date
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 
-from app import access, db, decisions, flow, matching, planning, requests_data, suggestions
+from app import access, db, decisions, flow, matching, requests_data, suggestions
 from app.api import schemas as s
 from app.api.identity import UserId
 
@@ -185,6 +185,25 @@ def confirm_request(
         return decisions.confirm(conn, request_id, user_id, body.event_id)
 
 
+@router.get("/requests/{request_id}/conflict-fix")
+def get_conflict_fix(request_id: int, user_id: UserId) -> suggestions.FixPreview:
+    """Read the current replacement without running a new search.
+
+    Args:
+        request_id: Request under review.
+        user_id: Staffing manager reviewing the conflict.
+
+    Returns:
+        A checked replacement, a preparation state, or null if no preview is pending.
+
+    Raises:
+        HTTPException: If the caller cannot review this request.
+    """
+    with suggestions.fix_snapshot() as conn:
+        access.request_role(conn, user_id, request_id, "staffing_manager")
+        return suggestions.latest_fix(conn, request_id, user_id)
+
+
 @router.post("/requests/{request_id}/conflict-fix")
 def draft_conflict_fix(request_id: int, user_id: UserId) -> s.ConflictFixDraft:
     """Prepare a replacement for the first conflicting period.
@@ -202,10 +221,7 @@ def draft_conflict_fix(request_id: int, user_id: UserId) -> s.ConflictFixDraft:
     """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "staffing_manager")
-        version = flow.version(conn, request_id)
-        payload = planning.propose_fix(conn, requests_data.detail(conn, request_id))
-        pid = flow.save(conn, request_id, user_id, "fix", payload, version)
-        return s.ConflictFixDraft(proposal_id=pid, ai=None, **payload)
+        return suggestions.retry_fix(conn, request_id, user_id)
 
 
 @router.post("/proposals/{proposal_id}/apply")

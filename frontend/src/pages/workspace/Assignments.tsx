@@ -1,8 +1,10 @@
+import { useEffect } from "react";
+import { useApi } from "../../layout/useApi";
 import { Avatar } from "../../layout/icons";
 import type { Conflict, ConflictFixDraft, LineAssignment, RequestDetail } from "../../types";
 import {
-  type Actions, AiBadge, card, Failure, heading, label, link, period,
-  primary, secondary, table, tableHeader, useDraft,
+  type Actions, card, Failure, heading, label, link, period,
+  primary, secondary, table, tableHeader,
 } from "./common";
 import { Person } from "./Person";
 
@@ -11,13 +13,30 @@ type Props = Actions & {
   seeCandidates: (lineId: number, conflict: Conflict) => void;
 };
 
-function SuggestedFix({ userId, request, save }: Omit<Props, "seeCandidates">) {
-  const { data, error, loading, generate } = useDraft<ConflictFixDraft>(
-    userId, `/requests/${request.request_id}/conflict-fix`,
-  );
+const fixIssues = {
+  unavailable: "No single replacement covers these dates. Compare candidates below or retry when availability changes.",
+  stale: "Availability changed. Search again to check who can cover these dates.",
+  failed: "The replacement search was interrupted. Try again.",
+};
 
-  // The replacement endpoint addresses only the first outstanding conflict.
+type FixPreview = ConflictFixDraft | "generating" | keyof typeof fixIssues | null;
+
+function SuggestedFix({ userId, request, save }: Omit<Props, "seeCandidates">) {
+  const path = `/requests/${request.request_id}/conflict-fix`;
+  const { data: preview, error, loading, retry } = useApi<FixPreview>(userId, path);
+  useEffect(() => {
+    if (preview !== "generating") return;
+    const timer = window.setTimeout(retry, 1000);
+    return () => window.clearTimeout(timer);
+  }, [preview, retry]);
+
+  // A second manager may have resolved the first conflict between the two reads.
   const conflict = request.conflicts[0];
+  const draft = typeof preview === "object" ? preview : null;
+  const gap = draft?.changes.find((change) => change.action === "end");
+  const data = gap && gap.assignment_id === conflict.assignment_id &&
+    gap.start_date === conflict.start_date && gap.end_date === conflict.end_date ? draft : null;
+  const issue = typeof preview === "string" && preview !== "generating" ? fixIssues[preview] : null;
   const reason = conflict.conflicting_request_title === "Time off" && conflict.conflicting_request_id == null
     ? "is on leave" : conflict.conflicting_request_id == null ? "is unavailable" : "is double-booked";
   const replacement = data?.changes.find((change) => change.action === "add");
@@ -34,17 +53,19 @@ function SuggestedFix({ userId, request, save }: Omit<Props, "seeCandidates">) {
             {request.conflicts.length > 1 && ` ${request.conflicts.length - 1} more to review below.`}
           </p>
         </div>
-        <button className={data ? link : primary} disabled={loading} onClick={generate}>
-          {loading ? "Checking replacements…" : data ? "Refresh fix" : "Suggest a fix"}
-        </button>
+        {(loading || preview === "generating") && <span role="status">Checking replacements…</span>}
+        {(issue || preview === null) && (
+          <button className={primary} onClick={() => save(path, {}, "Replacement found. Review the suggested fix.")}>
+            {issue ? "Retry search" : "Suggest a fix"}
+          </button>
+        )}
       </div>
-      {error && <Failure error={error} />}
+      {error && <Failure error={error} retry={retry} />}
+      {issue && <p role="status" className="text-sm">{issue}</p>}
+      {draft && !data && <p role="status">The conflict changed. Refresh the request to review it.</p>}
       {data && (
         <div className="surface space-y-3 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {replacement && <h3 className="font-semibold">{replacement.person.full_name} can cover {period(replacement, true)}</h3>}
-            {data.ai && <AiBadge ai={data.ai} />}
-          </div>
+          {replacement && <h3 className="font-semibold">{replacement.person.full_name} can cover {period(replacement, true)}</h3>}
           <ul className="space-y-1.5 text-sm">
             {data.changes.map((change, index) => (
               <li key={index}>
@@ -53,12 +74,10 @@ function SuggestedFix({ userId, request, save }: Omit<Props, "seeCandidates">) {
               </li>
             ))}
           </ul>
-          {!data.changes.length && <p>No fix available. Review candidates for the affected dates.</p>}
           <p className="text-ink-soft">{data.rationale}</p>
           <div className="flex flex-wrap items-center gap-3">
             <button
               className={primary}
-              disabled={!data.changes.length}
               onClick={() => save(`/proposals/${data.proposal_id}/apply`, {}, "Fix proposed. Review the assignments before confirming.")}
             >
               Propose this fix
