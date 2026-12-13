@@ -80,6 +80,12 @@ Review the new dates, 15 to 26 March. Staffstral accepts multilingual briefs and
 - The backend checks that evidence belongs to the source, restricts IDs to the supplied catalog or request and checks numeric consistency. For skills, the model cites both the term and its surrounding clause. If the model changes an inflection, the reviewer sees the longer verbatim excerpt from the same phase. Each date has its own citation and an optional year. [Calendar rules](backend/app/request_dates.py) resolve missing years, including ranges across New Year. Python computes allocations and shifts from the stated units. Unquantified part time stays open.
 - An exact quote proves where the text came from. Its meaning still depends on the model, especially for numbers in words and implicit headcounts. Review the draft before submission. An unsupported date stays empty at intake and blocks an attempted date edit.
 
+### How dates are calculated
+
+Mistral extracts the original count and unit. Python calculates inclusive dates. For two calendar months starting on March 1, the last day is April 30. Starting on March 8 gives May 7. If the next month has no matching day, a one-month request starting on January 31 runs through the last day of February. Month ends can fall on weekends. For a staffing request expressed in whole weeks starting on a Monday, the last day is Friday.
+
+For changes, Mistral also indicates **earlier** or **later**. A shift moves the start and preserves the elapsed days between the two dates. An extension changes only the end. Moving one calendar month clips a date to the last available day if needed. Review both dates and the affected phase before applying the proposal.
+
 ## How decisions work
 
 - **Intake.** Mistral Chat Completions returns typed drafts. Python checks catalog IDs, source excerpts and required fields. Relative plan changes are computed from stored dates. The user reviews a field-level diff before applying a change.
@@ -117,6 +123,12 @@ The tests compare staffing facts and check that citations appear verbatim in the
 
 ```bash
 (cd backend && uv run --locked --group eval pytest -v -s evals/orvane.py evals/multilingual.py)
+```
+
+For ten additional billable checks covering months, weeks, compact ranges, shift direction, fixed deadlines and an approximate start, run the date cases separately.
+
+```bash
+(cd backend && ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k test_date)
 ```
 
 Start with [the cross-role integration tests](backend/tests/test_api_contract.py), [matching examples](backend/tests/test_matching.py), [model validation tests](backend/tests/test_ai.py) and [hand-calculated metrics](backend/tests/test_reporting.py). After changing the API contract, regenerate the OpenAPI snapshot and frontend types.

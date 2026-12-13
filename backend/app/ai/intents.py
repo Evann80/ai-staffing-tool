@@ -84,7 +84,7 @@ class DateMention(Output):
         if not quoted(quote, source):
             # A model may repeat the range's shared year on the first boundary.
             quote = re.sub(r",?\s+\d{4}$", "", quote)
-            if not quoted(quote, source):
+            if not quote.strip() or not re.search(rf"(?<!\d){re.escape(quote)}(?!\d)", source):
                 return None
         numbers = NUMBERS.findall(with_trailing_year(quote, source, last=last))
         if not self._consistent(numbers):
