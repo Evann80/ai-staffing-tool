@@ -10,9 +10,15 @@ from pydantic import Field
 from app.ai.client import Output
 from app.request_dates import CalendarDay
 
-# Match Unicode decimal digits only. Words and unit names are never parsed here.
+# Match Unicode decimal digits. The model interprets quantities written in words.
 NUMBERS = re.compile(r"\d+")
 QUANTITY = re.compile(r"\d+(?:[.,٫]\d+)?|[.,٫]\d+")
+# A slash can also be a date. Require a work unit immediately after the ratio.
+FTE_RATIO = re.compile(
+    r"(?:(?:à|at|a)\s+)?(\d+)\s*/\s*(\d+)(?:e|ème|ᵉ)?\s+"
+    r"(?:ETP|FTE|(?:du |de son |de leur )?temps|(?:of )?full[ -]time|(?:de )?jornada)",
+    re.IGNORECASE,
+)
 NUMERIC_DATE = re.compile(r"(?<!\d)(\d{1,4})\s*[-./]\s*(\d{1,2})(?:\s*[-./]\s*(\d{1,4}))?(?!\d)")
 YEAR_OFFSETS = {"previous": -1, "current": 0, "next": 1}
 
@@ -164,6 +170,8 @@ class Effort(Output):
             return None
         if self.unit != "percent" and any(symbol in self.quote for symbol in "%٪％"):
             return None
+        if self.unit == "fte" and "/" in self.quote:
+            return self._ratio()
         if not agrees_with_amount(self.quote, self.amount):
             return None
         if self.unit == "full_time":
@@ -187,6 +195,19 @@ class Effort(Output):
         if not rounded:
             raise ValueError("Allocation too small")
         return float(rounded)
+
+    def _ratio(self) -> float | None:
+        """Check a quoted share of full time, leaving a bare date like 1/5 unknown."""
+        match = FTE_RATIO.fullmatch(self.quote.strip())
+        if not match:
+            return None
+        numerator, denominator = Decimal(match[1]), Decimal(match[2])
+        if not 0 < numerator <= denominator:
+            return None
+        share = (numerator / denominator).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+        if not share or (self.amount is not None and share != Decimal(str(self.amount))):
+            return None
+        return float(share)
 
 
 class SkillMatch(Output):

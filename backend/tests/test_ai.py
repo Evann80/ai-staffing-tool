@@ -316,10 +316,29 @@ def test_duration_requires_its_own_amount_and_unit(conn, post, when, start, dura
         ("à mi-temps", None, "half_time", 0.5),
         ("3 jours par semaine", 3, "days_per_week", 0.6),
         ("0,6 ETP", 0.6, "fte", 0.6),
+        ("à 1/5e temps", 0.2, "fte", 0.2),
+        ("1/5e temps", None, "fte", 0.2),
+        ("2/5 FTE", None, "fte", 0.4),
+        ("2/3 de son temps", None, "fte", 0.667),
+        ("3/5 de jornada", None, "fte", 0.6),
+        ("20 %", 20, "percent", 0.2),
+        ("1 jour par semaine", 1, "days_per_week", 0.2),
         ("٦٠ ٪", 60, "percent", 0.6),
         ("60 %", 80, "percent", None),
         ("60 %", 60, "minutes", None),
         ("3 jours par semaine", 2, "days_per_week", None),
+        ("à temps partiel", 0.2, "part_time", None),
+        ("1/5e temps", 0.5, "fte", None),
+        ("1/5 FTE", 20, "percent", None),
+        ("1/5", 0.2, "fte", None),
+        ("du 1/5 au", 0.2, "fte", None),
+        ("1/5 à temps partiel", 0.2, "fte", None),
+        ("le 1/5/2027", 0.2, "fte", None),
+        ("1/5 minutes", 0.2, "fte", None),
+        ("1/0 FTE", None, "fte", None),
+        ("0/5 ETP", None, "fte", None),
+        ("3/2 FTE", None, "fte", None),
+        ("1/5 FTE or 80%", None, "fte", None),
     ],
 )
 @pytest.mark.usefixtures("missing_fields")
@@ -375,6 +394,23 @@ def edit(**changes) -> dict:
         "region_code": None,
         **changes,
     }
+
+
+def test_fraction_edit_uses_its_own_evidence_or_rejects_the_whole_change(conn, post, detail, audit):
+    text = "Pour la réalisation, passe à trois personnes à 2/5 de leur temps."
+    effort = {"amount": None, "unit": "fte", "quote": "2/5 de leur temps"}
+    change = edit(source_quote=text, headcount=3, effort=effort)
+    post.return_value = reply({"edits": [change]})
+    changes, _ = ai.plan_change(conn, detail, text, TODAY)
+    assert {c.field: c.after for c in changes} == {"headcount": "3", "fte": "0.4"}
+
+    for unsupported in ({"amount": 0.8}, {"quote": "1/5e temps"}):
+        post.return_value = reply({"edits": [dict(change, effort=effort | unsupported)]})
+        with pytest.raises(HTTPException) as error:
+            ai.plan_change(conn, detail, text, TODAY)
+        assert error.value.status_code == 422
+        assert audit.call_args.args[1][-1] is False
+    assert post.await_count == audit.call_count == 3
 
 
 def test_shift_moves_both_boundaries_and_leaves_scoping_alone(conn, post, detail, audit):

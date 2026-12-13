@@ -46,7 +46,12 @@ For effort per person, distinguish full_time, half_time and unquantified part_ti
 For these named units leave amount null. Unquantified part time never implies half time.
 Quote just the allocation, excluding dates and headcount. Keep the original amount and unit:
 60% means 60 percent, three days a week means 3 days_per_week, a one-hour workshop
-means 1 hours. Use fte only for explicitly stated FTE fractions.
+means 1 hours. For FTE, distinguish decimals from ratios written with a slash:
+"0.4 FTE" -> {"quote":"0.4 FTE","unit":"fte","amount":0.4}
+"1/5e temps" -> {"quote":"1/5e temps","unit":"fte","amount":null}
+For a slash ratio always include the work unit and never calculate its value.
+A date is never an allocation. If a ratio conflicts with another allocation on the
+same task for one person, return one line with effort=null. Never pick one value.
 Use only listed region codes. Remote means other staffing regions are explicitly acceptable.
 """
 
