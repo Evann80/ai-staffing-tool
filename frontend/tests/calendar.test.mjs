@@ -13,9 +13,10 @@ test("value month offers twelve first-of-month dates for the API", () => {
   const page = calendarPage("month", "2026-12-01");
   assert.equal(page.title, "2026");
   assert.equal(page.cells.length, 12);
-  assert.deepEqual(page.cells[0], { iso: "2026-01-01", label: "Jan" });
-  assert.deepEqual(page.cells.at(-1), { iso: "2026-12-01", label: "Dec" });
+  assert.deepEqual(page.cells[0], { iso: "2026-01-01", label: "January" });
+  assert.deepEqual(page.cells.at(-1), { iso: "2026-12-01", label: "December" });
   assert.ok(page.cells.every(({ iso }) => iso.endsWith("-01")));
+  assert.ok(page.cells.every(({ iso, label }) => monthLabel(iso) === `${label} 2026`));
 });
 
 test("day grids start on Monday and include leap days only in leap years", () => {

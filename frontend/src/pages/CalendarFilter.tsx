@@ -140,7 +140,7 @@ export default function CalendarFilter({ kind, value, onChange, field, min, requ
               <div key={iso} id={`${id}-${iso}`} role="option" aria-selected={value === iso} aria-disabled={iso < earliest} aria-label={display(iso)}
                 style={index === 0 ? { gridColumnStart: page.firstColumn } : undefined}
                 onClick={() => choose(iso)}
-                className={`grid cursor-pointer place-items-center rounded-lg aria-disabled:cursor-not-allowed aria-disabled:text-muted aria-disabled:line-through hover:bg-action-tint hover:text-action aria-selected:bg-action aria-selected:font-semibold aria-selected:text-white ${monthly ? "h-10" : "h-9"} ${cursor === iso ? "group-focus-visible:outline-2 group-focus-visible:outline-offset-1 group-focus-visible:outline-action" : ""}`}>
+                className={`grid cursor-pointer place-items-center rounded-lg aria-disabled:cursor-not-allowed aria-disabled:text-muted aria-disabled:line-through hover:bg-action-tint hover:text-action aria-selected:bg-action aria-selected:font-semibold aria-selected:text-white ${monthly ? "h-10 text-[13px]" : "h-9"} ${cursor === iso ? "group-focus-visible:outline-2 group-focus-visible:outline-offset-1 group-focus-visible:outline-action" : ""}`}>
                 {text}
               </div>
             ))}

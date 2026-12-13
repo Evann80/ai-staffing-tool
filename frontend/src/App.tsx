@@ -3,7 +3,7 @@ import { matchPath, Navigate, Route, Routes, useLocation, useNavigate } from "re
 import AppLayout from "./layout/AppLayout";
 import LoadError from "./layout/LoadError";
 import { useApi } from "./layout/useApi";
-import DashboardPage from "./pages/DashboardPage";
+import DashboardPage, { type ReportPeriod } from "./pages/DashboardPage";
 import NewRequestPage from "./pages/NewRequestPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import RequestDetailPage from "./pages/RequestDetailPage";
@@ -20,6 +20,8 @@ export default function App() {
   const meta = useApi<Meta>(0, "/meta");
   const users = useApi<User[]>(0, "/users");
   const [leadId, setLeadId] = useState(() => Number(sessionStorage.getItem(LEAD_KEY)));
+  // Keep the same reporting dates when switching roles to compare the effect of a booking.
+  const [period, setPeriod] = useState<ReportPeriod>();
   const { pathname } = useLocation();
   const navigate = useNavigate();
 
@@ -66,7 +68,7 @@ export default function App() {
         <Route path="requests/:id" element={<RequestDetailPage {...page} />} />
         <Route path="queue" element={<RequestsPage {...page} manager leads={roles.find((role) => role.id === "account_lead")?.accounts} />} />
         <Route path="queue/:id" element={<WorkspacePage {...page} />} />
-        <Route path="overview" element={<DashboardPage {...page} />} />
+        <Route path="overview" element={<DashboardPage {...page} period={period} setPeriod={setPeriod} />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

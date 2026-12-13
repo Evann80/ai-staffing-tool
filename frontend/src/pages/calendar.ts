@@ -1,7 +1,7 @@
 export type CalendarKind = "day" | "month";
 
 const fullMonth = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
-const shortMonth = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
+const monthName = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" });
 
 export function monthLabel(iso: string) {
   return fullMonth.format(new Date(iso));
@@ -32,7 +32,7 @@ export function calendarPage(kind: CalendarKind, cursor: string) {
     else date.setUTCDate(index + 1);
     return {
       iso: date.toISOString().slice(0, 10),
-      label: monthly ? shortMonth.format(date) : String(index + 1),
+      label: monthly ? monthName.format(date) : String(index + 1),
     };
   });
   return {

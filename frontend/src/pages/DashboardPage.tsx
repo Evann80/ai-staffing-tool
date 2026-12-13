@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Link, useLocation } from "react-router";
 import type { PeopleStaffed, ValuePerFte, UnfilledDemand, Kpis } from "../types";
 import { countLabel, formatDate } from "../layout/format";
 import LoadError from "../layout/LoadError";
@@ -119,23 +119,41 @@ function DemandCard({ data }: { data: UnfilledDemand }) {
   );
 }
 
-export default function DashboardPage({ userId, today }: { userId: number; today: string }) {
-  const [asOf, setAsOf] = useState(today);
-  const [month, setMonth] = useState(today.slice(0, 7) + "-01");
+export type ReportPeriod = { asOf: string; month: string };
+type Props = {
+  userId: number;
+  today: string;
+  period?: ReportPeriod;
+  setPeriod: (period?: ReportPeriod) => void;
+};
+
+export default function DashboardPage({ userId, today, period, setPeriod }: Props) {
+  const previous = useLocation().state?.fromRequest;
+  const requestId = previous?.match(/^\/(?:queue|requests)\/(\d+)/)?.[1];
+  const currentMonth = today.slice(0, 7) + "-01";
+  const { asOf, month } = period ?? { asOf: today, month: currentMonth };
   // The value month is independent. The API derives the demand month from as_of.
   const path = `/kpis?as_of=${asOf}&month=${month}`;
   const { data, loading, error, retry } = useApi<Kpis>(userId, path);
 
   return (
     <div className="flex flex-col gap-5">
+      {requestId && (
+        <Link to={previous} className="self-start text-sm text-muted hover:text-action">← Back to request #{requestId}</Link>
+      )}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="page-title">Staffing overview</h1>
-          <p className="mt-2 text-muted">Confirmed assignments only. Weekdays, Monday to Friday.</p>
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <p className="text-muted">Confirmed assignments only. Weekdays, Monday to Friday.</p>
+            {(asOf !== today || month !== currentMonth) && (
+              <button type="button" className="text-action-link" onClick={() => setPeriod()}>Reset dates</button>
+            )}
+          </div>
         </div>
         <div className="grid w-full gap-2.5 sm:w-auto sm:grid-cols-[auto_auto]">
-          <CalendarFilter kind="day" value={asOf} onChange={setAsOf} />
-          <CalendarFilter kind="month" value={month} onChange={setMonth} />
+          <CalendarFilter kind="day" value={asOf} onChange={(asOf) => setPeriod({ asOf, month })} />
+          <CalendarFilter kind="month" value={month} onChange={(month) => setPeriod({ asOf, month })} />
         </div>
       </div>
       {loading ? (

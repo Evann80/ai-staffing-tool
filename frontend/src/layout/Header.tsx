@@ -28,7 +28,7 @@ export default function Header({ meta, roles, current, onLeadChange, openCount, 
         </Link>
         <Link to={back} className="border-l border-line pl-4 text-sm text-muted hover:text-action sm:pl-5">
           {current.section}
-          {current.id === "staffing_manager" && openCount !== undefined && <span className="ml-2 font-mono text-xs">{openCount}</span>}
+          {current.id === "staffing_manager" && !requestId && openCount !== undefined && <span className="ml-2 font-mono text-xs">{openCount}</span>}
         </Link>
         <time dateTime={meta.today} className="ml-auto font-mono text-xs whitespace-nowrap text-muted max-sm:hidden">
           <span className="sr-only">As of </span>{formatDate(meta.today)}
@@ -60,7 +60,8 @@ export default function Header({ meta, roles, current, onLeadChange, openCount, 
                 {lead && follow ? (
                   <button type="button" className={style} title={title} onClick={() => onLeadChange(person.user_id, to)}>{identity}</button>
                 ) : (
-                  <Link to={to} title={title} aria-current={selected ? "page" : undefined} className={style}>{identity}</Link>
+                  <Link to={to} title={title} aria-current={selected ? "page" : undefined} className={style}
+                    state={id === "leadership" && requestId ? { fromRequest: pathname + search } : undefined}>{identity}</Link>
                 )}
                 {lead && accounts.length > 1 && (
                   <SearchMenu label="Account lead" placeholder="Switch account lead" value={String(person.user_id)}
