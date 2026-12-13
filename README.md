@@ -16,7 +16,15 @@ uv sync --locked
 uv run --locked python -m app.seed --today 2026-12-11
 ```
 
-For language features, put a Mistral API key in `MISTRAL_API_KEY` in the root `.env` before starting the API. Only the server reads it. Analysis, free-text plan changes and profile comparisons send the relevant fictional data to Mistral and may incur costs. Without a key, enter the lines and changes manually. The same matching, approval and reporting rules apply.
+For language features, put a Mistral API key in `MISTRAL_API_KEY` in the root `.env` before starting the API. Only the server reads it. Analysis, free-text plan changes and automatic profile comparisons send the relevant fictional data to Mistral and may incur costs. Without a key, enter the lines and changes manually. The manager still gets calculated teams automatically. The same matching, approval and reporting rules apply.
+
+| Task | Default model | Environment variable |
+| --- | --- | --- |
+| Request analysis | `mistral-medium-2604` | `MISTRAL_INTAKE_MODEL` |
+| Free-text plan changes | `mistral-medium-2604` | `MISTRAL_PLAN_MODEL` |
+| Profile comparisons | `mistral-small-2603` | `MISTRAL_RECOMMEND_MODEL` |
+
+Use versioned model IDs for each override.
 
 Start each process in a separate terminal from the repository root.
 
@@ -43,7 +51,7 @@ The default seed (42) at the date above gives 421 people across five regions, 42
 
 2. Review the extracted lines. Use **Forecasting** for delivery and **Use-case discovery** for scoping, both at **advanced** level (2 of 3). Keep both in France. Submit the incomplete request. As **Sofia**, find it under requests needing information and ask Claire for the missing details. As **Claire**, set scoping to 0.4 FTE from 1 to 26 February 2027 and send the answer.
 3. As **Marc**, set **As of** to 15 February 2027 to see March demand. France has two more open FTE than before submission. The value month is an independent control.
-4. As **Sofia**, open the request. Generate options for delivery. Compare coverage and handovers, inspect a profile and optionally choose **Compare with Mistral** to see experience excerpts. Propose **Coverage and continuity** for delivery and a full-coverage option for scoping. Confirm the team. Check the same report as Marc. France's gap has fallen by two FTE.
+4. As **Sofia**, open the request. Delivery options appear automatically. With a successful model call, **Mistral’s pick** appears first. Compare coverage and handovers, inspect a profile and check any cited excerpts. Propose **Coverage and continuity** for delivery. Scoping options refresh to account for the proposed team. Propose a full-coverage option for scoping. Confirm the team. Check the same report as Marc. France's gap has fallen by two FTE.
 5. As **Claire**, choose **Change plan** on the same request. Review the new delivery dates (15 March to 14 May) and the contract warning, then confirm the change.
 
    > Please push the delivery back by two weeks, keeping the duration and leaving scoping unchanged.
@@ -54,13 +62,40 @@ On the scoping line, open **Find a person** and type a name. Checking skills and
 
 For a separate case, choose **Pre-sales** and ask for one expert in France for a one-hour workshop on retrieval-augmented generation on 19 January 2027. The workload is 0.125 FTE for one day. It contributes to pre-sales figures separately from contract staffing.
 
+## Try the same request in another language
+
+Use the Orvane contract above. Paste this into **New request** and choose **Draft with Mistral**.
+
+> Il nous faut deux personnes francophones en France pour la prévision de la demande, chacune trois jours par semaine pendant deux semaines à partir du 1er mars.
+
+Check for two people at **0.6 FTE each** in France, with **Forecasting** and **French**, from 1 to 12 March 2027. Once submitted and ready for staffing, try **Change plan** in a different language.
+
+> Retrasa el proyecto dos semanas sin cambiar la duración.
+
+Review the new dates, 15 to 26 March. Staffstral accepts multilingual briefs and changes. The model writes project titles, line labels and recommendation rationales in English so that colleagues can review the same plan. The interface, catalog, clarification prompts and warnings also use English. Original messages, user edits and verbatim excerpts retain their language.
+
+### How multilingual input works
+
+- Each action uses one structured Mistral call. The model interprets the original text directly, including mixed languages, and maps phrases to [typed fields](backend/app/ai/intents.py) and catalog IDs. A translation step would add latency and make it harder to trace each field back to the original message.
+- The backend checks that evidence belongs to the source, restricts IDs to the supplied catalog or request and checks numeric consistency. For skills, the model cites both the term and its surrounding clause. If the model changes an inflection, the reviewer sees the longer verbatim excerpt from the same phase. Each date has its own citation and an optional year. [Calendar rules](backend/app/request_dates.py) resolve missing years, including ranges across New Year. Python computes allocations and shifts from the stated units. Unquantified part time stays open.
+- An exact quote proves where the text came from. Its meaning still depends on the model, especially for numbers in words and implicit headcounts. Review the draft before submission. An unsupported date stays empty at intake and blocks an attempted date edit.
+
 ## How decisions work
 
 - **Intake.** Mistral Chat Completions returns typed drafts. Python checks catalog IDs, source excerpts and required fields. Relative plan changes are computed from stored dates. The user reviews a field-level diff before applying a change.
+- **Automatic suggestions.** Submission or a clarification answer starts matching once every line is complete. Applying a change or proposing a team refreshes the remaining unstaffed lines because the request version and availability can change. Each pass makes at most one Mistral call per line with feasible teams, shared across managers. The original remote policy applies. Opening the workspace never calls Mistral.
 - **Matching.** Parameterised SQL finds skills and existing commitments. Python scores eligible people on skill levels (50 points), available capacity (40) and region (10). It builds up to three distinct teams day by day, allows partial seats and merges consecutive allocations. This is a per-line heuristic. It does not optimise across every request or minimise handovers globally.
-- **Experience.** Mistral sees the brief and short biographies for the feasible teams. It can select an existing option and supply exact excerpts. The server verifies the option, membership and quotations. The manager judges relevance. There is no embedding index. The model cannot discover people outside these options. The example configuration uses `mistral-small-2603` for responsiveness. Set `MISTRAL_RECOMMEND_MODEL=mistral-large-4-0` to try the larger model.
+- **Experience.** Mistral sees the brief and short biographies for the feasible teams. It can select an existing option and supply exact excerpts. The server verifies the option, membership and quotations. The manager judges relevance. There is no embedding index. The model cannot discover people outside these options. Set `MISTRAL_RECOMMEND_MODEL=mistral-large-4-0` to try the larger model.
 - **Approval.** Proposals capture the request version. A manager can approve partial coverage. Request status and covered FTE-days are independent. Previous bookings remain in force until confirmation locks the proposed people and checks conflicts again. Events record who applied each change.
 - **Reporting.** SQL views calculate staffed people, prorated contract value per staffed FTE and next month's unmet demand. Reports use weekdays and confirmed bookings. Scheduling also accounts for national holidays and individual leave. Selecting a date evaluates the current plan for that day. It does not reconstruct past versions of the plan.
+
+## How suggestions reach the workspace
+
+The API saves a pending preview for each manager in the same transaction as the request event. FastAPI `BackgroundTasks` then runs [the matching and recommendation step](backend/app/suggestions.py) one line at a time after the response. A slow or invalid Mistral reply leaves the calculated teams available. The workspace reads `GET /lines/{line_id}/options` while generation is in progress. A new request event makes old previews unusable.
+
+If matching fails, the manager can retry immediately with **Generate options**. If the server stops before it can record the failure, the preview expires one minute after scheduling. Reopening the workspace does not restart this timer.
+
+Another request can book someone without changing the current request. When a manager opens a saved team or proposes it, the server recomputes the options locally and compares the people, dates and FTE by option key. A change hides the old choices and prompts a fresh search. Final confirmation still checks conflicts under lock.
 
 ## Verification
 
@@ -69,6 +104,17 @@ With Postgres running, use the following commands from the repository root. Test
 ```bash
 (cd backend && uv run --locked ruff check . && uv run --locked pytest -q)
 (cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build)
+```
+
+The optional live checks use the seeded demo database and a configured key. They record audit metadata without creating staffing requests. Running both files makes **19 billable calls**.
+
+- [Orvane](backend/evals/orvane.py) covers two briefs and three plan changes. Check that moving delivery preserves its duration and leaves scoping unchanged.
+- [Multilingual](backend/evals/multilingual.py) covers one intake and one recommendation with French profile excerpts in each of seven input languages (English, French, Japanese, Arabic, Spanish, Brazilian Portuguese and Simplified Chinese).
+
+The tests compare staffing facts and check that citations appear verbatim in the source. The optional `eval` group includes Lingua to check the language of each generated title, line label and rationale independently. Use `-s` to inspect the text, especially short phrases that are hard to classify. The application uses prompt and schema instructions for English output. Language detection runs only in the evaluation suite.
+
+```bash
+(cd backend && uv run --locked --group eval pytest -v -s evals/orvane.py evals/multilingual.py)
 ```
 
 Start with [the cross-role integration tests](backend/tests/test_api_contract.py), [matching examples](backend/tests/test_matching.py), [model validation tests](backend/tests/test_ai.py) and [hand-calculated metrics](backend/tests/test_reporting.py). After changing the API contract, regenerate the OpenAPI snapshot and frontend types.

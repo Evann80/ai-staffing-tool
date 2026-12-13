@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 
 type Result<T> = { userId: number; path: string; data?: T; error?: string };
@@ -19,10 +19,10 @@ export function useApi<T>(userId: number, path: string | null) {
     return () => { active = false; };
   }, [userId, path, attempt]);
 
-  function retry() {
+  const retry = useCallback(() => {
     setResult(undefined);
     setAttempt((value) => value + 1);
-  }
+  }, []);
 
   const sameUser = result?.userId === userId ? result : undefined;
   const current = sameUser?.path === path ? sameUser : undefined;

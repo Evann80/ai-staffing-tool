@@ -639,10 +639,12 @@ class StaffingOption(BaseModel):
 
 
 class StaffingOptions(BaseModel):
-    """One to three options saved for review. Only confirmation reserves capacity."""
+    """A preview with a retry reason if generation failed or availability changed."""
 
     proposal_id: int
     options: list[StaffingOption]
+    generating: bool = False
+    issue: Literal["failed", "stale"] | None = None
     ai: AiMeta | None
 
 

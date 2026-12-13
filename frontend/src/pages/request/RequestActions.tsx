@@ -84,7 +84,7 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
         ))}
         <label className={label}>
           Reply to staffing
-          <textarea className={`${input} bg-white py-2 text-sm`} rows={2} placeholder="Add a note (optional)"
+          <textarea dir="auto" className={`${input} bg-white py-2 text-sm`} rows={2} placeholder="Add a note (optional)"
             value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
       </div>
@@ -235,7 +235,7 @@ export function ChangePlan({ userId, request, onDone, onClose }: Props & { onDon
           {!manual && (
             <div className={label}>
               What changed?
-              <p className="min-h-[63px] rounded-lg border border-input bg-white px-3 py-2.5 text-sm whitespace-pre-wrap">{text}</p>
+              <p dir="auto" className="min-h-[63px] rounded-lg border border-input bg-white px-3 py-2.5 text-sm whitespace-pre-wrap">{text}</p>
             </div>
           )}
           <Review draft={draft} />
@@ -276,7 +276,7 @@ export function ChangePlan({ userId, request, onDone, onClose }: Props & { onDon
             ) : (
               <label className={label}>
                 What changed?
-                <textarea className={`${input} resize-y bg-white px-3 py-2.5 text-sm`} rows={2} maxLength={4000}
+                <textarea dir="auto" className={`${input} resize-y bg-white px-3 py-2.5 text-sm`} rows={2} maxLength={4000}
                   required value={text} onChange={(e) => setText(e.target.value)} />
               </label>
             )}

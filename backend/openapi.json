@@ -612,7 +612,7 @@
           "requests"
         ],
         "summary": "Create Request",
-        "description": "Submit a request with the lines checked by its account lead.\n\nArgs:\n    body: Reviewed title, original text, customer, engagement and lines.\n    user_id: Account lead responsible for the customer.\n\nReturns:\n    New request id and status, depending on any remaining missing fields.\n\nRaises:\n    HTTPException: If the caller lacks access or the engagement or lines are invalid.",
+        "description": "Submit a request with the lines checked by its account lead.\n\nArgs:\n    tasks: Prepare suggestions after a complete submission.\n    body: Reviewed title, original text, customer, engagement and lines.\n    user_id: Account lead responsible for the customer.\n\nReturns:\n    New request id and status, depending on any remaining missing fields.\n\nRaises:\n    HTTPException: If the caller lacks access or the engagement or lines are invalid.",
         "operationId": "create_request_api_requests_post",
         "parameters": [
           {
@@ -731,7 +731,7 @@
           "requests"
         ],
         "summary": "Answer Question",
-        "description": "Answer a question by completing one or more lines in one transaction.\n\nArgs:\n    request_id: Request awaiting information.\n    body: Fields completed on each line and an optional note.\n    user_id: The customer's account lead.\n\nReturns:\n    Status of the request after the answer.\n\nRaises:\n    HTTPException: If the request is inaccessible, no longer awaiting information\n        or the answer contains invalid edits.",
+        "description": "Answer a question by completing one or more lines in one transaction.\n\nArgs:\n    tasks: Prepare suggestions once no fields are missing.\n    request_id: Request awaiting information.\n    body: Fields completed on each line and an optional note.\n    user_id: The customer's account lead.\n\nReturns:\n    Status of the request after the answer.\n\nRaises:\n    HTTPException: If the request is inaccessible, no longer awaiting information\n        or the answer contains invalid edits.",
         "operationId": "answer_question_api_requests__request_id__answers_post",
         "parameters": [
           {
@@ -957,6 +957,71 @@
       }
     },
     "/api/lines/{line_id}/options": {
+      "get": {
+        "tags": [
+          "staffing"
+        ],
+        "summary": "Get Staffing Options",
+        "description": "Check saved teams against current availability without calling Mistral.\n\nArgs:\n    line_id: Need selected in the staffing workspace.\n    user_id: Manager reviewing the suggestions.\n\nReturns:\n    Latest options for the current request version, or null if none exist.\n\nRaises:\n    HTTPException: If the caller is not a staffing manager.",
+        "operationId": "get_staffing_options_api_lines__line_id__options_get",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Line Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/StaffingOptions"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Staffing Options Api Lines  Line Id  Options Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "staffing"
@@ -1287,7 +1352,7 @@
           "staffing"
         ],
         "summary": "Apply Proposal",
-        "description": "Apply a reviewed proposal if its request version is still current.\n\nArgs:\n    proposal_id: Pending plan change, staffing options or conflict fix.\n    body: Selected option key when choosing between teams.\n    user_id: Account that generated the proposal.\n\nReturns:\n    The decision and updated request status. Proposed bookings still need confirmation.\n\nRaises:\n    HTTPException: If the proposal is inaccessible, stale, already reviewed\n        or incompatible with the selected option or current request.",
+        "description": "Apply a reviewed proposal if its request version is still current.\n\nArgs:\n    tasks: Refresh suggestions for outstanding needs after approval.\n    proposal_id: Pending plan change, staffing options or conflict fix.\n    body: Selected option key when choosing between teams.\n    user_id: Account authorized to review the proposal.\n\nReturns:\n    The decision and updated request status. Proposed bookings still need confirmation.\n\nRaises:\n    HTTPException: If the proposal is inaccessible, stale, already reviewed\n        or incompatible with the selected option or current request.",
         "operationId": "apply_proposal_api_proposals__proposal_id__apply_post",
         "parameters": [
           {
@@ -1356,7 +1421,7 @@
           "staffing"
         ],
         "summary": "Reject Proposal",
-        "description": "Discard a pending proposal and keep the current plan intact.\n\nArgs:\n    proposal_id: Preview to discard.\n    user_id: Account that generated the proposal.\n\nReturns:\n    The rejection and unchanged request status.\n\nRaises:\n    HTTPException: If the proposal is inaccessible, already reviewed or\n        belongs to an inactive request.",
+        "description": "Discard a pending proposal and keep the current plan intact.\n\nArgs:\n    proposal_id: Preview to discard.\n    user_id: Account authorized to review the proposal.\n\nReturns:\n    The rejection and unchanged request status.\n\nRaises:\n    HTTPException: If the proposal is inaccessible, already reviewed or\n        belongs to an inactive request.",
         "operationId": "reject_proposal_api_proposals__proposal_id__reject_post",
         "parameters": [
           {
@@ -4623,6 +4688,26 @@
             "type": "array",
             "title": "Options"
           },
+          "generating": {
+            "type": "boolean",
+            "title": "Generating",
+            "default": false
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "failed",
+                  "stale"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue"
+          },
           "ai": {
             "anyOf": [
               {
@@ -4641,7 +4726,7 @@
           "ai"
         ],
         "title": "StaffingOptions",
-        "description": "One to three options saved for review. Only confirmation reserves capacity."
+        "description": "A preview with a retry reason if generation failed or availability changed."
       },
       "StatusStep": {
         "properties": {
