@@ -4,6 +4,7 @@ import LoadError from "../layout/LoadError";
 import { Sunrise } from "../layout/icons";
 import RequestTable, { LeadRequests } from "../layout/RequestTable";
 import { useApi } from "../layout/useApi";
+import { QueueFilter } from "./QueueFilter";
 import { visibleRequests } from "./queue";
 import type { QueueCounts, Region, RequestList, User } from "../types";
 
@@ -167,16 +168,11 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
             )}
           </div>
           <div role="group" aria-label="Refine requests" className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
-            <select className="field" aria-label="Region" value={region}
-              onChange={(e) => update("region", e.target.value)}>
-              <option value="">All regions</option>
-              {regions.data?.map((item) => <option key={item.region_code} value={item.region_code}>{item.name}</option>)}
-            </select>
-            <select className="field" aria-label="Account lead" value={lead}
-              onChange={(e) => update("lead", e.target.value)}>
-              <option value="">All account leads</option>
-              {leads.map((lead) => <option key={lead.user_id} value={lead.user_id}>{lead.full_name}</option>)}
-            </select>
+            <QueueFilter kind="region" value={region} onChange={(value) => update("region", value)}
+              options={(regions.data ?? []).map(({ region_code, name }) => ({ value: region_code, code: region_code, label: name }))} />
+            <QueueFilter kind="lead" value={lead} onChange={(value) => update("lead", value)}
+              options={leads.map(({ user_id, full_name }) => ({ value: String(user_id), label: full_name }))
+                .sort((a, b) => a.label.localeCompare(b.label))} />
             <button type="button" className="col-span-2 text-action-link xl:hidden" onClick={toggleStart}>
               Starts {latest ? "↓ Latest first" : "↑ Earliest first"}
             </button>

@@ -1,7 +1,17 @@
-import type { PersonRef } from "../../types";
+import type { PersonRef } from "../types";
 
 function normalized(name: string) {
   return name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+}
+
+export type FilterOption = { value: string; label: string; code?: string };
+
+export function matchingOptions(options: FilterOption[], query: string) {
+  const words = normalized(query).split(/\s+/);
+  return options.filter(({ label, code }) => {
+    const text = normalized(label + " " + (code ?? ""));
+    return words.every((word) => text.includes(word));
+  });
 }
 
 export function searchPeople(people: PersonRef[], query: string) {
