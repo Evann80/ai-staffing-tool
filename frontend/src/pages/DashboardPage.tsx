@@ -3,6 +3,8 @@ import type { PeopleStaffed, ValuePerFte, UnfilledDemand, Kpis } from "../types"
 import { countLabel, formatDate } from "../layout/format";
 import LoadError from "../layout/LoadError";
 import { useApi } from "../layout/useApi";
+import CalendarFilter from "./CalendarFilter";
+import { monthLabel } from "./calendar";
 
 const euros = new Intl.NumberFormat("en-GB", {
   style: "currency",
@@ -10,10 +12,6 @@ const euros = new Intl.NumberFormat("en-GB", {
   maximumFractionDigits: 0,
 });
 const fte = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 3 });
-
-function monthLabel(iso: string) {
-  return new Date(iso).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
-}
 
 function Definition({ children }: { children: string }) {
   return (
@@ -123,11 +121,9 @@ function DemandCard({ data }: { data: UnfilledDemand }) {
 
 export default function DashboardPage({ userId, today }: { userId: number; today: string }) {
   const [asOf, setAsOf] = useState(today);
-  const [month, setMonth] = useState(today.slice(0, 7));
-  // The value KPI takes a full date. The API derives the demand month from as_of.
-  const path = asOf && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)
-    ? `/kpis?as_of=${asOf}&month=${month}-01`
-    : null;
+  const [month, setMonth] = useState(today.slice(0, 7) + "-01");
+  // The value month is independent. The API derives the demand month from as_of.
+  const path = `/kpis?as_of=${asOf}&month=${month}`;
   const { data, loading, error, retry } = useApi<Kpis>(userId, path);
 
   return (
@@ -137,31 +133,12 @@ export default function DashboardPage({ userId, today }: { userId: number; today
           <h1 className="page-title">Staffing overview</h1>
           <p className="mt-2 text-muted">Confirmed assignments only. Weekdays, Monday to Friday.</p>
         </div>
-        <div className="flex flex-wrap gap-2.5">
-          <label className="flex flex-col gap-1 text-[13px] font-medium text-muted">
-            As of
-            <input
-              type="date"
-              className="field font-mono"
-              value={asOf}
-              onChange={(event) => setAsOf(event.target.value)}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-[13px] font-medium text-muted">
-            Value month
-            <input
-              type="month"
-              placeholder="YYYY-MM"
-              className="field font-mono"
-              value={month}
-              onChange={(event) => setMonth(event.target.value)}
-            />
-          </label>
+        <div className="grid w-full gap-2.5 sm:w-auto sm:grid-cols-[auto_auto]">
+          <CalendarFilter kind="day" value={asOf} onChange={setAsOf} />
+          <CalendarFilter kind="month" value={month} onChange={setMonth} />
         </div>
       </div>
-      {!path ? (
-        <p role="status" className="text-needs-info">Choose a valid date and value month.</p>
-      ) : loading ? (
+      {loading ? (
         <p role="status" className="text-muted">Loading staffing figures…</p>
       ) : error ? (
         <LoadError message={error} retry={retry} />
