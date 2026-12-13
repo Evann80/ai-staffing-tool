@@ -477,6 +477,8 @@ export type StaffingOption = {
 export type StaffingOptions = {
   proposal_id: number;
   options: Array<StaffingOption>;
+  generating?: boolean;
+  issue?: "failed" | "stale" | null;
   ai: AiMeta | null;
 };
 

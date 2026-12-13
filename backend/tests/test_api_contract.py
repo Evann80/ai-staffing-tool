@@ -1,11 +1,16 @@
 """Contract checks and end-to-end flows against the isolated Postgres test database."""
 
+import json
 from datetime import date
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from app import ai, suggestions
+from app.ai import client
 from app.api.export_openapi import OPENAPI_FILE, contract_as_json
 from app.api.export_types import TYPES_FILE, contract_as_types
 from app.api.main import app
@@ -134,6 +139,7 @@ def test_request_clarification_staffing_change_and_repair(database):
     request = lead.get("/api" + path).json()
     assert request["pending_question"]["text"] == question["text"]
     delivery, scoping = request["lines"]
+    assert manager.get(f"/api/lines/{delivery['line_id']}/options").json() is None
     answer = post(
         lead,
         path + "/answers",
@@ -149,11 +155,18 @@ def test_request_clarification_staffing_change_and_repair(database):
         },
     )
     assert answer["status"] == "ready_to_staff"
+    second_path = f"/api/lines/{scoping['line_id']}/options"
+    original = manager.get(second_path).json()
+    assert original["options"]
     for line in (delivery, scoping):
         line_path = f"/lines/{line['line_id']}"
         assert manager.get("/api" + line_path + "/candidates").json()["candidates"]
-        choices = post(manager, line_path + "/options")
-        assert choices["ai"] is None
+        choices = manager.get("/api" + line_path + "/options").json()
+        assert choices["ai"] is None and not choices["generating"]
+        if line == scoping:
+            assert original["proposal_id"] != choices["proposal_id"]
+            stale = f"/api/proposals/{original['proposal_id']}/apply"
+            assert manager.post(stale, json={"option_key": "A"}).status_code == 409
         option = next(o for o in choices["options"] if o["coverage_pct"] == 100)
         apply = f"/proposals/{choices['proposal_id']}/apply"
         assert lead.post("/api" + apply, json={}).status_code == 404
@@ -184,6 +197,183 @@ def test_request_clarification_staffing_change_and_repair(database):
     assert result["lines"][1]["start_date"] == "2027-02-01"
     assert post(lead, path + "/cancel")["status"] == "cancelled"
     assert france() == pytest.approx(initial)
+
+
+def test_submission_ranks_once_for_all_managers_before_any_workspace_read(database, monkeypatch):
+    other = database.execute(
+        """INSERT INTO users(full_name, email, role)
+           VALUES ('Alex', 'alex@example.org', 'staffing_manager') RETURNING user_id"""
+    ).fetchone()[0]
+    monkeypatch.setenv("MISTRAL_API_KEY", "offline")
+    answer = {"key": "B", "rationale": "Similar coverage.", "evidence": []}
+    response = SimpleNamespace(
+        usage=SimpleNamespace(prompt_tokens=20, completion_tokens=10),
+        choices=[
+            SimpleNamespace(
+                finish_reason="stop", message=SimpleNamespace(content=json.dumps(answer))
+            )
+        ],
+    )
+    complete = AsyncMock(return_value=response)
+    monkeypatch.setattr(client, "_complete", complete)
+    body = new_request()
+    body["lines"] = body["lines"][:1]
+    created = post(lead, "/requests", body)
+    assert created["status"] == "ready_to_staff"
+    rid = created["request_id"]
+    assert database.execute(
+        "SELECT purpose, succeeded FROM ai_calls WHERE request_id=%s", (rid,)
+    ).fetchall() == [("staffing_options", True)]
+    [line] = lead.get(f"/api/requests/{rid}").json()["lines"]
+    assert not line["assignments"]
+    path = f"/api/lines/{line['line_id']}/options"
+    for caller in (lead, leadership):
+        assert caller.get(path).status_code == 403
+    saved = manager.get(path).json()
+    assert saved["ai"]["model"] and saved["options"][0]["key"] == "B"
+    assert manager.get(path).json() == saved
+    shared = manager.get(path, headers={"X-User-Id": str(other)}).json()
+    assert shared["options"] == saved["options"] and shared["proposal_id"] != saved["proposal_id"]
+    complete.assert_awaited_once()
+    apply = f"/api/proposals/{shared['proposal_id']}/apply"
+    assert manager.post(apply, json={"option_key": "B"}).status_code == 404
+    post(lead, f"/requests/{rid}/cancel")
+    assert manager.get(path).json() is None
+
+
+def test_clarification_during_generation_discards_the_late_result(database, monkeypatch):
+    previews = []
+
+    def interrupted(conn, request, line_id, options):
+        previews.append(manager.get(f"/api/lines/{line_id}/options").json())
+        post(manager, f"/requests/{request.request_id}/questions", {"text": "Still on site?"})
+        return options, None
+
+    monkeypatch.setattr(ai, "recommend", interrupted)
+    body = new_request()
+    body["lines"] = body["lines"][:1]
+    rid = post(lead, "/requests", body)["request_id"]
+    [preview] = previews
+    assert preview["generating"] and preview["options"] == []
+    request = manager.get(f"/api/requests/{rid}").json()
+    assert request["status"] == "needs_info"
+    line_id = request["lines"][0]["line_id"]
+    assert manager.get(f"/api/lines/{line_id}/options").json() is None
+    apply = f"/api/proposals/{preview['proposal_id']}/apply"
+    assert manager.post(apply, json={"option_key": "A"}).status_code == 409
+
+
+def test_unmatchable_line_and_model_timeout_leave_other_options_usable(database, monkeypatch):
+    monkeypatch.setenv("MISTRAL_API_KEY", "offline")
+    complete = AsyncMock(side_effect=TimeoutError)
+    monkeypatch.setattr(client, "_complete", complete)
+    body = new_request()
+    delivery = body["lines"][0]
+    weekend = dict(delivery, label="Weekend", start_date="2027-03-06", end_date="2027-03-07")
+    body["lines"] = [weekend, delivery]
+    rid = post(lead, "/requests", body)["request_id"]
+    first, second = manager.get(f"/api/requests/{rid}").json()["lines"]
+    empty = manager.get(f"/api/lines/{first['line_id']}/options").json()
+    assert not empty["generating"] and empty["options"] == []
+    assert empty["issue"] is None
+    path = f"/lines/{second['line_id']}/options"
+    saved = manager.get("/api" + path).json()
+    assert saved["options"] and saved["ai"] is None
+    complete.assert_awaited_once()
+    remote = post(manager, path + "?include_remote=true&recommend=false")
+    assert remote["proposal_id"] != saved["proposal_id"]
+    assert manager.get("/api" + path).json() == saved
+
+
+def test_failed_preview_can_be_retried_without_blocking_other_lines(database, monkeypatch):
+    build = suggestions.build
+
+    def fail_first_line(conn, request, line_id, include_remote, recommend):
+        if line_id == request.lines[0].line_id:
+            raise RuntimeError("Matching interrupted")
+        return build(conn, request, line_id, include_remote, recommend)
+
+    body = new_request()
+    body["lines"][1].update(start_date="2027-02-01", end_date="2027-02-26", fte=0.4)
+    with monkeypatch.context() as patch:
+        patch.setattr(suggestions, "build", fail_first_line)
+        rid = post(lead, "/requests", body)["request_id"]
+    first, second = manager.get(f"/api/requests/{rid}").json()["lines"]
+    path = f"/lines/{first['line_id']}/options"
+    failed = manager.get("/api" + path).json()
+    assert failed["issue"] == "failed" and not failed["generating"] and not failed["options"]
+    assert manager.get(f"/api/lines/{second['line_id']}/options").json()["options"]
+    fresh = post(manager, path + "?recommend=false")
+    assert fresh["options"] and fresh["issue"] is None
+    assert manager.get("/api" + path).json() == fresh
+
+
+def test_interrupted_task_expires_across_workspace_visits(database, monkeypatch):
+    monkeypatch.setattr(suggestions, "_prepare", lambda *args: None)
+    body = new_request()
+    body["lines"] = body["lines"][:1]
+    rid = post(lead, "/requests", body)["request_id"]
+    [line] = manager.get(f"/api/requests/{rid}").json()["lines"]
+    path = f"/api/lines/{line['line_id']}/options"
+    pending = manager.get(path).json()
+    assert pending["generating"] and pending["issue"] is None
+    database.execute(
+        """UPDATE proposals
+           SET payload=payload || jsonb_build_object('generating_until', now()-interval '1 second')
+           WHERE proposal_id=%s""",
+        (pending["proposal_id"],),
+    )
+    expired = manager.get(path).json()
+    assert expired["issue"] == "failed" and not expired["generating"]
+    assert manager.get(path).json() == expired
+
+
+def test_competing_booking_invalidates_preview_on_read_and_apply(database):
+    body = new_request()
+    body["lines"] = body["lines"][:1]
+    first = post(lead, "/requests", body)["request_id"]
+    second = post(lead, "/requests", body)["request_id"]
+    [one] = manager.get(f"/api/requests/{first}").json()["lines"]
+    [two] = manager.get(f"/api/requests/{second}").json()["lines"]
+    path = f"/lines/{one['line_id']}/options"
+    original = manager.get("/api" + path).json()
+    competing = manager.get(f"/api/lines/{two['line_id']}/options").json()
+    post(manager, f"/proposals/{competing['proposal_id']}/apply", {"option_key": "A"})
+    # A proposal on another request does not reserve capacity.
+    assert manager.get("/api" + path).json() == original
+    post(manager, f"/requests/{second}/confirm")
+
+    stale = manager.get("/api" + path).json()
+    assert stale["issue"] == "stale" and stale["options"] == [] and stale["ai"] is None
+    apply = f"/api/proposals/{original['proposal_id']}/apply"
+    assert manager.post(apply, json={"option_key": "A"}).status_code == 409
+    unchanged = lead.get(f"/api/requests/{first}").json()
+    assert unchanged["status"] == "ready_to_staff" and not unchanged["lines"][0]["assignments"]
+    fresh = post(manager, path + "?recommend=false")
+    assert fresh["options"] != original["options"] and fresh["issue"] is None
+    assert manager.get("/api" + path).json() == fresh
+
+
+def test_leave_during_manual_comparison_never_returns_or_saves_old_team(database, monkeypatch):
+    body = new_request()
+    body["lines"] = body["lines"][:1]
+    rid = post(lead, "/requests", body)["request_id"]
+    [line] = manager.get(f"/api/requests/{rid}").json()["lines"]
+    path = f"/api/lines/{line['line_id']}/options"
+    original = manager.get(path).json()
+
+    def add_leave(conn, request, line_id, options):
+        member = options[0].assignments[0]
+        database.execute(
+            "INSERT INTO time_off(person_id,start_date,end_date) VALUES (%s,%s,%s)",
+            (member.person_id, member.start_date, member.end_date),
+        )
+        return options, None
+
+    monkeypatch.setattr(ai, "recommend", add_leave)
+    assert manager.post(path, json={}).status_code == 409
+    stale = manager.get(path).json()
+    assert stale["proposal_id"] == original["proposal_id"] and stale["issue"] == "stale"
 
 
 def test_extension_and_stale_proposal(database):
