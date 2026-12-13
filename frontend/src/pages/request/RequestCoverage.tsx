@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { api } from "../../api";
+import { staffingLabel } from "../../layout/format";
 import type { DraftText, Region, RequestDetail, RequestLine, Staffing } from "../../types";
-import { AiBadge, card, dateLabel, errorMessage, Spark, tableHeading, textButton } from "./RequestUi";
+import { card, dateLabel, errorMessage, tableHeading, textButton } from "./RequestUi";
 
 function period(start: string | null, end: string | null, showYear = true) {
   if (start && start === end) return dateLabel(start, showYear);
@@ -17,8 +18,7 @@ function allocation(fte: number | null) {
 }
 
 export function CoverageBadge({ staffing }: { staffing: Staffing }) {
-  // Partial work can cover many days without filling a single seat end to end.
-  const days = staffing.state === "partially_staffed" && (!staffing.seats_filled || !staffing.seats_total);
+  const days = staffing.state === "partially_staffed";
   const filled = days ? staffing.covered_fte_days : staffing.seats_filled;
   const total = days ? staffing.demand_fte_days : staffing.seats_total;
   const names = { fully_staffed: "Fully staffed", partially_staffed: "Partially staffed", not_staffed: "Not staffed" };
@@ -29,7 +29,7 @@ export function CoverageBadge({ staffing }: { staffing: Staffing }) {
           style={{ width: total ? `${100 * filled / total}%` : 0 }} />
       </span>
       <span className="font-medium">{names[staffing.state]}</span>
-      {total !== null && <span className="font-mono">· {filled} of {total} {days ? "FTE days" : total === 1 ? "seat" : "seats"}</span>}
+      {(days || total !== null) && <span className="font-mono">· {staffingLabel(staffing, false)}</span>}
     </span>
   );
 }
@@ -58,14 +58,13 @@ function Gap({ userId, requestId }: { userId: number; requestId: number }) {
         {explanation ? (
           <>
             <p>{explanation.text}</p>
-            {explanation.ai && <AiBadge ai={explanation.ai} />}
             <span className="text-xs text-muted">Coverage calculated from confirmed assignments.</span>
           </>
         ) : (
           <>
             <p>Some work still needs coverage. Only confirmed assignments count.</p>
-            <button disabled={loading} onClick={explain} className={`${textButton} inline-flex items-center gap-1.5`}>
-              <Spark size={14} /> {loading ? "Explaining…" : "Explain gap"}
+            <button disabled={loading} onClick={explain} className={textButton}>
+              {loading ? "Explaining…" : "Explain gap"}
             </button>
             {error && <p role="alert" className="text-conflict">{error}</p>}
           </>
@@ -138,7 +137,8 @@ export default function RequestCoverage({ userId, request, regions }: Props) {
           ))}
         </section>
       )}
-      {request.status !== "cancelled" && request.status !== "needs_info" && request.lines.some((line) => line.uncovered.length > 0) && (
+      {request.status !== "cancelled" && request.status !== "needs_info" && request.staffing.state === "partially_staffed"
+        && request.lines.some((line) => line.uncovered.length > 0) && (
         <Gap userId={userId} requestId={request.request_id} />
       )}
       {request.lines.map((line) => (
