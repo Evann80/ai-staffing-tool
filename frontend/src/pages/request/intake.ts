@@ -1,4 +1,11 @@
-import type { AnalyzeIn, Contract } from "../../types";
+import type { AnalyzeIn, Contract, LineSkill, Skill } from "../../types";
+
+/** Search only skills that have not already been set on this need. */
+export function skillOptions(catalog: Skill[], chosen: LineSkill[]) {
+  const added = new Set(chosen.map((skill) => skill.skill_id));
+  return catalog.filter((skill) => !added.has(skill.skill_id))
+    .map((skill) => ({ value: String(skill.skill_id), label: skill.name }));
+}
 
 /** Only submit a contract from the current customer's loaded list. */
 export function selectedContractId(selection: string, contracts?: Contract[]): number | null {

@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { draftWarning, selectedContractId } from "../src/pages/request/intake.ts";
+import { draftWarning, selectedContractId, skillOptions } from "../src/pages/request/intake.ts";
+import { matchingOptions } from "../src/pages/search.ts";
+
+test("customer and contract searches ignore accents and keep dates out of name matches", () => {
+  const customer = { value: "40", label: "Élan Céramique" };
+  assert.deepEqual(matchingOptions([customer], "Ceram  ELAN"), [customer]);
+  const contract = { value: "90", label: "Prévision lot 27", detail: "2027" };
+  const other = { value: "91", label: "Prévision lot 60", detail: "2027" };
+  assert.deepEqual(matchingOptions([other, contract], "prev 27"), [contract]);
+});
+
+test("a skill can only be picked once per need and becomes available again on removal", () => {
+  const forecast = { skill_id: 6, name: "Forecasting" };
+  const catalog = [forecast, { skill_id: 21, name: "Use-case discovery" }];
+  const selected = { ...forecast, required: false, min_level: 2 };
+  assert.deepEqual(skillOptions(catalog, [selected]), [{ value: "21", label: "Use-case discovery" }]);
+  assert.deepEqual(matchingOptions(skillOptions(catalog, [selected]), "fore"), []);
+  assert.deepEqual(matchingOptions(skillOptions(catalog, []), "fore"), [{ value: "6", label: "Forecasting" }]);
+});
 
 test("delivery accepts the first or newly selected contract only from the loaded customer", () => {
   const pilot = { contract_id: 90 };

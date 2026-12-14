@@ -1,4 +1,6 @@
 import type { DraftSkill, LineSkill, LineSkillIn, Region, RequestLine, Skill } from "../../types";
+import { SearchMenu } from "../SearchMenu";
+import { skillOptions } from "./intake";
 import { textButton } from "./RequestUi";
 
 export type LineValues = Pick<RequestLine,
@@ -29,12 +31,12 @@ function field(empty: boolean) {
 /** Each form exposes only the fields its endpoint accepts. */
 export default function LineFields({ line, regions = [], skills = [], matches, mode, onChange }: Props) {
   const plan = mode === "plan";
-  const available = skills.filter((skill) => !line.skills.some((item) => item.skill_id === skill.skill_id));
+  const available = skillOptions(skills, line.skills);
 
-  function addSkill(id: number) {
-    const skill = available.find((item) => item.skill_id === id);
+  function addSkill(value: string) {
+    const skill = available.find((item) => item.value === value);
     if (!skill) return;
-    const item = { skill_id: id, name: skill.name, required: true, min_level: 1 };
+    const item = { skill_id: Number(value), name: skill.label, required: true, min_level: 1 };
     onChange({ ...line, skills: [...line.skills, item] });
   }
 
@@ -102,11 +104,10 @@ export default function LineFields({ line, regions = [], skills = [], matches, m
             </div>
           ))}
           {available.length > 0 && (
-            <select aria-label="Add skill" value="" className={`${textButton} w-[110px] rounded border px-2 py-1 ${line.skills.length ? "border-dashed border-input" : "border-leave bg-[#fffaea]"}`}
-              onChange={(e) => addSkill(Number(e.target.value))}>
-              <option value="" disabled>+ Add skill</option>
-              {available.map((skill) => <option key={skill.skill_id} value={skill.skill_id}>{skill.name}</option>)}
-            </select>
+            <SearchMenu label="Skill" placeholder="Add skill" onSelect={addSkill} options={available}
+              className={`${textButton} rounded border px-2 py-1 ${line.skills.length ? "border-dashed border-input" : "border-leave bg-[#fffaea]"}`}>
+              + Add skill
+            </SearchMenu>
           )}
           {!skills.length && !line.skills.length && <span className="text-muted">No skills available.</span>}
           {matches?.map((match) => match.matched_from && line.skills.some((s) => s.skill_id === match.skill_id) && (
