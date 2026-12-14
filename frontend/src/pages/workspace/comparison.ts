@@ -10,3 +10,13 @@ export function selectedTeam(selected: StaffingOption, options: StaffingOption[]
   ));
   return unchanged ? team : undefined;
 }
+
+/** Find all calculated team options that include a given person, with their assigned slots. */
+export function teamsWithPerson(options: StaffingOption[], personId: number) {
+  return options
+    .map((team) => ({
+      team,
+      slots: team.assignments.filter((a) => a.person_id === personId),
+    }))
+    .filter((entry) => entry.slots.length > 0);
+}

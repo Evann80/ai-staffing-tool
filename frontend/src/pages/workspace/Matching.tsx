@@ -1,171 +1,49 @@
 import { useEffect, useState } from "react";
 import { api, ConflictError } from "../../api";
+import { SegmentedControl, ToggleSwitch } from "../../layout/Controls";
+import { skillLabel } from "../../layout/format";
 import { useApi } from "../../layout/useApi";
-import type { Conflict, RequestLine, StaffingOption, StaffingOptions } from "../../types";
-import { Candidates } from "./Candidates";
-import {
-  type Actions, AiBadge, card, coverage, Failure, heading, levels, link, period,
-  messageOf, primary, secondary, volume,
-} from "./common";
-import { selectedTeam } from "./comparison";
-import { usePersonSearch } from "./FindPerson";
-import { Person } from "./Person";
-import { timeline } from "./timeline";
+import type { Conflict, RequestDetail, RequestLine, StaffingOptions } from "../../types";
+import { Spark } from "../request/RequestUi";
+import { type Actions, Failure, link, messageOf, period, primary, secondary, volume } from "./common";
+import { FindPerson } from "./FindPerson";
+import { hasDraft, nextOpenLine } from "./plan";
+import { TeamOptions, type TeamLookup } from "./TeamOptions";
 
-const barColours = ["bg-[#deeafc] text-[#244b77]", "bg-[#fce8cb] text-[#774419]", "bg-[#dcefe4] text-[#215f46]", "bg-[#eee6fa] text-[#68467f]"];
-
-function TeamTimeline({ option, line, colours }: {
-  option: StaffingOption; line: RequestLine; colours: Map<number, string>;
-}) {
-  const rows = timeline(line, option.assignments);
-  return (
-    <span className="flex min-w-0 flex-col gap-1.5 max-md:col-span-2 max-md:row-start-2">
-      {rows.map((row, i) => (
-        <span key={i} className="relative block h-7 rounded-md bg-line-soft">
-          {row.map(({ assignment, left, width }, j) => (
-            <span key={j} title={`${assignment.full_name} · ${period(assignment, true)} · ${assignment.fte} FTE`}
-              className={`absolute inset-y-0 min-w-px truncate rounded-md border-r border-surface text-[13px] leading-7 ${colours.get(assignment.person_id)}`}
-              style={{ left: `${left}%`, width: `${width}%` }}>
-              <span className="pl-2.5 font-medium">{assignment.full_name}</span>
-              <span className="font-mono text-xs">{assignment.fte !== 1 && ` · ${assignment.fte} FTE`} · {period(assignment)}</span>
-            </span>
-          ))}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-type ComparisonProps = {
-  userId: number;
+type Props = Actions & {
+  request: RequestDetail;
   line: RequestLine;
-  data: StaffingOptions;
-  busy: boolean;
-  save?: Actions["save"];
+  region: string;
+  awaitingInfo: boolean;
+  conflict: Conflict | null;
+  clearPeriod: () => void;
+  clearProposalError?: () => void;
+  selectLine: (lineId: number) => void;
 };
 
-function Comparison({ userId, line, data, busy, save }: ComparisonProps) {
-  const [selected, setSelected] = useState(data.options[0]);
-  const option = selectedTeam(selected, data.options);
+export function Matching({
+  request, line, region, awaitingInfo, conflict, clearPeriod, clearProposalError, selectLine, userId, save,
+}: Props) {
+  const multiple = line.headcount !== 1;
+  const complete = !line.missing_fields.length;
+  const [remote, setRemote] = useState(false);
+  // Single-seat defaults directly to the unified 1-click candidate list; multi-seat defaults to Compare teams!
+  const [mode, setMode] = useState<"teams" | "manual">(conflict || !multiple ? "manual" : "teams");
+  const [selectedPerson, setSelectedPerson] = useState<number>();
 
-  // Make each person easy to follow across alternatives, even after re-ranking.
-  const colours = new Map<number, string>();
-  for (const team of [...data.options].sort((a, b) => a.key.localeCompare(b.key))) {
-    for (const { person_id } of team.assignments) {
-      if (!colours.has(person_id)) colours.set(person_id, barColours[colours.size % barColours.length]);
-    }
-  }
-
-  return (
-    <>
-      <div role="group" aria-label="Team options" className="surface divide-y divide-line overflow-hidden">
-        {data.options.map((item, index) => (
-          <button key={item.key} aria-pressed={option === item} onClick={() => setSelected(item)}
-            className="grid w-full grid-cols-[1fr_auto] items-center gap-3 border-l-4 border-transparent p-4 text-left hover:bg-page focus-visible:-outline-offset-2 aria-pressed:border-action aria-pressed:bg-action-tint md:grid-cols-[200px_minmax(0,1fr)_130px] md:gap-5 md:px-5">
-            <span className="flex items-start gap-3">
-              <span className={`grid size-7 shrink-0 place-items-center rounded-lg font-mono text-sm font-medium ${option === item ? "bg-action text-white" : "bg-line-soft"}`}>
-                {item.key}
-              </span>
-              <span className="self-center text-sm font-semibold">
-                {item.title}
-                {data.ai && index === 0 && <span className="mt-1 block text-[13px] font-medium text-action">✧ Mistral’s pick</span>}
-              </span>
-            </span>
-            <TeamTimeline line={line} option={item} colours={colours} />
-            <span className={`text-right text-xs ${item.short_days ? "text-needs-info" : "text-confirmed"}`}>
-              <span className="block font-mono text-lg font-medium">{item.coverage_pct}%</span>
-              {item.short_days ? `${item.short_days} FTE-days short` : "Full coverage"}
-            </span>
-          </button>
-        ))}
-      </div>
-      {option ? (
-        <TeamDetails userId={userId} line={line} data={data} busy={busy} save={save} option={option} />
-      ) : (
-        <p role="status" className="text-sm text-needs-info">Your selected team has changed. Choose an option to review it again.</p>
-      )}
-    </>
-  );
-}
-
-function TeamDetails({ userId, line, data, busy, save, option }: ComparisonProps & { option: StaffingOption }) {
-  const recommended = !!data.ai && option === data.options[0];
-  return (
-    <>
-      <article key={option.key} className="surface space-y-3 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="font-semibold">{recommended ? `Why Mistral recommends ${option.key}` : `Option ${option.key} · ${option.title}`}</h4>
-          {recommended && data.ai && <AiBadge ai={data.ai} />}
-        </div>
-        <p className="text-sm leading-relaxed text-ink-soft">{option.rationale}</p>
-        <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-          {option.assignments.map((item, index) => (
-            <li key={index}>
-              <Person userId={userId} person={item} range={line} />
-              <span className="font-mono text-[13px] text-muted"> · {period(item)} · {item.fte} FTE</span>
-            </li>
-          ))}
-        </ul>
-        {!!option.uncovered?.length && (
-          <div className="space-y-1 rounded-lg bg-needs-info-bg px-3 py-2 text-sm text-needs-info">
-            {option.uncovered.map((gap) => (
-              <p key={gap.start_date}>{gap.fte} FTE still needed · {period(gap, true)}</p>
-            ))}
-          </div>
-        )}
-        {!!option.evidence?.length && (
-          <details className="space-y-2">
-            <summary className={link}>Read profile excerpts ({option.evidence.length})</summary>
-            {option.evidence.map((evidence, index) => {
-              const person = option.assignments.find((item) => item.person_id === evidence.person_id);
-              return (
-                <blockquote key={index} className="border-l-2 border-brand pl-3 text-sm text-muted">
-                  <span className="font-medium">{person?.full_name ?? "Profile"} · </span>
-                  “{evidence.quote}”
-                </blockquote>
-              );
-            })}
-          </details>
-        )}
-        {recommended && !option.evidence?.length && <p className="text-sm text-muted">No verified profile quotes.</p>}
-      </article>
-      {save && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted">Proposing a team won’t reserve anyone. You’ll confirm staffing separately.</p>
-          <button className={primary} disabled={busy || !option.assignments.length}
-            onClick={() => save(
-              `/proposals/${data.proposal_id}/apply`,
-              { option_key: option.key },
-              `Option ${option.key} proposed for ${line.label}. Review all lines before confirming.`,
-            )}>
-            Propose option {option.key}
-          </button>
-        </div>
-      )}
-    </>
-  );
-}
-
-type LineProps = Actions & { line: RequestLine; clearProposalError?: () => void };
-
-type OptionsProps = LineProps & {
-  remote: boolean;
-  readOnly: boolean;
-  search: ReturnType<typeof usePersonSearch>;
-};
-
-function Options({ userId, save, line, remote, readOnly, search, clearProposalError }: OptionsProps) {
+  // Load or trigger team options (also supplies Mistral's pick highlight for single-seat candidates!)
   const base = `/lines/${line.line_id}/options`;
   const path = `${base}?include_remote=${remote}`;
-  // Keep the last review visible while comparing. Only read the saved preview before a manual action.
-  const [manual, setManual] = useState<StaffingOptions | null>();
+  const [manualOptions, setManualOptions] = useState<StaffingOptions | null>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const saved = useApi<StaffingOptions | null>(userId, remote || manual !== undefined ? null : base);
-  const data = manual === undefined ? saved.data : manual;
-  const failure = error || saved.error;
+  const [compared, setCompared] = useState(false);
+  const [optError, setOptError] = useState("");
+  const saved = useApi<StaffingOptions | null>(userId, !complete || remote || manualOptions !== undefined ? null : base);
+  const data = manualOptions === undefined ? saved.data : manualOptions;
+  const failure = optError || saved.error;
   const [polls, setPolls] = useState(0);
-  const waiting = saved.loading || (saved.data?.generating && polls < 60);
+  const waiting = complete && (saved.loading || (saved.data?.generating && polls < 60));
+
   useEffect(() => {
     if (!saved.data?.generating || !waiting) return;
     const timer = window.setTimeout(() => {
@@ -175,136 +53,199 @@ function Options({ userId, save, line, remote, readOnly, search, clearProposalEr
     return () => window.clearTimeout(timer);
   }, [saved.data, saved.retry, waiting]);
 
-  const replacing = line.assignments.some((item) => item.status !== "released");
-
   async function generate(recommend: boolean) {
     clearProposalError?.();
     setBusy(true);
-    setError("");
-    setManual(recommend ? data : null);
+    setCompared(recommend);
+    setOptError("");
+    setManualOptions(recommend ? data : null);
     try {
-      setManual(await api<StaffingOptions>(userId, recommend ? path : path + "&recommend=false", {}));
+      setManualOptions(await api<StaffingOptions>(userId, recommend ? path : `${path}&recommend=false`, {}));
     } catch (reason) {
-      // An unavailable comparison can be retried. A stale proposal cannot be used again.
-      if (reason instanceof ConflictError) setManual(null);
-      setError(messageOf(reason));
+      if (reason instanceof ConflictError) setManualOptions(null);
+      setOptError(messageOf(reason));
     } finally {
       setBusy(false);
     }
   }
 
-  return (
-    <section className="flex flex-col gap-3.5">
-      <div className="flex flex-wrap items-center gap-2 max-[360px]:flex-col max-[360px]:items-stretch">
-        <h3 className={heading + " mr-auto max-sm:w-full"}>{readOnly ? "Team preview" : "Staffing options"}</h3>
-        {search.button}
-        {waiting && <span role="status" className="text-sm text-muted">Preparing team options…</span>}
-        {!readOnly && !waiting && (data?.options.length ? (
-          <button className={data.ai ? link : secondary} disabled={busy}
-            onClick={() => generate(true)}>
-            {busy ? "Comparing experience…" : data.ai ? "Refresh recommendation" : "Compare with Mistral"}
-          </button>
-        ) : (
-          <button className={primary} disabled={busy} onClick={() => generate(false)}>
-            {busy ? "Generating options…" : "Generate options"}
-          </button>
-        ))}
-      </div>
-      {readOnly && (
-        <p className="rounded-lg bg-needs-info-bg px-3 py-2 text-sm text-needs-info">
-          You can propose a team once the account lead clarifies this request.
-          {remote && " Remote candidates are shown below. On-site previews are hidden."}
-        </p>
-      )}
-      {search.panel}
-      {readOnly && data === null && (
-        <p role="status" className="text-sm text-muted">No current preview. You can still check candidates while you wait.</p>
-      )}
-      {replacing && !!data?.options.length && (
-        <p className="rounded-lg bg-needs-info-bg px-3 py-2 text-[13px] text-needs-info">
-          Choosing a team updates the full line. Existing bookings stay in place until you confirm staffing.
-        </p>
-      )}
-      {failure && <Failure error={failure} />}
-      {data?.generating && !waiting && (
-        <p role="status" className="text-sm text-muted">
-          Suggestions are taking longer than expected.{!readOnly && " You can generate options manually."}
-        </p>
-      )}
-      {data?.issue === "failed" && (
-        <Failure error={readOnly ? "Team preview unavailable." : "Automatic matching stopped. Generate options to try again."} />
-      )}
-      {data?.issue === "stale" && !clearProposalError && (
-        <p role="status" className="text-sm text-needs-info">
-          Availability changed. {readOnly ? "This preview is out of date." : "Generate fresh options to review the current teams."}
-        </p>
-      )}
-      {data && !data.issue && !data.generating && !data.options.length && (
-        <p role="status">No feasible option. Check skills, availability and the region for this line.</p>
-      )}
-      {!!data?.options.length && !data.ai && !busy && (
-        <p role="status" className="text-sm text-muted">These options use skills and availability. No Mistral recommendation is available.</p>
-      )}
-      {data && data.options.length > 0 && (
-        <Comparison userId={userId} line={line} data={data}
-          busy={busy} save={readOnly ? undefined : save} />
-      )}
-    </section>
+  function handleRemoteToggle(next: boolean) {
+    setRemote(next);
+    setManualOptions(undefined);
+    setOptError("");
+  }
+
+  const lookup: TeamLookup | undefined = mode === "manual" && multiple && !conflict && selectedPerson !== undefined
+    ? { personId: selectedPerson, showTeams: () => setMode("teams") }
+    : undefined;
+
+  const topOption = data?.ai && data.options[0];
+  const singlePickId = !multiple && topOption && topOption.assignments.length === 1
+    ? topOption.assignments[0].person_id
+    : undefined;
+  const singlePickQuote = singlePickId
+    ? topOption?.evidence?.find((e) => e.person_id === singlePickId)?.quote ?? topOption?.rationale
+    : undefined;
+
+  const selectedPersonIds = new Set(
+    line.assignments.filter((a) => a.status === "proposed" || a.status === "confirmed").map((a) => a.person.person_id),
   );
-}
-
-type Props = LineProps & {
-  region: string;
-  cancelled: boolean;
-  awaitingInfo: boolean;
-  conflict: Conflict | null;
-  clearPeriod: () => void;
-};
-
-export function Matching({ region, cancelled, awaitingInfo, conflict, clearPeriod, ...options }: Props) {
-  const { userId, line } = options;
-  const [remote, setRemote] = useState(false);
-  const search = usePersonSearch({ ...options, remote });
-  const canMatch = !cancelled && !awaitingInfo && !line.missing_fields.length;
+  const nextNeed = hasDraft(line) ? nextOpenLine(request, line.line_id) : undefined;
+  const empty = data && !data.issue && !data.generating && !data.options.length;
+  const available = !!data?.options.length;
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="section-title">{canMatch && "Choose a team · "}{line.label}</h2>
-          {!cancelled && !line.missing_fields.length && !line.remote_ok && (
-            <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-soft">
-              <input type="checkbox" className="size-4 accent-action" checked={remote} onChange={(event) => setRemote(event.target.checked)} />
-              Include remote candidates for this need
-            </label>
+    <div className="surface space-y-5 p-5">
+      {/* Clean Single Header Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft pb-4">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-soft">
+            <span className="text-sm font-semibold text-ink">{volume(line)}</span>
+            <span className="text-line">|</span>
+            <span className="font-mono">
+              {period(line, true)}{line.working_days != null && ` · ${line.working_days} working ${line.working_days === 1 ? "day" : "days"}`}
+            </span>
+            <span className="text-line">|</span>
+            <span>{region}{line.remote_ok ? " · Remote OK" : " · On site"}</span>
+          </div>
+          {line.skills.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {line.skills.map((skill) => (
+                <span key={skill.skill_id} className="rounded-md bg-subtle px-2 py-0.5 text-[11px] font-medium text-ink-soft">
+                  {skillLabel(skill)}
+                </span>
+              ))}
+            </div>
           )}
         </div>
-        <p className="text-sm text-muted">
-          {volume(line)} · <span className="font-mono">{period(line, true)}</span>
-          {line.working_days != null && ` · ${line.working_days} working ${line.working_days === 1 ? "day" : "days"}`}
-          {" · "}{region}, {line.remote_ok || remote ? "remote allowed" : "on site"}
-          {line.skills.map((skill) => (
-            <span key={skill.skill_id}>
-              {" · "}{skill.name}, {levels[skill.min_level].toLowerCase()}{!skill.required && " (preferred)"}
-            </span>
-          ))}
-        </p>
+
+        {complete && (
+          <div className="flex flex-wrap items-center gap-3">
+            {!line.remote_ok && (
+              <ToggleSwitch checked={remote} onChange={handleRemoteToggle} label="Include remote" />
+            )}
+            <SegmentedControl
+              ariaLabel="Staffing view"
+              size="sm"
+              value={mode}
+              onChange={(val) => { setMode(val); if (val === "teams") setSelectedPerson(undefined); }}
+              options={multiple ? [
+                { value: "teams", label: available ? `Compare teams (${data.options.length})` : "Compare teams" },
+                { value: "manual", label: "Pick manually" },
+              ] : [
+                { value: "manual", label: "Pick person" },
+                { value: "teams", label: available ? `Schedules (${data.options.length})` : "Schedules" },
+              ]}
+            />
+          </div>
+        )}
       </div>
-      {line.uncovered.length > 0 && line.assignments.some((item) => item.status !== "released") && (
-        <details className={card + " px-4 py-3 text-[13px]"}>
-          <summary className="cursor-pointer font-medium">Gaps in confirmed coverage · {coverage(line.staffing)}</summary>
-          {line.uncovered.map((gap) => (
-            <p className="mt-1 font-mono text-muted" key={gap.start_date}>{period(gap, true)} · {gap.fte} FTE open</p>
-          ))}
-        </details>
-      )}
-      {cancelled ? (
-        <p>This request has been cancelled.</p>
-      ) : line.missing_fields.length ? null : (
+
+      {!complete ? (
+        <div className="rounded-xl border border-[#f2dc8c] bg-[#fffaeb] p-4 text-xs text-needs-info sm:text-sm">
+          Missing details ({line.missing_fields.join(", ")}). Use the <strong>Discussion</strong> tab on the right to ask {request.account_lead.full_name}.
+        </div>
+      ) : (
         <>
-          {/* Changing scope discards any draft generated with the previous permission. */}
-          <Options key={String(remote)} {...options} remote={remote} readOnly={awaitingInfo} search={search} />
-          <Candidates userId={userId} line={line} remote={remote} conflict={conflict} clearPeriod={clearPeriod} />
+          {awaitingInfo && (
+            <p className="rounded-lg bg-needs-info-bg px-3.5 py-2 text-xs text-needs-info">
+              Preview only while other details on this request are missing. You can select once the request is ready.
+            </p>
+          )}
+
+          {/* Manual / Unified 1-click candidate picker */}
+          <FindPerson
+            userId={userId}
+            save={save}
+            line={line}
+            visible={mode === "manual"}
+            remote={remote}
+            conflict={conflict}
+            clearPeriod={clearPeriod}
+            showTeams={() => setMode("teams")}
+            selected={selectedPerson}
+            setSelected={setSelectedPerson}
+            readOnly={awaitingInfo}
+            pickPersonId={singlePickId}
+            pickQuote={singlePickQuote}
+            selectedPersonIds={selectedPersonIds}
+          />
+
+          {/* Team Comparison Gantt (or bridge below a searched person on multi-seat!) */}
+          {(mode === "teams" || !!lookup) && (
+            <section aria-label={awaitingInfo ? "Team preview" : "Team comparison"} className="space-y-3.5">
+              {failure && <Failure error={failure} />}
+              {waiting ? (
+                <p role="status" className="rounded-xl bg-page p-5 text-xs text-muted">Preparing feasible teams…</p>
+              ) : !available ? (
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-page p-5">
+                  <div className="max-w-lg space-y-1">
+                    <h3 className="font-semibold">
+                      {empty ? "No eligible match for these requirements"
+                        : awaitingInfo ? "No current team preview"
+                        : data?.issue === "stale" ? "Availability changed"
+                        : "Find feasible teams"}
+                    </h3>
+                    <p className="text-xs leading-relaxed text-muted">
+                      {empty && !remote && !line.remote_ok
+                        ? "Turn on “Include remote” to search outside the region, or inspect individuals in Pick manually."
+                        : empty
+                          ? "No candidate covers these dates and skills. Review requirements or discuss a compromise with the account lead."
+                          : "Calculate feasible team schedules based on required skills and daily availability."}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {!awaitingInfo && (
+                      <button type="button" className={empty ? secondary : primary} disabled={busy} onClick={() => void generate(false)}>
+                        {busy ? "Finding teams…" : empty || data?.issue ? "Retry search" : "Find teams"}
+                      </button>
+                    )}
+                    {!lookup && mode === "teams" && (
+                      <button type="button" className={link + " text-xs"} onClick={() => setMode("manual")}>Browse people →</button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {!lookup && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-muted">Aligned timelines · click any card to inspect Mistral’s rationale</span>
+                      {!awaitingInfo && (
+                        <button type="button" className={link + " inline-flex items-center gap-1.5 text-xs"} disabled={busy} onClick={() => void generate(true)}>
+                          <Spark size={12} /> {busy ? "Comparing experience…" : data.ai ? "Refresh Mistral ranking" : "Rank with Mistral"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {!lookup && !data.ai && !busy && compared && !failure && (
+                    <p role="status" className="text-xs text-muted">No AI recommendation returned. All calculated teams remain selectable.</p>
+                  )}
+                  <TeamOptions
+                    key={String(remote)}
+                    lookup={lookup}
+                    userId={userId}
+                    line={line}
+                    data={data}
+                    busy={busy}
+                    remote={remote}
+                    save={awaitingInfo ? undefined : save}
+                  />
+                </>
+              )}
+            </section>
+          )}
+
+          {/* Gentle Natural Flow Nudge to the Next Open Need (never forcefully teleports!) */}
+          {nextNeed && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f4ccb4] bg-action-tint px-4 py-3">
+              <span className="text-xs font-medium text-ink">
+                ✓ Selection staged for <strong>{line.label}</strong>.
+              </span>
+              <button type="button" className="btn btn-dark min-h-0 px-3.5 py-1.5 text-xs" onClick={() => selectLine(nextNeed.line_id)}>
+                Next: {nextNeed.label} →
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>

@@ -9,18 +9,26 @@ const staffingLabels = {
   fully_staffed: "Fully staffed",
 };
 
-function StaffingBadge({ staffing, manager = false }: { staffing: Staffing; manager?: boolean }) {
+function isOneHourWorkshop(request: RequestSummary) {
+  const line = request.line_summaries[0];
+  return request.line_count === 1 && line && line.fte === 0.125 && line.start_date && line.start_date === line.end_date;
+}
+
+function StaffingBadge({ request, manager = false }: { request: RequestSummary; manager?: boolean }) {
+  const staffing: Staffing = request.staffing;
   const { state } = staffing;
   const colour = state === "fully_staffed" ? "text-confirmed" : state === "partially_staffed" ? "text-needs-info" : "text-muted";
+  const text = isOneHourWorkshop(request) && manager
+    ? (state === "fully_staffed" ? "1 hour booked" : "1 hour open")
+    : staffingLabel(staffing, manager);
   return (
     <span className={colour} title={staffingLabels[state]}>
       <span className="sr-only">{staffingLabels[state]} · </span>
-      {staffingLabel(staffing, manager)}
+      {text}
     </span>
   );
 }
 
-/** Seeded titles often repeat the customer shown just below the link. */
 function requestTitle(request: RequestSummary) {
   const prefix = request.customer.name + ": ";
   if (!request.title.startsWith(prefix)) return request.title;
@@ -37,44 +45,30 @@ function need(request: RequestSummary, manager: boolean) {
     const fte = line.fte.toLocaleString("en-GB", { minimumFractionDigits: 1 });
     return `${line.headcount} × ${fte} FTE`;
   }
-  const lines = countLabel(line_count, "line");
+  const lines = countLabel(line_count, "need");
   return headcount_total === null ? lines : `${lines} · ${countLabel(headcount_total, "person", "people")}`;
 }
 
-function attentionNotice(request: RequestSummary) {
+/** Single crisp action label per row — eliminates redundant start dates & FTE-day repeats (fixes F9!). */
+function nextAction(request: RequestSummary) {
   if (request.conflict_count) {
-    return (
-      <span className="inline-flex items-center gap-1.5 font-medium text-conflict">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-          <path d="M8 2l6.5 11.5h-13z" strokeLinejoin="round" />
-          <path d="M8 6.5v3M8 11.6h.01" strokeLinecap="round" />
-        </svg>
-        {countLabel(request.conflict_count, "conflict")}
-      </span>
-    );
+    return { label: "Resolve conflict →", urgent: true };
   }
-  if (request.pending_question) return <span className="text-needs-info">Awaiting reply</span>;
-  if (request.last_event?.type === "question_answered") {
-    return <span className="text-ready">{request.status === "needs_info" ? "Reply received · details missing" : "Reply received"}</span>;
+  if (request.status === "needs_info") {
+    return {
+      label: request.pending_question ? "Awaiting reply →" : `Clarify ${request.missing_fields.length || "details"} →`,
+      urgent: false,
+    };
   }
-  if (request.missing_fields.length) {
-    return <span className="text-needs-info">{request.missing_fields.join(", ")}</span>;
+  if (request.status === "proposed") {
+    return { label: "Review & confirm →", urgent: false };
   }
-  return null;
-}
-
-function Attention({ request }: { request: RequestSummary }) {
-  const notice = attentionNotice(request);
-  const gap = openWork(request);
-  if (!notice && !gap) return <span className="text-muted max-xl:hidden">—</span>;
-  return (
-    <div className="space-y-1">
-      {notice}
-      {gap && (
-        <span className={`block text-[13px] ${request.status === "confirmed" ? "text-needs-info" : "text-muted"}`}>{gap}</span>
-      )}
-    </div>
-  );
+  if (request.status === "confirmed") {
+    const gap = openWork(request);
+    return { label: gap ? "Cover open gap →" : "View bookings →", urgent: false };
+  }
+  const single = request.line_count === 1 && request.headcount_total === 1;
+  return { label: single ? "Pick person →" : "Staff team →", urgent: false };
 }
 
 function activityDate(at: string, today: string) {
@@ -88,8 +82,8 @@ function activityDate(at: string, today: string) {
 
 function Project({ request }: { request: RequestSummary }) {
   return (
-    <span className="mt-0.5 block text-[13px] text-muted">
-      {request.customer.name} · {request.engagement_type === "delivery" ? "Delivery" : "Pre-sales"}
+    <span className="mt-0.5 block text-xs text-muted">
+      {request.customer.name} · {request.engagement_type === "delivery" ? "Delivery" : "Pre-sales"} · #{request.request_id}
     </span>
   );
 }
@@ -98,7 +92,7 @@ function LastUpdate({ request, today }: { request: RequestSummary; today: string
   const event = request.last_event;
   if (!event) return null;
   return (
-    <span className="text-[13px] text-muted">
+    <span className="text-xs text-muted">
       {event.type !== "submitted" && <span>{event.summary} · </span>}
       <time dateTime={event.at} title={event.summary} className="font-mono">{activityDate(event.at, today)}</time>
     </span>
@@ -112,38 +106,38 @@ function OpenRequest({ request, today }: { request: RequestSummary; today: strin
     <Link to={`/requests/${request.request_id}${search}`} className="surface group block p-5 hover:border-action sm:px-6">
       <div className="grid items-center gap-4 sm:grid-cols-[1fr_auto] lg:grid-cols-[minmax(0,2.4fr)_1fr_1fr_150px]">
         <div className="flex items-center gap-3">
-          <span className="hidden size-11 shrink-0 place-items-center rounded-xl bg-ready-bg text-ready sm:grid">
-            <svg width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.7" viewBox="0 0 28 28" aria-hidden="true">
+          <span className="hidden size-10 shrink-0 place-items-center rounded-xl bg-ready-bg text-ready sm:grid">
+            <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" viewBox="0 0 28 28" aria-hidden="true">
               <path d="M3 10l11-6 11 6M3 23h22M6 20v-8m5 8v-8m6 8v-8m5 8v-8" />
             </svg>
           </span>
           <div className="wrap-anywhere">
-            <h3 className="text-[17px] font-semibold tracking-tight group-hover:text-action">{requestTitle(request)}</h3>
+            <h3 className="text-[16px] font-semibold tracking-tight group-hover:text-action">{requestTitle(request)}</h3>
             <Project request={request} />
           </div>
         </div>
         <div>
-          <span className="block text-[13px] text-muted">Starts</span>
+          <span className="block text-xs text-muted">Starts</span>
           <span className="font-mono text-sm">{request.start_date ? formatDate(request.start_date) : "TBD"}</span>
         </div>
         <div>
-          <span className="block text-[13px] text-muted">Staffing</span>
-          <StaffingBadge staffing={request.staffing} />
+          <span className="block text-xs text-muted">Staffing</span>
+          <StaffingBadge request={request} />
         </div>
         <div className="sm:justify-self-end"><StatusBadge status={request.status} /></div>
       </div>
       {question ? (
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg bg-needs-info-bg px-4 py-3 text-sm text-needs-info">
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-needs-info-bg px-4 py-2.5 text-xs text-needs-info sm:text-sm">
           <span className="min-w-0 flex-1 wrap-anywhere"><b>{question.asked_by}</b> asked “{question.text}”</span>
           <span className="font-semibold text-action">Answer →</span>
         </div>
       ) : request.status === "needs_info" ? (
-        <div className="mt-3 flex flex-wrap justify-between gap-2 text-sm text-needs-info sm:ml-14">
+        <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs text-needs-info sm:ml-13">
           <span>Still needed: {request.missing_fields.join(", ")}</span>
           <span className="font-semibold text-action">Update details →</span>
         </div>
       ) : (
-        <div className="mt-2 flex flex-wrap justify-between gap-2 text-[13px] text-muted sm:ml-14">
+        <div className="mt-2.5 flex flex-wrap justify-between gap-2 text-xs text-muted sm:ml-13">
           <span>{need(request, false)}</span>
           <LastUpdate request={request} today={today} />
         </div>
@@ -192,9 +186,9 @@ export default function RequestTable({ requests, manager = false, regions = [], 
       <table className="request-table">
         <thead>
           <tr>
-            <th scope="col" className={manager ? "w-[23%]" : "w-[32%]"}>{manager ? "Request" : "Project"}</th>
+            <th scope="col" className={manager ? "w-[28%]" : "w-[32%]"}>{manager ? "Request" : "Project"}</th>
             {manager && <th scope="col" className="w-[15%]">Account lead</th>}
-            {manager && <th scope="col" className="w-[15%]">Region & need</th>}
+            {manager && <th scope="col" className="w-[16%]">Region & need</th>}
             <th scope="col" aria-sort={manager ? (latest ? "descending" : "ascending") : undefined}>
               {manager ? (
                 <button type="button" className="hidden items-center gap-1 font-semibold text-action xl:inline-flex"
@@ -203,8 +197,8 @@ export default function RequestTable({ requests, manager = false, regions = [], 
                 </button>
               ) : "Starts"}
             </th>
-            {manager && <th scope="col" className="w-[16%]">Attention</th>}
-            <th scope="col" className={manager ? "w-[18%]" : "w-[15%]"}>Status{manager && " & staffing"}</th>
+            <th scope="col" className={manager ? "w-[18%]" : "w-[15%]"}>Status{manager && " & coverage"}</th>
+            {manager && <th scope="col" className="text-right">Action</th>}
             {!manager && <th scope="col">Staffing</th>}
             {!manager && <th scope="col" className="w-[21%]">Last updated</th>}
           </tr>
@@ -212,8 +206,9 @@ export default function RequestTable({ requests, manager = false, regions = [], 
         <tbody>
           {requests.map((row) => {
             const date = row.start_date;
+            const action = nextAction(row);
             return (
-              <tr key={row.request_id} className={manager && row.conflict_count ? "bg-[#fff8f7]" : undefined}>
+              <tr key={row.request_id} className={manager && row.conflict_count ? "bg-[#fff9f8]" : undefined}>
                 <th scope="row">
                   <Link
                     to={`${base}/${row.request_id}${search}`}
@@ -226,29 +221,46 @@ export default function RequestTable({ requests, manager = false, regions = [], 
                   {!manager && row.line_count > 1 && <span className="text-xs text-muted">{need(row, false)}</span>}
                 </th>
                 {manager && (
-                  <td>
+                  <td className="text-xs text-ink-soft">
                     <span className="text-muted xl:hidden">Account lead · </span>
                     {row.account_lead.full_name}
                   </td>
                 )}
                 {manager && (
                   <td>
-                    {row.regions.map((code) => names.get(code) ?? code).join(", ") || "Region pending"}
-                    <span className="text-[13px] text-muted xl:block"><span className="xl:hidden"> · </span>{need(row, true)}</span>
+                    <div className="text-xs font-medium text-ink">
+                      {row.regions.map((code) => names.get(code) ?? code).join(", ") || "Region pending"}
+                    </div>
+                    <span className="text-xs text-muted">{need(row, true)}</span>
                   </td>
                 )}
-                <td className="font-mono text-[13px] whitespace-nowrap">
+                <td className="font-mono text-xs whitespace-nowrap">
                   <span className="font-sans text-muted xl:hidden">Starts · </span>
                   {date ? <time dateTime={date}>{formatDate(date)}</time> : <span className="text-needs-info">Missing</span>}
                 </td>
-                {manager && <td><Attention request={row} /></td>}
                 <td>
-                  <StatusBadge status={row.status} compact />
+                  {row.conflict_count ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-conflict-line bg-conflict-bg px-2.5 py-0.5 text-xs font-semibold text-conflict">
+                      <span className="pulse-conflict size-1.5 rounded-full bg-current" />
+                      {countLabel(row.conflict_count, "conflict")}
+                    </span>
+                  ) : (
+                    <StatusBadge status={row.status} compact />
+                  )}
                   {manager && row.status !== "cancelled" && (
-                    <span className="ml-2 text-[13px] xl:ml-0 xl:block"><StaffingBadge staffing={row.staffing} manager /></span>
+                    <span className="ml-2 block font-mono text-xs xl:ml-0"><StaffingBadge request={row} manager /></span>
                   )}
                 </td>
-                {!manager && <td>{row.status === "cancelled" ? "—" : <StaffingBadge staffing={row.staffing} />}</td>}
+                {manager && (
+                  <td className="text-right whitespace-nowrap">
+                    <span className={`inline-block rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                      action.urgent ? "bg-conflict text-white" : "text-action"
+                    }`}>
+                      {action.label}
+                    </span>
+                  </td>
+                )}
+                {!manager && <td>{row.status === "cancelled" ? "—" : <StaffingBadge request={row} />}</td>}
                 {!manager && <td><LastUpdate request={row} today={today} /></td>}
               </tr>
             );
