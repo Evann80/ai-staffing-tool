@@ -8,7 +8,7 @@ import { ConfirmDialog } from "./request/ConfirmDialog";
 import { ChangePlan, RequestBody } from "./request/RequestActions";
 import RequestActivity from "./request/RequestActivity";
 import RequestCoverage, { CoverageBadge } from "./request/RequestCoverage";
-import { Breadcrumb, errorMessage, LoadError, money, primary, secondary, textButton } from "./request/RequestUi";
+import { Breadcrumb, errorMessage, LoadError, money, secondary, textButton } from "./request/RequestUi";
 
 type Props = { userId: number; today: string };
 
@@ -18,12 +18,11 @@ export default function RequestDetailPage({ userId }: Props) {
   return <RequestView key={`${userId}-${id}`} userId={userId} id={id} />;
 }
 
-function StaffingHandoff({ request }: { request: RequestDetail }) {
+function StaffingNote({ request }: { request: RequestDetail }) {
   const { status, conflicts, staffing, pending_question } = request;
-  const preview = status === "needs_info";
   if (status === "cancelled" || pending_question || (status === "confirmed" && staffing.state === "fully_staffed")) return null;
   let next = "The staffing manager can now compare teams.";
-  if (preview) next = request.lines.some((line) => !line.missing_fields.length)
+  if (status === "needs_info") next = request.lines.some((line) => !line.missing_fields.length)
     ? "Staffing can preview teams for complete needs."
     : "Complete the missing details to start matching.";
   if (status === "proposed") {
@@ -34,14 +33,7 @@ function StaffingHandoff({ request }: { request: RequestDetail }) {
       : "Staffing needs to review the proposal before booking.";
   }
   if (status === "confirmed") next = "Staffing can review the remaining gaps.";
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-sm">
-      <span className="min-w-0 flex-[1_1_260px] text-ink-soft">{next}</span>
-      <Link to={`/queue/${request.request_id}`} className={preview ? textButton : primary}>
-        Open as Staffing Manager <span aria-hidden="true">→</span>
-      </Link>
-    </div>
-  );
+  return <p className="border-t border-line pt-4 text-sm text-ink-soft">{next}</p>;
 }
 
 function RequestView({ userId, id }: { userId: number; id: string }) {
@@ -116,7 +108,7 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
         </header>
 
         {warning && !planning && <p role="alert" className="rounded-lg bg-needs-info-bg px-4 py-3 text-sm text-needs-info">{warning}</p>}
-        {!planning && <StaffingHandoff request={request} />}
+        {!planning && <StaffingNote request={request} />}
 
         {notice && !planning && <p role="status" className="rounded-lg bg-confirmed-bg px-4 py-3 text-sm text-confirmed">{notice}</p>}
         {error && <p role="alert" className="text-conflict">{error}</p>}
