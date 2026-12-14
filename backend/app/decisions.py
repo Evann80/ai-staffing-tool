@@ -3,7 +3,7 @@
 from fastapi import HTTPException
 from psycopg import Connection
 
-from app import access, flow, planning, suggestions
+from app import access, flow, planning, requests_data, suggestions
 from app.api import schemas as s
 from app.matching import person_fit
 
@@ -151,6 +151,110 @@ def propose_person(
         summary += f" in place of {', '.join(fit.replaces)}"
     _stage(conn, request_id, user_id, line_id, [fit.assignment], summary, fit.enable_remote)
     return s.RequestStatusChange(request_id=request_id, status="proposed")
+
+
+def replace_conflict(
+    conn: Connection, request_id: int, user_id: int, body: s.ConflictReplaceIn
+) -> s.RequestStatusChange:
+    """Stage a manager-chosen replacement for one conflicting date window under lock.
+
+    Args:
+        conn: Transaction that owns the request lock.
+        request_id: Request under review with at least one scheduling conflict.
+        user_id: Staffing manager selecting the replacement.
+        body: Reviewed request version, conflicting window and chosen replacement.
+
+    Returns:
+        The proposed status. Confirmation still checks the entire request.
+
+    Raises:
+        HTTPException: 409 for a stale review, inactive request or ineligible candidate.
+    """
+    if flow.lock_request(conn, request_id) != "proposed":
+        raise HTTPException(409, "No proposed schedule is awaiting conflict review.")
+    if flow.version(conn, request_id) != body.event_id:
+        raise HTTPException(409, "Request changed. Refresh and review the conflict again.")
+    request = requests_data.detail(conn, request_id)
+    line_id, team, replaced, replacement, enable_remote = planning.replace_conflict(
+        conn,
+        request,
+        body.assignment_id,
+        body.start_date,
+        body.end_date,
+        body.person_id,
+        body.include_remote,
+    )
+    summary = (
+        f"Proposed {replacement.full_name} in place of {replaced.full_name} "
+        f"for {body.start_date} to {body.end_date}"
+    )
+    _stage(conn, request_id, user_id, line_id, team, summary, enable_remote)
+    return s.RequestStatusChange(request_id=request_id, status="proposed")
+
+
+def unstage_line(conn: Connection, line_id: int, user_id: int) -> s.RequestStatusChange:
+    """Remove unconfirmed draft assignments on one need and restore the request status.
+
+    Args:
+        conn: Transaction that owns the request lock.
+        line_id: Need whose proposed assignments should be cleared.
+        user_id: Staffing manager discarding the draft on this need.
+
+    Returns:
+        The request id and its updated status after removing the draft.
+
+    Raises:
+        HTTPException: 404 if the line does not exist, 409 if no draft exists on the need.
+    """
+    row = conn.execute(
+        "SELECT request_id, label FROM request_lines WHERE line_id=%s", (line_id,)
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Request line not found.")
+    request_id, label = row
+    status = flow.lock_request(conn, request_id)
+    if status != "proposed":
+        raise HTTPException(409, "No draft selection to remove.")
+    removed = conn.execute(
+        "DELETE FROM assignments WHERE line_id=%s AND status='proposed' RETURNING assignment_id",
+        (line_id,),
+    ).fetchall()
+    if not removed:
+        raise HTTPException(409, "No draft selection to remove on this need.")
+    has_proposed = (
+        conn.execute(
+            """SELECT 1 FROM assignments a
+               JOIN request_lines l USING (line_id)
+               WHERE l.request_id=%s AND a.status='proposed' LIMIT 1""",
+            (request_id,),
+        ).fetchone()
+        is not None
+    )
+    if has_proposed:
+        next_status = "proposed"
+    else:
+        has_confirmed = (
+            conn.execute(
+                """SELECT 1 FROM assignments a
+                   JOIN request_lines l USING (line_id)
+                   WHERE l.request_id=%s AND a.status='confirmed' LIMIT 1""",
+                (request_id,),
+            ).fetchone()
+            is not None
+        )
+        if has_confirmed:
+            next_status = "confirmed"
+        else:
+            detail = requests_data.detail(conn, request_id)
+            has_missing = any(line.missing_fields for line in detail.lines)
+            next_status = "needs_info" if has_missing else "ready_to_staff"
+        conn.execute(
+            "UPDATE staffing_requests SET status=%s WHERE request_id=%s",
+            (next_status, request_id),
+        )
+    event_type = "proposed" if next_status == "proposed" else "status_changed"
+    flow.record(conn, request_id, user_id, event_type, f"Removed draft selection for {label}")
+    return s.RequestStatusChange(request_id=request_id, status=next_status)
 
 
 def _stage(

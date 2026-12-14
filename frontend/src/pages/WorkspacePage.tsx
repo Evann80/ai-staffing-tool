@@ -1,31 +1,47 @@
-import { useApi } from "../layout/useApi";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, ConflictError } from "../api";
+import { useNavigation } from "../layout/AppLayout";
+import { useApi } from "../layout/useApi";
 import type { Conflict, Region, RequestDetail } from "../types";
-import { Assignments } from "./workspace/Assignments";
+import { MissingDetails } from "./request/Discussion";
+import { BookingSummary } from "./workspace/BookingSummary";
 import { Failure, link, messageOf } from "./workspace/common";
 import { Matching } from "./workspace/Matching";
-import { Activity, RequestHeader, RequestPanel, WorkspaceDiscussion } from "./workspace/RequestPanel";
+import { hasDraft, needState, resolveStep, type WorkspaceStep } from "./workspace/plan";
+import { PlanChangeReview } from "./workspace/PlanChangeReview";
+import { Activity, RequestHeader } from "./workspace/RequestPanel";
 
 type Props = { userId: number; today: string };
 
 export default function WorkspacePage({ userId, today }: Props) {
   const { id } = useParams();
   if (!id || !/^\d+$/.test(id)) return <Link className={link} to="/queue">Invalid request. Back to requests</Link>;
-
-  // Never reuse a previous manager's selection, draft or remote permission.
   return <Workspace key={`${userId}:${id}`} requestId={Number(id)} userId={userId} today={today} />;
 }
 
 function Workspace({ requestId, userId, today }: Props & { requestId: number }) {
   const { data: request, error, retry: refresh } = useApi<RequestDetail>(userId, `/requests/${requestId}`);
   const { data: regions } = useApi<Region[]>(userId, "/regions");
-  const [selected, setSelected] = useState<number>();
+  const [selected, setSelected] = useState<WorkspaceStep>();
+  const [replaceLineId, setReplaceLineId] = useState<number | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ message: string; optionLine?: number }>();
   const [notice, setNotice] = useState("");
+
+  const { setRequestLead } = useNavigation();
+  useEffect(() => {
+    setRequestLead(request?.account_lead);
+    return () => setRequestLead(undefined);
+  }, [setRequestLead, request]);
+
+  function select(step: WorkspaceStep, period: Conflict | null = null) {
+    setNotice("");
+    setConflict(period);
+    setReplaceLineId(null);
+    setSelected(step);
+  }
 
   function reload() {
     setConflict(null);
@@ -35,20 +51,24 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   }
 
   async function save(path: string, body: unknown, message: string, optionLine?: number) {
+    if (saving) return;
     setSaving(true);
     setSaveError(undefined);
     setNotice("");
     try {
       await api(userId, path, body);
-      // The write only returns an outcome. Re-read all lines, conflicts and events together.
+      // Stay in place after selecting a team/person (never violently teleport!); only reset on full confirm.
+      if (path.endsWith("/confirm")) setSelected(undefined);
       reload();
       setNotice(message);
-    } catch (error) {
-      if (error instanceof ConflictError) reload();
-      setSaveError({ message: messageOf(error), optionLine });
+    } catch (reason) {
+      if (reason instanceof ConflictError && optionLine) {
+        setSelected(optionLine);
+        reload();
+      }
+      setSaveError({ message: messageOf(reason), optionLine });
     } finally {
       setSaving(false);
-      window.scrollTo(0, 0);
     }
   }
 
@@ -61,56 +81,121 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
       </div>
     );
   }
-  if (!request) return <p role="status">{notice} Loading request…</p>;
+  if (!request) return <p role="status" className="text-muted">Loading request…</p>;
 
   const events = [...request.events].sort((a, b) => b.at.localeCompare(a.at) || b.event_id - a.event_id);
   const latestPlan = events.find((event) => event.type === "plan_changed" || event.type === "confirmed");
   const change = latestPlan?.type === "plan_changed" && request.status !== "cancelled" ? latestPlan : undefined;
-  const line = request.lines.find((item) => item.line_id === selected) ?? request.lines[0];
-  const region = regions?.find((item) => item.region_code === line?.region_code);
-  const actions = { userId, save };
-
-  function seeCandidates(lineId: number, period: Conflict) {
-    setSelected(lineId);
-    setConflict(period);
-    requestAnimationFrame(() => document.getElementById("workspace-candidates")?.scrollIntoView());
-  }
-
-  const header = (
-    <div className="min-w-0 space-y-5">
-      <RequestHeader request={request} today={today} change={change} refresh={reload} />
-      {saveError && <Failure error={saveError.message} />}
-      {saving && <p role="status">Saving…</p>}
-      {notice && <p className="rounded-xl bg-confirmed-bg px-4 py-3 text-confirmed" role="status">{notice}</p>}
-    </div>
-  );
+  const isPlanChangeReview = request.conflicts.length > 0 || (!!change && request.status === "proposed");
+  const step = resolveStep(request, selected);
+  const line = typeof step === "number" ? request.lines.find((item) => item.line_id === step) : undefined;
+  const needsInfo = request.status === "needs_info";
+  const lineHasAnyAssignment = !!line && line.assignments.some((a) => a.status === "proposed" || a.status === "confirmed");
+  const showMatching = !isPlanChangeReview || !lineHasAnyAssignment || replaceLineId === line?.line_id;
 
   return (
-    <fieldset disabled={saving} className="min-w-0 leading-[1.45] wrap-anywhere">
-      <div className="request-columns">
-        {header}
-        <WorkspaceDiscussion {...actions} request={request} />
-        <div className="flex min-w-0 flex-col gap-5">
-          <Assignments {...actions} request={request} seeCandidates={seeCandidates} />
-          <RequestPanel
-            request={request}
-            selected={line?.line_id}
-            select={(id) => { setSelected(id); setConflict(null); }}
-          />
-          {line ? <Matching
-            key={line.line_id}
-            userId={userId}
-            save={(path, body, message) => save(path, body, message, line.line_id)}
-            clearProposalError={saveError?.optionLine === line.line_id ? () => setSaveError(undefined) : undefined}
-            line={line}
-            region={region?.name ?? line.region_code ?? "Region pending"}
-            awaitingInfo={request.status === "needs_info"}
-            cancelled={request.status === "cancelled"}
-            conflict={conflict}
-            clearPeriod={() => setConflict(null)}
-          /> : <p>No staffing lines for this request.</p>}
+    <fieldset disabled={saving} className="min-w-0 space-y-5 wrap-anywhere">
+      <RequestHeader request={request} refresh={reload} planChange={isPlanChangeReview} />
+      <MissingDetails request={request} />
+
+      {/* Horizontal Need Tab Strip (zero duplicate Plan change tab!) */}
+      {request.status !== "cancelled" && (
+        <div role="tablist" aria-label="Request needs" className="flex flex-wrap items-center gap-2">
+          {request.lines.map((item, idx) => {
+            const st = needState(request, item);
+            const active = step === item.line_id;
+            const done = hasDraft(item) || item.staffing.state === "fully_staffed";
+            return (
+              <button
+                key={item.line_id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => select(item.line_id)}
+                className={`flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-left transition ${
+                  active
+                    ? "border-ink bg-surface shadow-[0_2px_6px_rgba(31,29,26,0.06)]"
+                    : "border-line bg-surface/60 text-muted hover:border-input hover:bg-surface"
+                }`}
+              >
+                <span className={`grid size-5 shrink-0 place-items-center rounded-full font-mono text-[11px] font-bold ${
+                  st.key === "conflict"
+                    ? "bg-conflict text-white"
+                    : done
+                      ? "bg-confirmed text-white"
+                      : active
+                        ? "bg-ink text-white"
+                        : "bg-subtle text-muted"
+                }`}>
+                  {done && st.key !== "conflict" ? "✓" : idx + 1}
+                </span>
+                <span className="text-sm font-semibold text-ink">{item.label}</span>
+                <span className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold ${st.bg} ${st.tone}`}>
+                  {st.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Unified 2-Column Builder: Decision Workspace (Left) + Sticky Booking Summary (Right) */}
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          {saveError && <Failure error={saveError.message} />}
+          {saving && <p role="status" className="text-xs text-muted">Saving…</p>}
+          {notice && (
+            <p role="status" className="rounded-xl border border-[#a2ddc6] bg-confirmed-bg px-4 py-3 text-xs font-medium text-confirmed sm:text-sm">
+              ✓ {notice}
+            </p>
+          )}
+
+          {request.status === "cancelled" ? (
+            <p className="surface p-5 text-sm text-muted">This request has been cancelled.</p>
+          ) : line && (
+            <>
+              {isPlanChangeReview && (
+                <PlanChangeReview
+                  userId={userId}
+                  request={request}
+                  line={line}
+                  today={today}
+                  change={change}
+                  save={save}
+                  selectLine={(lineId) => select(lineId)}
+                  replacingTeam={replaceLineId === line.line_id}
+                  onToggleReplace={() => setReplaceLineId(replaceLineId === line.line_id ? null : line.line_id)}
+                />
+              )}
+
+              {showMatching && (
+                <Matching
+                  key={`${line.line_id}-${isPlanChangeReview ? "alt" : "main"}`}
+                  userId={userId}
+                  request={request}
+                  save={(path, body, message) => save(path, body, message, line.line_id)}
+                  clearProposalError={saveError?.optionLine === line.line_id ? () => setSaveError(undefined) : undefined}
+                  line={line}
+                  region={regions?.find((item) => item.region_code === line.region_code)?.name ?? line.region_code ?? "Region pending"}
+                  awaitingInfo={needsInfo}
+                  conflict={conflict}
+                  clearPeriod={() => setConflict(null)}
+                  selectLine={(lineId) => select(lineId)}
+                />
+              )}
+            </>
+          )}
+
           <Activity request={request} events={events} userId={userId} />
         </div>
+
+        <BookingSummary
+          userId={userId}
+          request={request}
+          step={step}
+          select={select}
+          save={save}
+        />
       </div>
     </fieldset>
   );

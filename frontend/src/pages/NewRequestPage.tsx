@@ -1,12 +1,13 @@
-import { useApi } from "../layout/useApi";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router";
 import { api } from "../api";
+import { ConfirmDialog, SegmentedControl } from "../layout/Controls";
+import { useApi } from "../layout/useApi";
 import type {
   Analysis, AnalyzeIn, Contract, Customer, DraftLine, NewRequestIn, Region, RequestStatusChange, Skill,
 } from "../types";
-import CreationDialog from "./request/CreationDialog";
 import { SearchMenu } from "./SearchMenu";
+import CreationDialog from "./request/CreationDialog";
 import { draftWarning, selectedContractId } from "./request/intake";
 import LineFields, { inputSkills, type LineValues } from "./request/LineFields";
 import {
@@ -26,11 +27,21 @@ function emptyLine(): Entry {
   };
 }
 
-// After an edit, highlight empty inputs only. The API decides status on submission.
 function emptyFields({ value, source }: Entry) {
   if (value === source) return source.missing_fields.length;
   const inputs = [value.headcount, value.fte, value.start_date, value.end_date, value.region_code, value.skills.length];
   return inputs.filter((item) => !item).length;
+}
+
+function outOfContractNote(contract: Contract | undefined, value: LineValues) {
+  if (!contract) return null;
+  if (value.start_date && value.start_date < contract.start_date) {
+    return `Starts ${dateLabel(value.start_date)} — before contract start (${dateLabel(contract.start_date)}).`;
+  }
+  if (value.end_date && value.end_date > contract.end_date) {
+    return `Ends ${dateLabel(value.end_date)} — after contract end (${dateLabel(contract.end_date)}).`;
+  }
+  return null;
 }
 
 export default function NewRequestPage({ userId }: Props) {
@@ -38,13 +49,15 @@ export default function NewRequestPage({ userId }: Props) {
 }
 
 function NewRequest({ userId }: { userId: number }) {
-  const [createdId, setCreatedId] = useState<number>();
+  const [created, setCreated] = useState<RequestStatusChange>();
+  const review = useRef<HTMLHeadingElement>(null);
   const customers = useApi<Customer[]>(userId, "/customers");
   const regions = useApi<Region[]>(userId, "/regions");
   const skills = useApi<Skill[]>(userId, "/skills");
   const [customer, setCustomer] = useState("");
   const [contract, setContract] = useState("");
   const [creating, setCreating] = useState<"customer" | "contract" | null>(null);
+  const [replacing, setReplacing] = useState(false);
   const [delivery, setDelivery] = useState(true);
   const [text, setText] = useState("");
   const [title, setTitle] = useState("");
@@ -57,6 +70,7 @@ function NewRequest({ userId }: { userId: number }) {
   const customerId = customer || (customers.data?.length === 1 ? String(customers.data[0].customer_id) : "");
   const contracts = useApi<Contract[]>(userId, delivery && customerId ? `/customers/${customerId}/contracts` : null);
   const contractId = selectedContractId(contract, contracts.data);
+  const selectedContract = (contracts.data ?? []).find((c) => c.contract_id === contractId);
   const ready = Boolean(customerId && (!delivery || contractId) && text.trim());
   const description: AnalyzeIn = {
     customer_id: Number(customerId), engagement_type: delivery ? "delivery" : "pre_sales",
@@ -65,6 +79,13 @@ function NewRequest({ userId }: { userId: number }) {
   const warning = draftWarning(analysis?.input, description);
   const incomplete = lines.some((entry) => emptyFields(entry) > 0);
 
+  const hasDraft = lines.length > 0;
+  useEffect(() => {
+    if (!hasDraft) return;
+    review.current?.focus({ preventScroll: true });
+    review.current?.scrollIntoView({ block: "start" });
+  }, [hasDraft, analysis]);
+
   function selectCustomer(id: string) {
     setCustomer(id);
     setContract("");
@@ -72,7 +93,6 @@ function NewRequest({ userId }: { userId: number }) {
 
   async function analyze() {
     if (!ready || busy) return;
-    if (lines.length && !window.confirm("Replace your title and lines with a new analysis?")) return;
     setBusy("analyze");
     setAnalysisError("");
     setSubmitError("");
@@ -107,174 +127,241 @@ function NewRequest({ userId }: { userId: number }) {
     setBusy("submit");
     try {
       const saved = await api<RequestStatusChange>(userId, "/requests", body);
-      setCreatedId(saved.request_id);
+      setCreated(saved);
     } catch (error) {
       setSubmitError(errorMessage(error));
       setBusy(null);
     }
   }
 
-  if (createdId !== undefined) return <Navigate to={`/requests/${createdId}`} replace />;
+  if (created) return <Navigate to={`/requests/${created.request_id}`} state={created} replace />;
   const failed = [customers, regions, skills].find((item) => item.error);
   if (failed?.error) return <LoadError message={failed.error} retry={failed.retry} />;
-  if (!customers.data || !regions.data || !skills.data) return <p role="status">Loading request form…</p>;
+  if (!customers.data || !regions.data || !skills.data) return <p role="status" className="text-muted">Loading request form…</p>;
   const selectedCustomer = customers.data.find((item) => String(item.customer_id) === customerId);
   const options = { skills: skills.data, regions: regions.data };
 
-  const requestForm = (
-    <form className="mx-auto max-w-[860px] wrap-anywhere" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <fieldset disabled={busy !== null} className="flex min-w-0 flex-col gap-5">
-        <header>
-          <Link to="/requests" className="text-sm text-muted hover:text-action">← My requests</Link>
-          <h1 className="page-title mt-5">Who do you need?</h1>
-          <p className="mt-2 text-muted">Paste a message or describe the work in your language. You’ll review the details before sending.</p>
-        </header>
-        <section className={`${card} flex flex-col gap-5 p-5 sm:p-7`}>
-          <div className="flex items-center justify-between gap-2">
-            <label htmlFor="description" className="font-semibold">Your request</label>
-            {!text && !lines.length && (
-              <button type="button" className={textButton} onClick={() => {
-                setText("Two full-time people in France for time series analysis from March 1 to April 30, plus one person part time in France for scoping before delivery.");
-                const example = customers.data?.find((item) => item.name === "Orvane Energy");
-                if (!customerId && example) selectCustomer(String(example.customer_id));
-              }}>Try an example ↗</button>
-            )}
-          </div>
-          <textarea dir="auto" id="description" required maxLength={4000} rows={4} value={text} onChange={(e) => setText(e.target.value)}
-            placeholder="For example, we need two people in France to forecast energy demand from March to April. We’ll also need part-time help to scope the work."
-            className="w-full resize-y rounded-md text-[17px] leading-relaxed placeholder:text-muted/80" />
-          <div className="flex flex-wrap gap-4 border-t border-line pt-5">
-            <div className={`${label} min-w-0 flex-[1_1_240px]`}>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <label htmlFor="customer">Customer</label>
-                <button type="button" className={textButton} aria-haspopup="dialog"
-                  onClick={() => setCreating("customer")}>
-                  <span aria-hidden="true">+ </span>New customer
-                </button>
-              </div>
-              <SearchMenu id="customer" label="Customer" value={customerId} onSelect={selectCustomer}
-                placeholder={customers.data.length ? "Choose a customer" : "No customers yet"}
-                options={customers.data.map((item) => ({ value: String(item.customer_id), label: item.name }))} />
-            </div>
-            <label className={`${label} min-w-0 flex-[1_1_145px]`}>
-              Engagement
-              <select className={input} value={delivery ? "delivery" : "pre_sales"} onChange={(e) => setDelivery(e.target.value === "delivery")}>
-                <option value="delivery">Delivery</option>
-                <option value="pre_sales">Pre-sales</option>
-              </select>
-            </label>
-            {delivery && <div className={`${label} min-w-0 basis-full`}>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <label htmlFor="contract">Contract</label>
-                <button type="button" className={textButton} aria-haspopup="dialog" disabled={!selectedCustomer}
-                  onClick={() => setCreating("contract")}>
-                  <span aria-hidden="true">+ </span>New contract
-                </button>
-              </div>
-              <SearchMenu id="contract" label="Contract" value={String(contractId ?? "")} onSelect={setContract}
-                placeholder={!customerId ? "Choose a customer first" : contracts.error ? "Unavailable"
-                  : !contracts.data ? "Loading…" : contracts.data.length ? "Choose a contract" : "No contracts available"}
-                options={(contracts.data ?? []).map((item) => ({
-                  value: String(item.contract_id), label: item.name,
-                  detail: `${dateLabel(item.start_date)} – ${dateLabel(item.end_date)} · ${money(item.value_eur)}`,
-                }))} />
-            </div>}
-          </div>
-          {contracts.error && <LoadError message={contracts.error} retry={contracts.retry} />}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {!lines.length && (
-              <button type="button" className={textButton} disabled={!ready} onClick={() => setLines([emptyLine()])}>
-                Enter manually
-              </button>
-            )}
-            <button type="button" className={lines.length ? secondary : primary} disabled={!ready} onClick={analyze}>
-              <Spark /> {busy === "analyze" ? "Drafting…" : lines.length || analysisError ? "Draft again" : "Draft with Mistral"}
-            </button>
-          </div>
-          {analysisError && (
-            <p role="alert" className="text-[13px] text-conflict">
-              {analysisError} {lines.length ? "You can edit your lines below." : "Try again or enter the lines manually."}
-            </p>
-          )}
-          {warning && <p role="status" className="text-needs-info">{warning} Check your lines or draft again.</p>}
-        </section>
-
-        {!lines.length && <p className="text-center text-sm text-muted">A rough idea is enough. You can fill in missing dates or hours later.</p>}
-        {lines.length > 0 && (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="section-title">
-                {lines.length} {lines.length === 1 ? "need" : "needs"}
-                {analysis && lines.every((line) => line.source) && lines.length === analysis.result.lines.length && " found"}
-                <span className="font-normal text-muted"> · check and complete {lines.length === 1 ? "it" : "them"}</span>
-              </h2>
-              {analysis && <AiBadge ai={analysis.result.ai} />}
-            </div>
-            <label className={label}>
-              Request title
-              {analysis && <span className="font-normal text-muted">· suggested from your text, edit if needed</span>}
-              <input dir="auto" required className={`${input} min-h-[42px] px-3 text-[15px] font-semibold`} value={title} onChange={(e) => setTitle(e.target.value)} />
-            </label>
-            {lines.map(({ value, source }, index) => {
-              const missing = emptyFields({ value, source });
-              const dateWarning = source?.start_date === value.start_date && source.end_date === value.end_date
-                ? source.warning : null;
-              function update(next: LineValues) {
-                setLines(lines.map((item, i) => i === index ? { ...item, value: next } : item));
-              }
-              return (
-                <section key={index} aria-label={`Need ${index + 1}`}
-                  className={`flex flex-col gap-4 rounded-[15px] border bg-surface p-5 ${missing ? "border-leave" : "border-line"}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <label className="flex min-w-0 basis-full items-center gap-1 text-[15px] font-semibold sm:flex-1">
-                      {index + 1} ·
-                      <input dir="auto" className="min-w-0 flex-1 rounded hover:bg-page focus:bg-white" required value={value.label}
-                        placeholder="Name this need" aria-label={`Need ${index + 1} title`}
-                        onChange={(e) => update({ ...value, label: e.target.value })} />
-                    </label>
-                    {missing > 0 && (
-                      <span className="text-xs font-medium text-needs-info">ⓘ {missing} {missing === 1 ? "field" : "fields"} missing</span>
-                    )}
-                    {source === value && !missing && !dateWarning && <span className="text-xs font-medium text-confirmed">✓ Complete</span>}
-                    {lines.length > 1 && <button type="button" className={textButton} aria-label={`Remove need ${index + 1}`}
-                      onClick={() => setLines(lines.filter((_, i) => i !== index))}>Remove</button>}
-                  </div>
-                  {source?.source_quote && <p className="text-[13px] text-muted italic">From your text: “<bdi>{source.source_quote}</bdi>”</p>}
-                  <LineFields {...options} mode="request" line={value} matches={source?.skills} onChange={update} />
-                  {dateWarning && (
-                    <p role="status" className="rounded border border-[#ffdd73] bg-[#fffaea] p-3 text-needs-info">
-                      {dateWarning}
-                    </p>
-                  )}
-                  {missing > 0 && source?.question && (
-                    <div className="flex items-start gap-3 rounded border border-[#ffdccf] bg-[#fff7f3] px-3.5 py-3 font-medium">
-                      <Spark /> {source.question}
-                    </div>
-                  )}
-                </section>
-              );
-            })}
-            {submitError && <p role="alert" className="text-conflict">{submitError}</p>}
-            <div className={`${card} flex flex-wrap items-center justify-between gap-4 px-5 py-4`}>
-              <button type="button" className={secondary} onClick={() => setLines([...lines, emptyLine()])}>+ Add need</button>
-              {incomplete ? (
-                <span role="status" className="rounded bg-needs-info-bg px-3 py-2 text-[13px] text-needs-info">
-                  <strong className="font-semibold">Missing details.</strong> You can submit now and answer later.
-                </span>
-              ) : <span className="text-[13px] text-muted">Once complete, your request will be matched automatically. A staffing manager reviews the options.</span>}
-              <button className={`${primary} min-h-10 px-4`} type="submit" disabled={!ready}>
-                {busy === "submit" ? "Submitting…" : "Submit request"}
-              </button>
-            </div>
-          </>
-        )}
-      </fieldset>
-    </form>
-  );
-
   return (
     <>
-      {requestForm}
+      <form className="mx-auto max-w-[880px] wrap-anywhere" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <fieldset disabled={busy !== null} className="flex min-w-0 flex-col gap-5">
+          <header>
+            <Link to="/requests" className="text-xs font-medium text-muted hover:text-action">← My requests</Link>
+            <h1 className="page-title mt-3">Who do you need?</h1>
+            <p className="mt-1.5 text-sm text-muted">Paste a client message or describe the work in any language. Mistral drafts structured needs for your review.</p>
+          </header>
+
+          <section className="surface-elevated flex flex-col gap-5 p-5 sm:p-6">
+            <div>
+              <label htmlFor="description" className="mb-2 block text-sm font-semibold">Your request</label>
+              <textarea
+                dir="auto"
+                id="description"
+                required
+                maxLength={4000}
+                rows={4}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="For example, we need two people in France to forecast energy demand from March to April. We’ll also need part-time help to scope the work."
+                className="field w-full resize-y py-3 text-[15px] leading-relaxed placeholder:text-muted/75"
+              />
+            </div>
+
+            <div className="grid gap-4 border-t border-line-soft pt-5 sm:grid-cols-3">
+              <div className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-ink-soft">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="customer">Customer</label>
+                  <button type="button" className={textButton + " text-xs"} aria-haspopup="dialog" onClick={() => setCreating("customer")}>
+                    + New
+                  </button>
+                </div>
+                <SearchMenu id="customer" label="Customer" value={customerId} onSelect={selectCustomer}
+                  placeholder={customers.data.length ? "Choose a customer" : "No customers yet"}
+                  options={customers.data.map((item) => ({ value: String(item.customer_id), label: item.name }))} />
+              </div>
+
+              <div className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-ink-soft">
+                <span>Engagement</span>
+                <SegmentedControl
+                  ariaLabel="Engagement"
+                  fullWidth
+                  tone="action"
+                  value={delivery ? "delivery" : "pre_sales"}
+                  onChange={(val) => setDelivery(val === "delivery")}
+                  options={[
+                    { value: "delivery", label: "Delivery" },
+                    { value: "pre_sales", label: "Pre-sales" },
+                  ]}
+                />
+              </div>
+
+              {delivery && (
+                <div className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-ink-soft">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="contract">Contract</label>
+                    <button type="button" className={textButton + " text-xs"} aria-haspopup="dialog" disabled={!selectedCustomer}
+                      onClick={() => setCreating("contract")}>
+                      + New
+                    </button>
+                  </div>
+                  <SearchMenu id="contract" label="Contract" value={String(contractId ?? "")} onSelect={setContract}
+                    placeholder={!customerId ? "Choose customer first" : contracts.error ? "Unavailable"
+                      : !contracts.data ? "Loading…" : contracts.data.length ? "Choose a contract" : "No contracts"}
+                    options={(contracts.data ?? []).map((item) => ({
+                      value: String(item.contract_id), label: item.name,
+                      detail: `${dateLabel(item.start_date)} – ${dateLabel(item.end_date)} · ${money(item.value_eur)}`,
+                    }))} />
+                </div>
+              )}
+            </div>
+
+            {selectedContract && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line-soft bg-page px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-ink-soft">Contract window</span>
+                  <span className="rounded-md border border-line bg-white px-2 py-0.5 font-mono font-medium">
+                    {dateLabel(selectedContract.start_date)} – {dateLabel(selectedContract.end_date)}
+                  </span>
+                  <span className="font-mono text-muted">{money(selectedContract.value_eur)}</span>
+                </div>
+                <span className="text-muted">Needs outside these dates are flagged before submission.</span>
+              </div>
+            )}
+
+            {contracts.error && <LoadError message={contracts.error} retry={contracts.retry} />}
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {!lines.length ? (
+                <button type="button" className={textButton + " text-xs"} disabled={!ready} onClick={() => setLines([emptyLine()])}>
+                  Enter manually
+                </button>
+              ) : (
+                <span className="text-xs text-muted">Edit the drafted needs below or re-run Mistral.</span>
+              )}
+              <div className="flex items-center gap-3">
+                {!ready && (
+                  <span className="text-xs text-muted">
+                    {!text.trim() ? "Describe the work first" : !customerId ? "Select a customer" : "Select a contract"}
+                  </span>
+                )}
+                <button type="button" className={lines.length ? secondary : primary} disabled={!ready} onClick={() => lines.length ? setReplacing(true) : void analyze()}>
+                  <Spark size={14} /> {busy === "analyze" ? "Drafting…" : lines.length || analysisError ? "Draft again" : "Draft with Mistral"}
+                </button>
+              </div>
+            </div>
+
+            {analysisError && (
+              <p role="alert" className="text-xs text-conflict">
+                {analysisError} {lines.length ? "You can edit your lines below." : "Try again or enter the lines manually."}
+              </p>
+            )}
+            {warning && <p role="status" className="rounded-lg bg-needs-info-bg px-3 py-2 text-xs text-needs-info">{warning} Check your lines or draft again.</p>}
+          </section>
+
+          {!lines.length && <p className="text-center text-xs text-muted">A rough idea is enough. You can fill in missing dates or hours later.</p>}
+
+          {lines.length > 0 && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="section-title scroll-mt-8 focus:outline-none" tabIndex={-1} ref={review}>
+                  {lines.length} {lines.length === 1 ? "need" : "needs"}
+                  {analysis && lines.every((line) => line.source) && lines.length === analysis.result.lines.length && " drafted"}
+                  <span className="font-normal text-muted"> · verify dates and skill levels</span>
+                </h2>
+                {analysis && <AiBadge ai={analysis.result.ai} />}
+              </div>
+
+              <label className={label}>
+                <span className="text-xs">Request title {analysis && <span className="font-normal text-muted">· suggested from your text</span>}</span>
+                <input dir="auto" required className={`${input} text-[15px] font-semibold`} value={title} onChange={(e) => setTitle(e.target.value)} />
+              </label>
+
+              {lines.map(({ value, source }, index) => {
+                const missing = emptyFields({ value, source });
+                const contractNote = outOfContractNote(selectedContract, value);
+                const sameDates = source && source.start_date === value.start_date && source.end_date === value.end_date;
+                function update(next: LineValues) {
+                  setLines(lines.map((item, i) => i === index ? { ...item, value: next } : item));
+                }
+                return (
+                  <section key={index} aria-label={`Need ${index + 1}`}
+                    className={`surface flex flex-col gap-4 p-5 ${missing ? "border-leave" : ""}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <label className="flex min-w-0 basis-full items-center gap-2 text-[15px] font-semibold sm:flex-1">
+                        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-subtle font-mono text-xs">{index + 1}</span>
+                        <input dir="auto" className="min-w-0 flex-1 rounded-md px-1.5 py-0.5 hover:bg-page focus:bg-white" required value={value.label}
+                          autoFocus={!source && index > 0} placeholder="Name this need" aria-label={`Need ${index + 1} title`}
+                          onChange={(e) => update({ ...value, label: e.target.value })} />
+                      </label>
+                      {missing > 0 ? (
+                        <span className="rounded-full bg-needs-info-bg px-2.5 py-0.5 text-xs font-semibold text-needs-info">
+                          {missing} {missing === 1 ? "field" : "fields"} missing
+                        </span>
+                      ) : contractNote ? (
+                        <span className="rounded-full bg-needs-info-bg px-2.5 py-0.5 text-xs font-semibold text-needs-info">
+                          Outside contract
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-confirmed-bg px-2.5 py-0.5 text-xs font-semibold text-confirmed">
+                          ✓ Complete
+                        </span>
+                      )}
+                      {lines.length > 1 && (
+                        <button type="button" className={textButton + " text-xs"} aria-label={`Remove need ${index + 1}`}
+                          onClick={() => setLines(lines.filter((_, i) => i !== index))}>Remove</button>
+                      )}
+                    </div>
+
+                    {source?.source_quote && (
+                      <p className="rounded-lg bg-page px-3 py-2 text-xs text-muted italic">
+                        Source quote · “<bdi>{source.source_quote}</bdi>”
+                      </p>
+                    )}
+
+                    <LineFields {...options} mode="request" line={value} matches={source?.skills} onChange={update} />
+
+                    {contractNote ? (
+                      <p className="rounded-xl border border-[#f2dc8c] bg-[#fffaeb] px-3.5 py-2.5 text-xs text-needs-info">
+                        <strong>Outside contract window:</strong> {contractNote} You can still submit — Staffing will see this note.
+                      </p>
+                    ) : sameDates && !warning && source.warning && (
+                      <p className="rounded-xl bg-needs-info-bg px-3.5 py-2.5 text-xs text-needs-info">{source.warning}</p>
+                    )}
+
+                    {missing > 0 && source?.question && (
+                      <div className="flex items-start gap-2.5 rounded-xl border border-[#f7d5c2] bg-action-tint px-3.5 py-2.5 text-xs font-medium">
+                        <Spark size={14} /> <span>{source.question}</span>
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+
+              {submitError && <p role="alert" className="text-sm text-conflict">{submitError}</p>}
+
+              <div className={`${card} flex flex-wrap items-center justify-between gap-4 px-5 py-4`}>
+                <button type="button" className={secondary} onClick={() => setLines([...lines, emptyLine()])}>+ Add need</button>
+                <div className="ml-auto flex flex-wrap items-center gap-3">
+                  <span role="status" className="text-xs text-muted">
+                    {incomplete
+                      ? <span className="text-needs-info">Enters <strong>Needs info</strong> until completed.</span>
+                      : <>Complete — enters <strong>Ready to staff</strong> immediately.</>}
+                  </span>
+                  <button className={`${primary} px-5 max-sm:w-full`} type="submit" disabled={!ready}>
+                    {busy === "submit" ? "Submitting…" : incomplete ? "Submit with missing details →" : "Submit to staffing →"}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </fieldset>
+      </form>
+
+      {replacing && (
+        <ConfirmDialog title="Replace the current draft?" action="Draft again"
+          detail="A new analysis will replace the request title, needs and any edits you made."
+          onConfirm={analyze} onClose={() => setReplacing(false)} />
+      )}
       {creating === "customer" && (
         <CreationDialog kind="customer" userId={userId} onClose={() => setCreating(null)}
           onCreated={(id) => {

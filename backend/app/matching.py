@@ -399,7 +399,12 @@ def can_replace(
 
 
 def replacements(
-    conn: Connection, line_id: int, start: date, end: date, fte: float
+    conn: Connection,
+    line_id: int,
+    start: date,
+    end: date,
+    fte: float,
+    include_remote: bool = False,
 ) -> list[Candidate]:
     """Return qualified people covering the whole gap on customer working days.
 
@@ -409,6 +414,7 @@ def replacements(
         start: First day of the conflict.
         end: Last day of the conflict.
         fte: Allocation of the affected booking, possibly less than a full seat.
+        include_remote: Also allow people outside the requested region.
 
     Returns:
         Candidates with enough capacity on each required day.
@@ -416,7 +422,7 @@ def replacements(
     Raises:
         HTTPException: 404 for a missing line or 422 for invalid demand or gap dates.
     """
-    line, pool, _ = _load(conn, line_id, False, start, end)
+    line, pool, _ = _load(conn, line_id, include_remote, start, end)
     required = Decimal(str(fte))
     return [
         match.candidate

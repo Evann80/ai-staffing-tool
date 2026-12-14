@@ -64,6 +64,16 @@ export function AiBadge({ ai }: { ai: AiMeta }) {
   );
 }
 
+export function ContractNotice({ warnings = [] }: { warnings?: string[] }) {
+  if (!warnings.length) return null;
+  return (
+    <section id="contract-notice" role="status" className="rounded-xl border border-[#f2cc5a] bg-[#fffaeb] px-4 py-3 text-xs text-needs-info sm:text-[13px]">
+      <h2 className="font-semibold">Outside the contract period</h2>
+      {warnings.map((warning) => <p key={warning} className="mt-1">{warning}</p>)}
+    </section>
+  );
+}
+
 export function changeLabel(change: FieldChange) {
   const labels: Record<string, string> = { fte: "FTE", remote_ok: "remote allowed", headcount: "people" };
   const name = labels[change.field] ?? change.field.replaceAll("_", " ");

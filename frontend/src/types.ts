@@ -78,6 +78,14 @@ export type ConfirmStaffingIn = {
 export type ConfirmationCoverage = {
   covered_fte_days: number;
   remaining_fte_days: number;
+  gaps?: Array<ConfirmationGap>;
+};
+
+export type ConfirmationGap = {
+  start_date: string;
+  end_date: string;
+  fte: number;
+  line_id: number;
 };
 
 export type Conflict = {
@@ -106,6 +114,15 @@ export type ConflictFixDraft = {
   ai: AiMeta | null;
 };
 
+export type ConflictReplaceIn = {
+  event_id: number;
+  assignment_id: number;
+  start_date: string;
+  end_date: string;
+  person_id: number;
+  include_remote?: boolean;
+};
+
 export type Contract = {
   contract_id: number;
   name: string;
@@ -118,6 +135,8 @@ export type ContractRef = {
   contract_id: number;
   name: string;
   value_eur: number;
+  start_date?: string | null;
+  end_date?: string | null;
 };
 
 export type Country = {
@@ -416,6 +435,14 @@ export type RegionDemand = {
   region_code: string;
   name: string;
   fte: number;
+  drivers?: Array<RegionDemandDriver>;
+};
+
+export type RegionDemandDriver = {
+  request_id: number;
+  title: string;
+  customer_name: string;
+  fte: number;
 };
 
 export type RequestDetail = {
@@ -425,6 +452,7 @@ export type RequestDetail = {
   account_lead: User;
   customer: CustomerRef;
   contract: ContractRef | null;
+  contract_warnings?: Array<string>;
   engagement_type: "delivery" | "pre_sales";
   requested_by: User;
   raw_text: string;
