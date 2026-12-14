@@ -1,6 +1,7 @@
 """Structured Mistral outputs shared by request intake and plan changes."""
 
 import re
+from calendar import Day
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
@@ -8,9 +9,9 @@ from typing import Literal
 from pydantic import Field
 
 from app.ai.client import Output
-from app.request_dates import CalendarDay
+from app.request_dates import CalendarDay, CalendarUnit, move_date
 
-# Match Unicode decimal digits only. Words and unit names are never parsed here.
+# Match Unicode decimal digits. The model interprets quantities written in words.
 NUMBERS = re.compile(r"\d+")
 QUANTITY = re.compile(r"\d+(?:[.,٫]\d+)?|[.,٫]\d+")
 NUMERIC_DATE = re.compile(r"(?<!\d)(\d{1,4})\s*[-./]\s*(\d{1,2})(?:\s*[-./]\s*(\d{1,4}))?(?!\d)")
@@ -20,6 +21,15 @@ YEAR_OFFSETS = {"previous": -1, "current": 0, "next": 1}
 def quoted(quote: str | None, source: str) -> bool:
     """Check verbatim evidence without translating or normalizing the source."""
     return bool(quote and quote.strip() and quote in source)
+
+
+def quoted_value(quote: str, source: str) -> bool:
+    """Keep the original numeric boundaries, e.g. no '5%' cut out of '35%'."""
+    if not quoted(quote, source):
+        return False
+    left = r"(?<!\d)" if quote[0].isdecimal() else ""
+    right = r"(?!\d)" if quote[-1].isdecimal() else ""
+    return re.search(left + re.escape(quote) + right, source) is not None
 
 
 def agrees_with_amount(quote: str, amount: float | None) -> bool:
@@ -57,13 +67,48 @@ def with_trailing_year(quote: str, source: str, *, last: bool = False) -> str:
     return quote + suffix[0] if suffix else quote
 
 
+class WorkFraction(Output):
+    """The stated parts of a full-time commitment, in digits or words."""
+
+    numerator: int
+    denominator: int
+    basis_quote: str = Field(description="Exact time or workload words in the allocation.")
+
+    def fte(self, quote: str) -> float | None:
+        """Check the cited work unit and any written digits before dividing.
+
+        Args:
+            quote: The original allocation for one person.
+
+        Returns:
+            The stated share, or None when the evidence is missing or inconsistent.
+        """
+        if not 0 < self.numerator <= self.denominator:
+            return None
+        basis = self.basis_quote
+        if not quoted(basis, quote) or not any(c.isalpha() for c in basis) or NUMBERS.search(basis):
+            return None
+        # A slash pair alone may be a date. Check both digits and the separate unit.
+        if NUMBERS.search(quote):
+            pair = re.search(r"(\d+)\s*/\s*(\d+)", quote)
+            if not pair or len(NUMBERS.findall(quote)) != 2:
+                return None
+            if (int(pair[1]), int(pair[2])) != (self.numerator, self.denominator):
+                return None
+        elif not any(c.isalpha() for c in quote.replace(basis, "", 1)):
+            return None
+        share = Decimal(self.numerator) / self.denominator
+        rounded = share.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+        return float(rounded) if rounded else None
+
+
 class DateMention(Output):
     """A date or an incomplete month, keeping relative years symbolic."""
 
     quote: str
     month: int
     day: int | None
-    day_quote: str | None = Field(description="Exact day number in words, otherwise null.")
+    day_quote: str | None = Field(description="Exact day in digits or words. Null if no day.")
     year: int | Literal["previous", "current", "next"] | None
     year_quote: str | None
 
@@ -78,9 +123,15 @@ class DateMention(Output):
         Returns:
             A supported calendar mention, or None for invalid evidence.
         """
-        if not quoted(self.quote, source) or not 1 <= self.month <= 12:
+        if not 1 <= self.month <= 12:
             return None
-        numbers = NUMBERS.findall(with_trailing_year(self.quote, source, last=last))
+        quote = self.quote
+        if not quoted_value(quote, source):
+            # A model may repeat the range's shared year on the first boundary.
+            quote = re.sub(r",?\s+\d{4}$", "", quote)
+            if not quote.strip() or not re.search(rf"(?<!\d){re.escape(quote)}(?!\d)", source):
+                return None
+        numbers = NUMBERS.findall(with_trailing_year(quote, source, last=last))
         if not self._consistent(numbers):
             return None
 
@@ -91,7 +142,7 @@ class DateMention(Output):
             year = years[0]
         elif isinstance(self.year, str) and quoted(self.year_quote, source):
             year = today.year + YEAR_OFFSETS[self.year]
-        elif isinstance(self.year, int) and quoted(self.year_quote, self.quote):
+        elif isinstance(self.year, int) and quoted(self.year_quote, quote):
             year = self.year
         else:
             # Discard an uncited year while preserving the verified month and day.
@@ -122,20 +173,105 @@ class DateMention(Output):
         return quoted(self.day_quote, self.quote) and self.day_quote != self.quote
 
 
-class Offset(Output):
-    """A quoted duration or signed shift in the original calendar unit."""
+class RelativeDay(Output):
+    """A day or workweek named relative to the date shown in the app."""
 
     quote: str
-    amount: int
-    unit: Literal["days", "weeks"]
+    anchor: Literal[
+        "today",
+        "tomorrow",
+        "next_workweek",
+        "next_monday",
+        "next_tuesday",
+        "next_wednesday",
+        "next_thursday",
+        "next_friday",
+        "next_saturday",
+        "next_sunday",
+    ]
+
+    def read(self, source: str, today: date, *, last: bool = False) -> CalendarDay | None:
+        """Resolve a cited reference without borrowing dates from a contract.
+
+        Args:
+            source: The staffing phase containing the exact phrase.
+            today: Reference date shown in the application.
+            last: Use Friday for the end of a full staffing week.
+
+        Returns:
+            A fully dated boundary, or None for missing or numeric evidence.
+        """
+        if not quoted(self.quote, source) or NUMBERS.search(self.quote):
+            return None
+        if self.anchor == "today":
+            days = 0
+        elif self.anchor == "tomorrow":
+            days = 1
+        elif self.anchor == "next_workweek":
+            days = 7 - today.weekday() + (4 if last else 0)
+        else:
+            target = Day[self.anchor.removeprefix("next_").upper()]
+            days = (target - today.weekday()) % 7 or 7
+        day = today + timedelta(days=days)
+        return CalendarDay(day.month, day.day, day.year)
+
+
+class Duration(Output):
+    """A positive count in the original unit, never converted by the model."""
+
+    quote: str = Field(
+        description="Exact count and calendar unit together, in the user's language."
+    )
+    amount: int = Field(description="Positive count in the unit used in the quote.")
+    unit: CalendarUnit = Field(description="Unit stated by the user, including calendar months.")
 
     def supported(self, source: str) -> bool:
-        """Require a local citation and agreement with any literal count."""
-        return quoted(self.quote, source) and agrees_with_amount(self.quote, abs(self.amount))
+        """Check evidence, including explicit unit contradictions in English and French."""
+        if self.amount <= 0 or not quoted_value(self.quote, source):
+            return False
+        if not any(c.isalpha() for c in self.quote) or not agrees_with_amount(
+            self.quote, self.amount
+        ):
+            return False
+        if re.search(
+            r"\b(few|several|quelques|plusieurs|or|ou|minutes?|hours?|heures?)\b",
+            self.quote,
+            re.IGNORECASE,
+        ):
+            return False
+        # Other languages still use the model's interpretation of the original quote.
+        markers = {"days": r"days?|jours?", "weeks": r"weeks?|semaines?", "months": r"months?|mois"}
+        return all(
+            unit == self.unit or not re.search(rf"\b(?:{words})\b", self.quote, re.IGNORECASE)
+            for unit, words in markers.items()
+        )
 
-    def delta(self) -> timedelta:
-        """Convert whole calendar weeks and days to a signed interval."""
-        return timedelta(days=self.amount * (7 if self.unit == "weeks" else 1))
+
+class AfterToday(Output):
+    """A wait from today until a date, independent of the current plan."""
+
+    after_today: Duration
+
+    def read(self, source: str, today: date, *, last: bool = False) -> CalendarDay | None:
+        """Resolve the wait from the application clock for either boundary."""
+        wait = self.after_today
+        if not wait.supported(source):
+            return None
+        day = move_date(today, wait.amount, wait.unit)
+        return CalendarDay(day.month, day.day, day.year)
+
+
+class Offset(Duration):
+    """How an existing stored boundary moves, relative to its old date."""
+
+    direction: Literal["earlier", "later"]
+
+    def supported(self, source: str) -> bool:
+        """Reject a direction opposite to the one explicitly quoted."""
+        opposite = r"earlier|plus tôt" if self.direction == "later" else r"later|plus tard"
+        return super().supported(source) and not re.search(
+            rf"\b(?:{opposite})\b", self.quote, re.IGNORECASE
+        )
 
 
 class Effort(Output):
@@ -153,17 +289,19 @@ class Effort(Output):
         "hours",
         "minutes",
     ]
-    amount: float | None
+    amount: float | WorkFraction | None
 
     def fte(self, source: str) -> float | None:
         """Convert explicit quantities using a five-day week and eight-hour day.
 
         Unquantified part time stays unknown even if the model guesses an amount.
         """
-        if not quoted(self.quote, source) or self.unit == "part_time":
+        if not quoted_value(self.quote, source) or self.unit == "part_time":
             return None
         if self.unit != "percent" and any(symbol in self.quote for symbol in "%٪％"):
             return None
+        if isinstance(self.amount, WorkFraction):
+            return self.amount.fte(self.quote) if self.unit == "fte" else None
         if not agrees_with_amount(self.quote, self.amount):
             return None
         if self.unit == "full_time":
@@ -215,17 +353,25 @@ class SkillMatch(Output):
         return None
 
 
+type DayReference = DateMention | RelativeDay | AfterToday
+type ChangeTarget = DayReference | Offset
+
+
 class Need(Output):
     """Information present or missing in one part of the original request."""
 
-    source_quote: str
+    source_quote: str = Field(
+        description="Full original clause including the task even when it precedes the headcount."
+    )
     label: str = Field(description="Short English description of the work for this line.")
     headcount: int | None
     effort: Effort | None
     location_quote: str | None
-    start_date: DateMention | None
-    end_date: DateMention | None
-    duration: Offset | None
+    start_date: DayReference | None
+    end_date: DayReference | None
+    duration: Duration | None = Field(
+        description="Calendar length in days, weeks or months. Hours or minutes go in effort."
+    )
     region_code: str | None
     remote_ok: bool
     skills: list[SkillMatch]
@@ -238,20 +384,35 @@ class Extraction(Output):
     lines: list[Need]
 
 
+class DateChange(Output):
+    """What to change and by how much, or on which date."""
+
+    action: Literal["move_keep_duration", "start_keep_end", "end_only"] = Field(
+        description="Keep the old length on a move. Keep the end only for a fixed deadline."
+    )
+    target: ChangeTarget
+
+
+class NewPeriod(Output):
+    """Two explicitly requested boundaries for the same phase."""
+
+    start_date: ChangeTarget
+    end_date: ChangeTarget
+
+
+class NewDuration(Output):
+    """Set a total length, optionally from a revised start, without adding to the old length."""
+
+    start_date: ChangeTarget | None = Field(description="Null keeps the stored start.")
+    total_duration: Duration = Field(description="Entire new length, never an increment.")
+
+
 class Edit(Output):
     """An intent affecting an existing line. Null leaves a field unchanged."""
 
     line_id: int
     source_quote: str = Field(description="Verbatim change instruction including the new values.")
-    shift: DateMention | Offset | None = Field(
-        description="New start date or offset for the same duration. Both boundaries move."
-    )
-    start_date: DateMention | Offset | None = Field(
-        description="New start when the end is fixed or separately specified. Null for a shift."
-    )
-    end_date: DateMention | Offset | None = Field(
-        description="New end for an extension, shortening or explicit range. Null for a shift."
-    )
+    dates: DateChange | NewPeriod | NewDuration | None
     effort: Effort | None
     headcount: int | None
     headcount_delta: int | None
