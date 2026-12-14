@@ -394,6 +394,30 @@ def test_contract_and_past_warnings_on_manual_entry(client: TestClient, delivery
     assert "Scoping" in warning and "contract" in warning and "past" not in warning
 
 
+def test_current_contract_warnings_follow_the_lines_not_the_change_event(
+    conn: Connection, client: TestClient, delivery: dict
+) -> None:
+    line = delivery["lines"][0]
+    line.update(start_date="2027-02-26", end_date="2027-05-14")
+    rid = client.post("/requests", headers=CLAIRE, json=delivery).json()["request_id"]
+    path = f"/requests/{rid}"
+    [warning] = client.get(path, headers=SOFIA).json()["contract_warnings"]
+    assert "Forecasting" in warning
+    assert "26 Feb 2027" in warning and "1 Mar 2027" in warning
+    assert "14 May 2027" in warning and "30 Apr 2027" in warning
+    conn.execute(
+        "UPDATE request_lines SET start_date='2027-03-01', end_date='2027-04-30' "
+        "WHERE request_id=%s",
+        (rid,),
+    )
+    for role in (CLAIRE, SOFIA):
+        assert client.get(path, headers=role).json()["contract_warnings"] == []
+
+    delivery.update(engagement_type="pre_sales", contract_id=None)
+    rid = client.post("/requests", headers=CLAIRE, json=delivery).json()["request_id"]
+    assert detail(conn, rid).contract_warnings == []
+
+
 def mock_completion(monkeypatch: pytest.MonkeyPatch, answer: dict) -> None:
     """Supply one structured SDK reply while preserving the database audit."""
     import json
@@ -523,7 +547,7 @@ def test_approximate_change_saves_nothing_until_clarified(
         "end_date": "2028-04-30",
         "headcount": "3",
     }
-    assert "outside the contract" in proposal["warning"]
+    assert "after the contract end date" in proposal["warning"]
     assert conn.execute(query, (rid,)).fetchall() == [*existing, (proposal["proposal_id"], "plan")]
     assert detail(conn, rid).lines == [original]
 

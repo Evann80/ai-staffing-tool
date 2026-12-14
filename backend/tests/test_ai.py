@@ -1163,7 +1163,7 @@ def test_relative_year_overrides_contract_at_intake_and_on_change(
     [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), today, contract).lines
     assert draft.start_date == date(2028, 3, 1)
     assert draft.end_date is None
-    assert "outside the contract" in draft.warning
+    assert "1 Mar 2028 is after the contract end date (30 Apr 2027)" in draft.warning
 
     change = f"Delivery → {phrase}."
     post.return_value = reply({"edits": [edit(source_quote=change, shift=start)]})

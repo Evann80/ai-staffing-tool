@@ -1,7 +1,7 @@
 """Opt-in Orvane evaluation against the seeded catalog.
 
 Run `uv run --locked pytest -v -s evals/orvane.py` from backend with a configured key.
-Five billable calls write only audit metadata. To compare models on changes alone,
+Six billable calls write only audit metadata. To compare models on changes alone,
 set MISTRAL_PLAN_MODEL to a dated model ID and select `-k change` (three calls).
 
 Run just the two contrasting instructions with English intake labels (two calls):
@@ -50,6 +50,26 @@ def test_intake(message: str) -> None:
     assert scope.fte is scope.start_date is scope.end_date is None
     assert {skill.name for skill in delivery.skills if skill.required} == {"Forecasting"}
     assert {skill.name for skill in scope.skills if skill.required} == {"Use-case discovery"}
+
+
+def test_advanced_skill_levels() -> None:
+    """Keep the requested Advanced level even for a specialist role."""
+    message = (
+        "For our district heating demand pilot in France, we need one full-time advanced "
+        "use-case discovery specialist based in France to scope meter data from March 8, "
+        "2027 to March 12, 2027. We then need one full-time advanced forecasting specialist "
+        "based in France for delivery from March 22, 2027 to March 26, 2027. "
+        "Both phases are on site."
+    )
+    body = AnalyzeIn(customer_id=1, contract_id=1, engagement_type="delivery", raw_text=message)
+    with db.connect() as conn:
+        analysis = ai.analyze(conn, body, TODAY, CONTRACT)
+    print(analysis.ai)
+    discovery, delivery = analysis.lines
+    for line, name in [(discovery, "Use-case discovery"), (delivery, "Forecasting")]:
+        [skill] = line.skills
+        assert (skill.name, skill.min_level, skill.required) == (name, 2, True)
+        assert skill.matched_from in message
 
 
 @pytest.fixture

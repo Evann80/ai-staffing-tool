@@ -440,6 +440,9 @@ class RequestDetail(BaseModel):
     account_lead: User = Field(description="Current customer owner, who can answer questions.")
     customer: CustomerRef
     contract: ContractRef | None = Field(description="Null for pre-sales work.")
+    contract_warnings: list[str] = Field(
+        description="Current needs outside the contract. Advisory only, including after booking."
+    )
     engagement_type: EngagementType
     requested_by: User
     raw_text: str

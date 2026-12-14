@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { reviewGaps } from "../workspace/plan";
 import { api } from "../../api";
-import { staffingLabel } from "../../layout/format";
+import { skillLabel, staffingLabel } from "../../layout/format";
 import type { DraftText, Region, RequestDetail, RequestLine, Staffing } from "../../types";
 import { card, dateLabel, errorMessage, textButton } from "./RequestUi";
 
@@ -94,8 +94,14 @@ function CoverageLine({ request, line, region }: { request: RequestDetail; line:
         <span className="font-mono text-[13px] text-muted">
           {line.headcount ?? "—"} × {oneHour ? "1 hour" : `${allocation(line.fte)} FTE`} · {period(line.start_date, line.end_date)}
           {" · "}{region ?? line.region_code ?? "Region missing"}{line.remote_ok && " (remote OK)"}
-          {line.skills.map((skill) => <span key={skill.skill_id}> · {skill.name}{!skill.required && " (nice to have)"}</span>)}
         </span>
+        <div className="flex w-full flex-wrap gap-1.5">
+          {line.skills.map((skill) => (
+            <span key={skill.skill_id} className="rounded-md bg-line-soft px-2 py-1 text-xs font-medium text-ink-soft">
+              {skillLabel(skill)}
+            </span>
+          ))}
+        </div>
       </div>
       {!assignments.length && !line.uncovered.length && (
         <p className="px-4 py-3 text-[13px] text-muted">No active assignments.</p>

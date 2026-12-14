@@ -7,6 +7,39 @@ from datetime import date
 type ContractPeriod = tuple[date, date]
 
 
+def display_day(day: date) -> str:
+    """Format a calendar date like the English request screens."""
+    return f"{day.day} {day:%b %Y}"
+
+
+def contract_warning(
+    contract: ContractPeriod | None, start: date | None, end: date | None
+) -> str | None:
+    """Compare known need dates with the inclusive bounds of the current contract.
+
+    Args:
+        contract: First and last contract days, absent for pre-sales.
+        start: First requested day, if known.
+        end: Last requested day, if known.
+
+    Returns:
+        An advisory for each boundary crossed, or None when no date is outside.
+    """
+    if not contract:
+        return None
+    first, last = contract
+    messages = []
+    if (early := start or end) and early < first:
+        messages.append(
+            f"{display_day(early)} is before the contract start date ({display_day(first)})."
+        )
+    if (late := end or start) and late > last:
+        messages.append(
+            f"{display_day(late)} is after the contract end date ({display_day(last)})."
+        )
+    return " ".join(messages) or None
+
+
 @dataclass(frozen=True)
 class CalendarDay:
     """A calendar mention. A missing day can inform a question but never a date."""
@@ -113,9 +146,7 @@ class RequestDates:
         known = [day for day in (start, end) if day is not None]
         messages = []
         if any(day < self.today for day in known):
-            messages.append(f"This period includes dates in the past (before {self.today}).")
-        if self.contract:
-            first, last = self.contract
-            if any(day < first or day > last for day in known):
-                messages.append(f"Dates outside the contract ({first} to {last}). Review the plan.")
+            messages.append(f"Dates in the past (before {display_day(self.today)}).")
+        if warning := contract_warning(self.contract, start, end):
+            messages.append(warning)
         return " ".join(messages) or None

@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { levels } from "../../layout/format";
 import type { DraftSkill, LineSkill, LineSkillIn, Region, RequestLine, Skill } from "../../types";
 import CalendarFilter from "../CalendarFilter";
 import { SearchMenu } from "../SearchMenu";
@@ -23,6 +24,19 @@ type Props = {
   mode: "request" | "answer" | "plan";
   onChange: (value: LineValues) => void;
 };
+
+function SkillSource({ match, skill }: { match?: DraftSkill; skill: LineSkill }) {
+  if (!match?.matched_from) return null;
+  return (
+    <p className="order-last w-full border-t border-line pt-2 text-xs leading-relaxed text-muted">
+      Mistral read “<bdi>{match.matched_from}</bdi>” as{" "}
+      <strong className="font-semibold text-ink-soft">{match.name} · {levels[match.min_level]}</strong>
+      {match.min_level !== skill.min_level && (
+        <span className="font-semibold text-action"> → You selected {levels[skill.min_level]}</span>
+      )}
+    </p>
+  );
+}
 
 function Amount({ label, value, onChange }: {
   label: "People" | "FTE each"; value: number | null; onChange: (value: number | null) => void;
@@ -123,13 +137,14 @@ export default function LineFields({ line, regions = [], skills = [], matches, m
                 <button type="button" className="segment" aria-pressed={!skill.required} onClick={() => editSkill({ ...skill, required: false })}>Preferred</button>
               </div>
               <div role="group" aria-label={`Minimum level for ${skill.name}`} className="order-3 inline-flex max-w-full rounded-lg bg-line p-0.5 sm:order-none">
-                {["Working", "Advanced", "Expert"].map((level, index) => (
+                {levels.slice(1).map((level, index) => (
                   <button type="button" key={level} className="segment px-2! text-xs!" aria-pressed={skill.min_level === index + 1}
                     onClick={() => editSkill({ ...skill, min_level: index + 1 })}>
                     {level}
                   </button>
                 ))}
               </div>
+              <SkillSource match={matches?.find((m) => m.skill_id === skill.skill_id)} skill={skill} />
             </div>
           ))}
           <div className="flex flex-wrap items-center gap-2">
@@ -140,11 +155,6 @@ export default function LineFields({ line, regions = [], skills = [], matches, m
               </SearchMenu>
             )}
             {!skills.length && !line.skills.length && <span className="text-muted">No skills available.</span>}
-            {matches?.map((match) => match.matched_from && line.skills.some((s) => s.skill_id === match.skill_id) && (
-              <span key={match.skill_id} className="text-xs text-muted">
-                “<bdi>{match.matched_from}</bdi>” matched to <strong className="font-semibold text-ink-soft">{match.name}</strong>
-              </span>
-            ))}
           </div>
         </div>
       </div>}

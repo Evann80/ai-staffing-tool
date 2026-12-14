@@ -4492,6 +4492,14 @@
             ],
             "description": "Null for pre-sales work."
           },
+          "contract_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Contract Warnings",
+            "description": "Current needs outside the contract. Advisory only, including after booking."
+          },
           "engagement_type": {
             "type": "string",
             "enum": [
@@ -4585,6 +4593,7 @@
           "account_lead",
           "customer",
           "contract",
+          "contract_warnings",
           "engagement_type",
           "requested_by",
           "raw_text",

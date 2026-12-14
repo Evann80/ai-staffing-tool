@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 import type { RequestLine, StaffingOption, StaffingOptions } from "../../types";
 import { Spark } from "../request/RequestUi";
-import { type Actions, AiBadge, link, period, primary } from "./common";
-import { selectedTeam, teamsWithPerson } from "./comparison";
+import { type Actions, AiBadge, day, link, period, primary } from "./common";
+import { scheduleDifference, selectedTeam, teamsWithPerson } from "./comparison";
 import { Person } from "./Person";
 import { hasProposal } from "./plan";
 import { timeline } from "./timeline";
@@ -61,6 +61,24 @@ function Schedule({ line, team, colours }: {
         ))}
       </span>
     </>
+  );
+}
+
+function ScheduleDifference({ teams, selectedKey }: { teams: StaffingOption[]; selectedKey: string }) {
+  const difference = scheduleDifference(teams);
+  if (!difference?.keys.includes(selectedKey)) return null;
+  const { keys, name, field, values } = difference;
+  const verb = { start_date: "starts", end_date: "finishes", fte: "works" }[field];
+  const showYear = field !== "fte" && new Set(values.map((v) => String(v).slice(0, 4))).size > 1;
+  const list = new Intl.ListFormat("en");
+  const comparison = values.map((value, i) =>
+    `${typeof value === "number" ? `${value} FTE` : day(value, showYear)} in ${keys[i]}`,
+  );
+  return (
+    <p className="mb-3 rounded-lg bg-ready-bg px-3 py-2 text-[13px] leading-relaxed text-ready">
+      Teams {list.format(keys)} have the same people. {name} {verb}{" "}
+      <strong className="font-semibold">{list.format(comparison)}.</strong>
+    </p>
   );
 }
 
@@ -167,6 +185,7 @@ export function TeamOptions(props: Props) {
       </div>
       {option ? (
         <div ref={details} tabIndex={-1} className="scroll-mt-4 rounded-[15px]">
+          <ScheduleDifference teams={data.options} selectedKey={option.key} />
           <TeamDetails key={option.key} {...props} option={option} />
         </div>
       ) : (

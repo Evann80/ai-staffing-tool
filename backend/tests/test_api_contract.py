@@ -435,9 +435,17 @@ def test_request_clarification_staffing_change_and_repair(database):
         path + "/plan-change",
         {"line_id": delivery["line_id"], "start_date": "2027-03-15", "end_date": "2027-05-14"},
     )
-    assert draft["warning"]
-    assert lead.get("/api" + path).json()["lines"][0]["start_date"] == "2027-03-01"
+    assert "14 May 2027" in draft["warning"] and "30 Apr 2027" in draft["warning"]
+    booked = lead.get("/api" + path).json()
+    assert booked["lines"][0]["start_date"] == "2027-03-01"
+    assert len(booked["contract_warnings"]) == 1
+    assert "Scoping" in booked["contract_warnings"][0]
     post(lead, f"/proposals/{draft['proposal_id']}/apply")
+    retry = lead.post(
+        "/api" + path + "/plan-change",
+        json={"line_id": delivery["line_id"], "end_date": "2027-05-13"},
+    )
+    assert retry.status_code == 409
     preview = manager.get("/api" + path + "/conflict-fix").json()
     outgoing, cover = preview["changes"]
     assert outgoing["person"]["full_name"] == "Karim Haddad"
@@ -446,6 +454,7 @@ def test_request_clarification_staffing_change_and_repair(database):
     assert preview["rationale"] and preview["ai"] is None
     request = manager.get("/api" + path).json()
     assert request["status"] == "proposed"
+    assert request["contract_warnings"] == [draft["warning"], *booked["contract_warnings"]]
     assert request["conflicts"][0]["person"]["full_name"] == "Karim Haddad"
     assert request["confirmation_coverage"] is None
     assert confirm(request).status_code == 409
@@ -456,6 +465,8 @@ def test_request_clarification_staffing_change_and_repair(database):
     assert result["staffing"]["state"] == "fully_staffed"
     assert not result["conflicts"]
     assert result["lines"][1]["start_date"] == "2027-02-01"
+    assert result["contract_warnings"] == request["contract_warnings"]
+    assert manager.get("/api" + path).json()["contract_warnings"] == result["contract_warnings"]
     assert post(lead, path + "/cancel")["status"] == "cancelled"
     assert france() == pytest.approx(initial)
 

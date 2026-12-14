@@ -77,7 +77,11 @@ Do not transfer specialist delivery skills to preparatory discovery unless expli
 requested. Never infer language or industry skills from a location or the language of
 the message. A language skill requires an explicit proficiency request. Cite the
 language itself in matched_from, separately from any location.
-Use required=false for preferences. Levels: 1 working, 2 experienced, 3 expert. Default to 1.
+Use required=false for preferences. Use the same proficiency scale in every language:
+1 Working (default), 2 Advanced (including experienced), 3 Expert.
+"Advanced forecasting specialist" means min_level 2. A job title alone does not
+raise the level. Include an explicit level in matched_from when it adjoins the skill.
+Name each line after the work, without repeating the editable proficiency level.
 """
     + EXTRACTION_RULES
 )

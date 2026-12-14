@@ -49,16 +49,16 @@ The default seed (42) at the date above gives 421 people across five regions, 42
 
    > Two full-time people in France for time series analysis from March 1 to April 30, plus one person part time in France for scoping before delivery.
 
-2. Review the two needs in France. Use **Forecasting** for two full-time people from 1 March to 30 April 2027 and **Use-case discovery** for one person on scoping. Set both skills to **Advanced**. Leave the scoping dates and FTE blank. Choose **Submit request**. The request appears in the staffing queue automatically.
+2. Review the two needs in France. Use **Forecasting** for two full-time people from 1 March to 30 April 2027 and **Use-case discovery** for one person on scoping. Compare each quoted phrase with the suggested level. Set both skills to **Advanced**. Leave the scoping dates and FTE blank. Choose **Submit request**. The request appears in the staffing queue automatically. Both roles see the saved levels.
 3. Select **Sofia · Staffing Manager** in the demo header to preview the delivery teams on the same request. **Ask account lead** for the missing details and **Send question**. Choose **Reply as Claire Vasseur**, then **Update details**. Set scoping to 0.4 FTE from 1 to 26 February 2027, add a note and **Save and send reply**.
 4. Switch to **Marc**. Set **As of** to 15 February 2027 and look at March demand in France. The value month is independent. Use **Back to request** and select **Sofia** in the header.
-5. Compare coverage and handovers in **Team options**. Click a name for the profile. A successful recommendation puts **Mistral’s pick** first. To start from a person, choose **Browse people**, search for Karim Haddad and check his fit. **Review team A** shows Karim followed by Inès Marchetti. Choose **Add team A to proposal**.
+5. Compare coverage and handovers in **Team options**. Teams A and C cover the same work with the same people. Inès Marchetti starts on 12 April in A and 22 March in C. A successful recommendation puts **Mistral’s pick** first. To start from a person, choose **Browse people**, search for Karim Haddad and check his fit. Choose **Review team A**, then **Add team A to proposal**.
 6. Scoping opens next. Choose **Search people**, search for Thomas Guérin and select **Check fit**. **Add Thomas Guérin to proposal** opens **Review & confirm**. Check all 96 FTE-days and choose **Confirm staffing**. Switch to Marc again. The reporting dates stay selected and France’s gap has fallen by two FTE.
-7. Go back to the request and switch to **Claire**. Choose **Change plan**, enter the message below and select **Review changes**. Check the new delivery dates (15 March to 14 May) and the contract warning, then **Confirm change**.
+7. Go back to the request and switch to **Claire**. Choose **Change plan**, enter the message below and select **Review changes**. Check both new delivery dates (15 March to 14 May) against the contract end date (30 April). **Discard draft** leaves the plan untouched. Choose **Confirm change** to send it for review. Existing bookings stay in force and Claire cannot edit the plan again until staffing confirms it.
 
    > Please push the delivery back by two weeks, keeping the duration and leaving scoping unchanged.
 
-8. Switch to **Sofia** in the header. Check Karim’s leave from 12 to 23 April. Review the suggested cover by Inès, choose **Add fix to proposal** and then **Confirm staffing**. Check the activity history, coverage and unchanged scoping dates. The contract still ends on 30 April.
+8. Switch to **Sofia** in the header. Check the contract notice and Karim’s leave from 12 to 23 April. Review the suggested cover by Inès, choose **Add fix to proposal** and then **Confirm staffing**. Check the activity history, coverage and unchanged scoping dates. The notice stays visible for work outside the contract, including February scoping. The contract still ends on 30 April.
 
 **Review a partial proposal.** After step 5, **Review proposal** shows what would remain open by need and date. **Choose person** returns to scoping. **Confirm partial staffing** books only the proposed work. Use **Open seats** to find confirmed requests with gaps.
 
@@ -112,9 +112,9 @@ With Postgres running, use the following commands from the repository root. Test
 (cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build)
 ```
 
-The optional live checks use the seeded demo database and a configured key. They record audit metadata without creating staffing requests. Running both files makes **19 billable calls**.
+The optional live checks use the seeded demo database and a configured key. They record audit metadata without creating staffing requests. Running both files makes **20 billable calls**.
 
-- [Orvane](backend/evals/orvane.py) covers two briefs and three plan changes. Check that moving delivery preserves its duration and leaves scoping unchanged.
+- [Orvane](backend/evals/orvane.py) covers three briefs and three plan changes. Check that Advanced maps to level 2, and that moving delivery preserves its duration and leaves scoping unchanged.
 - [Multilingual](backend/evals/multilingual.py) covers one intake and one recommendation with French profile excerpts in each of seven input languages (English, French, Japanese, Arabic, Spanish, Brazilian Portuguese and Simplified Chinese).
 
 The tests compare staffing facts and check that citations appear verbatim in the source. The optional `eval` group includes Lingua to check the language of each generated title, line label and rationale independently. Use `-s` to inspect the text, especially short phrases that are hard to classify. The application uses prompt and schema instructions for English output. Language detection runs only in the evaluation suite.

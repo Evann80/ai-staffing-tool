@@ -198,7 +198,7 @@ class SkillMatch(Output):
     )
     matched_from: str = Field(description="Exact short phrase from context_quote, untranslated.")
     required: bool
-    min_level: Literal[1, 2, 3]
+    min_level: Literal[1, 2, 3] = Field(description="1 Working, 2 Advanced, 3 Expert.")
 
     def evidence(self, source: str) -> str | None:
         """Prefer the precise phrase, falling back to an exact clause after inflection.

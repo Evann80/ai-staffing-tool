@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { draftWarning, selectedContractId, skillOptions } from "../src/pages/request/intake.ts";
 import { matchingOptions } from "../src/pages/search.ts";
+import { skillLabel } from "../src/layout/format.ts";
+
+test("the saved skill level is the same in both roles, including a manual correction", () => {
+  const draft = { name: "Forecasting", min_level: 3, required: true };
+  assert.equal(skillLabel(draft), "Forecasting · Expert");
+  assert.equal(skillLabel({ ...draft, min_level: 2 }), "Forecasting · Advanced");
+  assert.equal(skillLabel({ ...draft, min_level: 1, required: false }), "Forecasting · Working (preferred)");
+});
 
 test("customer and contract searches ignore accents and keep dates out of name matches", () => {
   const customer = { value: "40", label: "Élan Céramique" };

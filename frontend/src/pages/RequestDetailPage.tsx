@@ -1,6 +1,6 @@
 import { useApi } from "../layout/useApi";
 import { StatusBadge } from "../layout/StatusBadge";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { api } from "../api";
 import type { AnswerIn, Region, RequestDetail, RequestStatusChange } from "../types";
@@ -8,7 +8,7 @@ import { ConfirmDialog } from "./request/ConfirmDialog";
 import { ChangePlan, RequestBody } from "./request/RequestActions";
 import RequestActivity from "./request/RequestActivity";
 import RequestCoverage, { CoverageBadge } from "./request/RequestCoverage";
-import { Breadcrumb, errorMessage, LoadError, money, secondary, textButton } from "./request/RequestUi";
+import { Breadcrumb, ContractNotice, errorMessage, LoadError, money, secondary, textButton } from "./request/RequestUi";
 
 type Props = { userId: number; today: string };
 
@@ -40,18 +40,28 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
   const detail = useApi<RequestDetail>(userId, `/requests/${id}`);
   const regions = useApi<Region[]>(userId, "/regions");
   const submitted: RequestStatusChange | null = useLocation().state;
-  const [warning, setWarning] = useState(submitted?.request_id === Number(id) ? submitted.warning : null);
   const [notice, setNotice] = useState("");
   const [cancelling, setCancelling] = useState(false);
   const [planning, setPlanning] = useState(false);
+  const restoreFocus = useRef(false);
   const [saving, setSaving] = useState<"answers" | "cancel" | null>(null);
   const [error, setError] = useState("");
 
   function reload() {
     setPlanning(false);
-    setWarning(null);
     setError("");
     detail.retry();
+  }
+
+  function closePlan() {
+    restoreFocus.current = true;
+    setPlanning(false);
+  }
+
+  function focusAfterClose(button: HTMLButtonElement | null) {
+    if (!button || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    button.focus();
   }
 
   async function save(action: "answers" | "cancel", answer?: AnswerIn) {
@@ -77,6 +87,9 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
   if (!detail.data) return <p role="status">Loading request…</p>;
   const request = detail.data;
   const active = request.status !== "cancelled";
+  // The initial receipt also flags past dates. Later revisions must use the current plan.
+  const receipt = submitted?.request_id === request.request_id && request.events.at(-1)?.type === "submitted"
+    ? submitted.warning : null;
 
   return (
     <div className="request-columns wrap-anywhere">
@@ -97,7 +110,7 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
             </p>
           </div>
           {!planning && (request.status === "confirmed" || request.status === "ready_to_staff") && request.lines.length > 0 && (
-            <button className={request.status === "confirmed" ? "btn bg-ink text-white enabled:hover:bg-ink-soft" : secondary}
+            <button ref={focusAfterClose} className={request.status === "confirmed" ? "btn bg-ink text-white enabled:hover:bg-ink-soft" : secondary}
               disabled={!!saving} onClick={() => { setError(""); setNotice(""); setPlanning(true); }}>
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
                 <path d="M2.5 5h9l-2.5-2.5M13.5 11h-9L7 13.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -107,7 +120,9 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
           )}
         </header>
 
-        {warning && !planning && <p role="alert" className="rounded-lg bg-needs-info-bg px-4 py-3 text-sm text-needs-info">{warning}</p>}
+        {!planning && active && (receipt
+          ? <p role="alert" className="rounded-lg bg-needs-info-bg px-4 py-3 text-sm text-needs-info">{receipt}</p>
+          : <ContractNotice warnings={request.contract_warnings} />)}
         {!planning && <StaffingNote request={request} />}
 
         {notice && !planning && <p role="status" className="rounded-lg bg-confirmed-bg px-4 py-3 text-sm text-confirmed">{notice}</p>}
@@ -115,7 +130,7 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
       </div>
       <RequestBody userId={userId} request={request} regions={regions.data} regionError={regions.error}
         retryRegions={regions.retry} saving={saving} onSend={(body) => save("answers", body)}>
-        {planning && <ChangePlan userId={userId} request={request} onDone={reload} onClose={() => setPlanning(false)} />}
+        {planning && <ChangePlan userId={userId} request={request} onDone={reload} onClose={closePlan} />}
         <RequestCoverage userId={userId} request={request} regions={regions.data ?? []} />
         {cancelling && (
           <ConfirmDialog title="Cancel this request?" action="Cancel request"

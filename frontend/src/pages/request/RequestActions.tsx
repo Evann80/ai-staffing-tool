@@ -157,10 +157,19 @@ function scrollToEditor(form: HTMLElement | null) {
   }
 }
 
+function focusPlanHeading(heading: HTMLHeadingElement | null) {
+  heading?.focus({ preventScroll: true });
+  scrollToEditor(heading);
+}
+
 function Review({ draft }: { draft: PlanChangeDraft }) {
   return (
     <>
-      {draft.warning && <p role="alert" className="rounded border border-[#ffdd73] bg-[#fffaea] p-3 text-needs-info">{draft.warning}</p>}
+      {draft.warning && (
+        <p id="change-warning" role="alert" className="rounded-lg border border-[#ffdd73] bg-[#fffaea] p-3 text-needs-info">
+          {draft.warning}
+        </p>
+      )}
       {draft.diff.length ? (
         <div className="rounded-lg border border-line">
           <table className="w-full table-fixed text-left max-sm:text-sm">
@@ -178,7 +187,7 @@ function Review({ draft }: { draft: PlanChangeDraft }) {
             </tbody>
           </table>
         </div>
-      ) : <p>No changes were found. Reject this draft and try again.</p>}
+      ) : <p>No changes were found. Discard this draft and try again.</p>}
     </>
   );
 }
@@ -232,9 +241,12 @@ export function ChangePlan({ userId, request, onDone, onClose }: Props & { onDon
   }
 
   return (
-    <section ref={scrollToEditor} className="scroll-mt-5 rounded-[15px] border-2 border-action bg-surface p-5">
+    <section className="rounded-[15px] border-2 border-action bg-surface p-5">
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base font-semibold">Change plan</h2>
+        <h2 key={draft ? "review" : "edit"} tabIndex={-1} ref={focusPlanHeading}
+          className="scroll-mt-12 text-base font-semibold">
+          {draft ? "Review plan change" : "Change plan"}
+        </h2>
         {draft?.ai && <AiBadge ai={draft.ai} />}
         {!draft && <button className={textButton} disabled={!!busy}
           onClick={() => { setManual(!manual); setError(""); }}>
@@ -250,20 +262,26 @@ export function ChangePlan({ userId, request, onDone, onClose }: Props & { onDon
             </div>
           )}
           <Review draft={draft} />
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[13px] text-muted">
-              {request.status === "confirmed"
-                ? <>Confirming moves the request back to <strong className="text-proposed">Proposed</strong> for review.</>
-                : "Confirm to apply these changes to your request."}
+          {draft.diff.length > 0 && (
+            <p id="change-effect" className="text-sm leading-relaxed text-ink-soft">
+              {request.status === "confirmed" ? (
+                <>
+                  The plan returns to <strong className="font-semibold text-proposed">Proposed</strong> for review.
+                  Current bookings stay in place.{" "}
+                  <strong className="font-semibold">You can’t edit the plan again until the staffing manager confirms it.</strong>
+                </>
+              ) : "Confirming updates the request. You can still edit the plan while it’s ready to staff."}
             </p>
-            <div className="flex flex-wrap gap-2">
-              <button className={secondary} disabled={!!busy} onClick={() => decide("reject")}>
-                {busy === "reject" ? "Rejecting…" : "Reject change"}
-              </button>
-              <button className={primary} disabled={!!busy || !draft.diff.length} onClick={() => decide("apply")}>
-                {busy === "apply" ? "Confirming…" : "Confirm change"}
-              </button>
-            </div>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button className={secondary} disabled={!!busy} onClick={() => decide("reject")}>
+              {busy === "reject" ? "Discarding…" : "Discard draft"}
+            </button>
+            <button className={primary} disabled={!!busy || !draft.diff.length}
+              aria-describedby={draft.diff.length ? (draft.warning ? "change-warning change-effect" : "change-effect") : undefined}
+              onClick={() => decide("apply")}>
+              {busy === "apply" ? "Confirming…" : "Confirm change"}
+            </button>
           </div>
         </div>
       ) : (

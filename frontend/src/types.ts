@@ -433,6 +433,7 @@ export type RequestDetail = {
   account_lead: User;
   customer: CustomerRef;
   contract: ContractRef | null;
+  contract_warnings: Array<string>;
   engagement_type: "delivery" | "pre_sales";
   requested_by: User;
   raw_text: string;

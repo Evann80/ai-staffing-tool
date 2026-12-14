@@ -193,8 +193,15 @@ function Confirm({ request, save }: Pick<Props, "request" | "save">) {
   const { staffing, confirmation_coverage: projection } = request;
   const blocked = request.conflicts.length > 0;
   const partial = !!projection?.remaining_fte_days;
+  const outsideContract = request.contract_warnings.length > 0;
   return (
     <section className="surface flex flex-wrap items-center justify-between gap-4 p-5">
+      {outsideContract && (
+        <p className="w-full text-[13px] font-medium text-needs-info">
+          Some work falls <a className="underline underline-offset-2" href="#contract-notice">outside the contract period</a>.
+          Confirming staffing won’t change the contract.
+        </p>
+      )}
       <div id="confirmation-coverage" className="space-y-1.5 text-sm">
         {projection && (
           <>
@@ -211,7 +218,8 @@ function Confirm({ request, save }: Pick<Props, "request" | "save">) {
         {!blocked && !projection && <p>Choose a team before confirming this plan.</p>}
         {blocked && <p className="font-medium text-conflict">Resolve conflicts before confirming.</p>}
       </div>
-      <button className={primary + " max-sm:w-full"} aria-describedby="confirmation-coverage"
+      <button className={primary + " max-sm:w-full"}
+        aria-describedby={outsideContract ? "confirmation-coverage contract-notice" : "confirmation-coverage"}
         disabled={blocked || request.event_id === null || !projection}
         onClick={() => save(
           `/requests/${request.request_id}/confirm`, { event_id: request.event_id },

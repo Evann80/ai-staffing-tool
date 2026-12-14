@@ -9,6 +9,17 @@ export const label = "flex flex-col gap-1.5 text-sm font-medium text-ink-soft";
 export const input = "field";
 export const tableHeading = "border-b border-line-soft text-left text-[13px] text-muted [&_th]:px-4 [&_th]:py-3 [&_th]:font-medium";
 
+export function ContractNotice({ warnings }: { warnings: string[] }) {
+  if (!warnings.length) return null;
+  return (
+    <div id="contract-notice" tabIndex={-1}
+      className="space-y-1 rounded-lg border border-[#ffdd73] bg-[#fffaea] px-3.5 py-2.5 text-[13px] text-needs-info">
+      <h2 className="font-semibold">Outside the contract period</h2>
+      {warnings.map((warning, index) => <p key={index}>{warning}</p>)}
+    </div>
+  );
+}
+
 export function money(value: number) {
   return value.toLocaleString("en-IE", {
     style: "currency", currency: "EUR", maximumFractionDigits: Number.isInteger(value) ? 0 : 2,

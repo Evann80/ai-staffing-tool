@@ -2,7 +2,8 @@ import { useApi } from "../../layout/useApi";
 import { useState } from "react";
 import { Link } from "react-router";
 import type { PersonDetail, PersonRef, RequestLine } from "../../types";
-import { day, Failure, heading, label, levels, link, period, secondary } from "./common";
+import { day, Failure, heading, label, link, period, secondary } from "./common";
+import { levels } from "../../layout/format";
 
 type Props = {
   userId: number;

@@ -2,6 +2,7 @@ import { useApi } from "../../layout/useApi";
 import { StatusBadge } from "../../layout/StatusBadge";
 import { useState } from "react";
 import { Discussion, isDiscussion } from "../request/Discussion";
+import { ContractNotice } from "../request/RequestUi";
 import { Link, useLocation } from "react-router";
 import type { AiCall, DraftText, Event, FieldChange, RequestDetail } from "../../types";
 import {
@@ -67,6 +68,7 @@ export function RequestHeader({ request, today, change, refresh }: HeaderProps) 
           </details>
         </div>
       </header>
+      {request.status !== "cancelled" && <ContractNotice warnings={request.contract_warnings} />}
       {change && (
         <section className="flex gap-3 rounded-[15px] border border-line bg-surface px-[18px] py-4">
           <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-action-tint text-action">⇄</span>

@@ -2,7 +2,8 @@ import { Avatar } from "../../layout/icons";
 import { useApi } from "../../layout/useApi";
 import { useState } from "react";
 import type { AvailabilitySegment, Candidate, CandidateList, Conflict, RequestLine } from "../../types";
-import { card, Failure, heading, label, levels, link, period, secondary } from "./common";
+import { card, Failure, heading, label, link, period, secondary } from "./common";
+import { levels } from "../../layout/format";
 import { Person } from "./Person";
 
 const availability = {

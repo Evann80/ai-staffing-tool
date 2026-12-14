@@ -50,8 +50,6 @@ export function label(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
 }
 
-export const levels = ["None", "Working", "Advanced", "Expert"];
-
 export function day(iso: string | null, year = false) {
   if (!iso) return "TBD";
   return new Date(iso.slice(0, 10)).toLocaleDateString("en-GB", {

@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useApi } from "../../layout/useApi";
 import type { Conflict, PersonFit, PersonRef, RequestLine } from "../../types";
 import { AvailabilityBar, AvailabilityDays, Candidates } from "./Candidates";
-import { type Actions, Failure, label, levels, link, period, primary } from "./common";
+import { type Actions, Failure, label, link, period, primary } from "./common";
+import { levels } from "../../layout/format";
 import { Person } from "./Person";
 import { searchPeople } from "../search";
 

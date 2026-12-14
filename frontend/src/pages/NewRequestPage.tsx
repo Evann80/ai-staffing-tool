@@ -243,7 +243,7 @@ function NewRequest({ userId }: { userId: number }) {
                     {missing > 0 && (
                       <span className="text-xs font-medium text-needs-info">ⓘ {missing} {missing === 1 ? "field" : "fields"} missing</span>
                     )}
-                    {!missing && <span className="text-xs font-medium text-confirmed">✓ Complete</span>}
+                    {!missing && <span className="text-xs font-medium text-muted">Ready for review</span>}
                     {lines.length > 1 && <button type="button" className={textButton} aria-label={`Remove need ${index + 1}`}
                       onClick={() => setLines(lines.filter((_, i) => i !== index))}>Remove</button>}
                   </div>
@@ -267,7 +267,7 @@ function NewRequest({ userId }: { userId: number }) {
                 <span role="status" className="flex-1 basis-60 rounded bg-needs-info-bg px-3 py-2 text-[13px] text-needs-info">
                   <strong className="font-semibold">Missing details.</strong> You can submit now and answer later.
                 </span>
-              ) : <span className="flex-1 basis-60 text-[13px] text-muted">Matching starts after submission. A staffing manager reviews the teams.</span>}
+              ) : <span className="flex-1 basis-60 text-[13px] text-muted">Check the dates and skill levels before submitting. Matching starts on submission.</span>}
               <button className={`${primary} min-h-10 px-4 max-sm:w-full`} type="submit" disabled={!ready}>
                 {busy === "submit" ? "Submitting…" : "Submit request"}
               </button>

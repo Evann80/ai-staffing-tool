@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ConflictError } from "../../api";
 import { useApi } from "../../layout/useApi";
+import { skillLabel } from "../../layout/format";
 import type { Conflict, RequestLine, StaffingOptions } from "../../types";
 import { Spark } from "../request/RequestUi";
 import {
-  type Actions, coverage, Failure, levels, link, messageOf, period, primary, secondary, volume,
+  type Actions, coverage, Failure, link, messageOf, period, primary, secondary, volume,
 } from "./common";
 import { FindPerson } from "./FindPerson";
 import { TeamOptions, type TeamLookup } from "./TeamOptions";
@@ -151,7 +152,7 @@ export function Matching({ region, awaitingInfo, conflict, clearPeriod, ...optio
         <div className="flex flex-wrap gap-1.5">
           {line.skills.map((skill) => (
             <span key={skill.skill_id} className="rounded-md bg-line-soft px-2 py-1 text-xs font-medium text-ink-soft">
-              {skill.name} · {levels[skill.min_level]}{!skill.required && " (preferred)"}
+              {skillLabel(skill)}
             </span>
           ))}
         </div>
