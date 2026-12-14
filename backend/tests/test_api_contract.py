@@ -763,10 +763,9 @@ def test_confirmation_projects_the_whole_request_without_reserving_capacity(data
         post(manager, f"/proposals/{choices['proposal_id']}/apply", {"option_key": "A"})
         review = manager.get("/api" + path).json()
         assert review["staffing"]["covered_fte_days"] == 0
-        assert review["confirmation_coverage"] == {
-            "covered_fte_days": 94 - remaining,
-            "remaining_fte_days": remaining,
-        }
+        assert review["confirmation_coverage"]["covered_fte_days"] == 94 - remaining
+        assert review["confirmation_coverage"]["remaining_fte_days"] == remaining
+        assert bool(review["confirmation_coverage"]["gaps"]) == bool(remaining)
         assert france() == before
     assert confirm(review).status_code == 200
     unchanged = manager.get("/api" + path).json()["lines"][1]
@@ -776,7 +775,9 @@ def test_confirmation_projects_the_whole_request_without_reserving_capacity(data
     revised = manager.get("/api" + path).json()
     assert revised["staffing"]["demand_fte_days"] == 137
     assert revised["staffing"]["covered_fte_days"] == 94
-    assert revised["confirmation_coverage"] == {"covered_fte_days": 94, "remaining_fte_days": 43}
+    assert revised["confirmation_coverage"]["covered_fte_days"] == 94
+    assert revised["confirmation_coverage"]["remaining_fte_days"] == 43
+    assert revised["confirmation_coverage"]["gaps"]
 
     # The new team replaces the two booked seats. Scoping stays at eight FTE-days.
     before = france()
@@ -784,7 +785,9 @@ def test_confirmation_projects_the_whole_request_without_reserving_capacity(data
     post(manager, f"/proposals/{choices['proposal_id']}/apply", {"option_key": "A"})
     review = manager.get("/api" + path).json()
     assert review["staffing"] == revised["staffing"]
-    assert review["confirmation_coverage"] == {"covered_fte_days": 129.5, "remaining_fte_days": 7.5}
+    assert review["confirmation_coverage"]["covered_fte_days"] == 129.5
+    assert review["confirmation_coverage"]["remaining_fte_days"] == 7.5
+    assert review["confirmation_coverage"]["gaps"]
     assert france() == before
     assert confirm(review).status_code == 200
     confirmed = manager.get("/api" + path).json()
@@ -883,3 +886,70 @@ def test_mixed_change_still_requires_review_of_the_booked_line(scoped_request, m
     assert final["status"] == "confirmed"
     assert final["staffing"]["state"] == "partially_staffed"
     assert final["lines"][0]["assignments"][0]["end_date"] == "2027-02-19"
+
+
+def test_manual_conflict_replacement_and_contract_warnings(database):
+    tom = TestClient(app, headers={"X-User-Id": "6"})
+    rid = database.execute(
+        "SELECT request_id FROM staffing_requests WHERE title LIKE 'Corwen%'"
+    ).fetchone()[0]
+    path = f"/requests/{rid}"
+    initial = tom.get("/api" + path).json()
+    line = initial["lines"][0]
+    draft = post(tom, path + "/plan-change", {"line_id": line["line_id"], "end_date": "2027-02-05"})
+    post(tom, f"/proposals/{draft['proposal_id']}/apply")
+
+    review = manager.get("/api" + path).json()
+    assert review["contract"]["start_date"] and review["contract"]["end_date"]
+    assert review["conflicts"]
+    conflict = review["conflicts"][0]
+    cands = manager.get(
+        f"/api/lines/{line['line_id']}/candidates?start={conflict['start_date']}&end={conflict['end_date']}"
+    ).json()["candidates"]
+    busy = {
+        a["person"]["person_id"]
+        for a in review["lines"][0]["assignments"]
+        if a["status"] == "proposed"
+        and a["start_date"] <= conflict["end_date"]
+        and a["end_date"] >= conflict["start_date"]
+    }
+    choice = next(
+        c
+        for c in cands
+        if c["person"]["person_id"] not in busy and c["free_days"] == c["total_days"]
+    )
+    payload = {
+        "event_id": review["event_id"],
+        "assignment_id": conflict["assignment_id"],
+        "start_date": conflict["start_date"],
+        "end_date": conflict["end_date"],
+        "person_id": choice["person"]["person_id"],
+        "include_remote": False,
+    }
+    # Account lead cannot replace a conflict.
+    assert tom.post(f"/api{path}/conflicts/replace", json=payload).status_code == 403
+    # Stale event_id is rejected.
+    assert (
+        manager.post(
+            f"/api{path}/conflicts/replace", json={**payload, "event_id": review["event_id"] - 1}
+        ).status_code
+        == 409
+    )
+    # Busy person on the same line is rejected.
+    assert (
+        manager.post(
+            f"/api{path}/conflicts/replace",
+            json={**payload, "person_id": next(iter(busy))},
+        ).status_code
+        == 409
+    )
+    # Valid manual replacement stages the fix and allows confirmation.
+    replaced = post(manager, path + "/conflicts/replace", payload)
+    assert replaced["status"] == "proposed"
+    after = manager.get("/api" + path).json()
+    assert not after["conflicts"]
+    assert any(
+        a["person"]["person_id"] == choice["person"]["person_id"] and a["status"] == "proposed"
+        for a in after["lines"][0]["assignments"]
+    )
+    assert confirm(after).json()["status"] == "confirmed"

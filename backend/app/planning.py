@@ -1,7 +1,7 @@
 """Simulate changes on a line and replace only the bookings under review."""
 
 from collections import defaultdict
-from datetime import timedelta
+from datetime import date, timedelta
 
 from fastapi import HTTPException
 from psycopg import Connection
@@ -202,6 +202,114 @@ def change_plan(conn: Connection, request_id: int, user_id: int, payload: dict) 
     return status
 
 
+def _build_replacement_team(
+    line: s.RequestLine,
+    old: s.LineAssignment,
+    start: date,
+    end: date,
+    replacement: s.PersonRef,
+) -> list[s.ProposedAssignment]:
+    """Build the revised proposed assignments after carving out one conflicting period.
+
+    Args:
+        line: Line holding the current proposed schedule.
+        old: Conflicting proposed assignment to shorten or split.
+        start: First day of the conflict window.
+        end: Last day of the conflict window.
+        replacement: Person covering the conflicting days.
+
+    Returns:
+        Proposed assignments with the conflicting dates reassigned to the replacement.
+    """
+    team = []
+    for a in line.assignments:
+        if a.status != "proposed":
+            continue
+        spans = [(a.person, a.start_date, a.end_date)]
+        if a.assignment_id == old.assignment_id:
+            spans = [
+                (old.person, old.start_date, start - timedelta(days=1)),
+                (replacement, start, end),
+                (old.person, end + timedelta(days=1), old.end_date),
+            ]
+        for person, first, last in spans:
+            if first <= last:
+                team.append(
+                    s.ProposedAssignment(
+                        **person.model_dump(), start_date=first, end_date=last, fte=a.fte
+                    )
+                )
+    return team
+
+
+def replace_conflict(
+    conn: Connection,
+    request: s.RequestDetail,
+    assignment_id: int,
+    start: date,
+    end: date,
+    person_id: int,
+    include_remote: bool = False,
+) -> tuple[int, list[s.ProposedAssignment], s.PersonRef, s.PersonRef, bool]:
+    """Validate and build a manual replacement for a specific conflicting window.
+
+    Args:
+        conn: Connection holding the request lock.
+        request: Current request detail with active conflicts and proposed bookings.
+        assignment_id: Conflicting proposed assignment to adjust.
+        start: First day of the conflict window.
+        end: Last day of the conflict window.
+        person_id: Candidate chosen manually by the staffing manager.
+        include_remote: Allow a replacement from another region and enable remote on the line.
+
+    Returns:
+        The line id, revised proposed assignments, replaced person, replacement person,
+        and whether remote work must be enabled on the line.
+
+    Raises:
+        HTTPException: 409 if the conflict changed, the person is already on the line during
+            that window, or the person cannot cover the full gap.
+    """
+    gap = next(
+        (
+            c
+            for c in request.conflicts
+            if c.assignment_id == assignment_id and c.start_date == start and c.end_date == end
+        ),
+        None,
+    )
+    if not gap:
+        raise HTTPException(409, "This conflict changed. Refresh and review the schedule.")
+    line, old = next(
+        (line, a)
+        for line in request.lines
+        for a in line.assignments
+        if a.assignment_id == gap.assignment_id
+    )
+    busy = {
+        a.person.person_id
+        for a in line.assignments
+        if a.status == "proposed" and a.start_date <= end and a.end_date >= start
+    }
+    if person_id in busy:
+        raise HTTPException(409, "This person is already assigned on this need during these dates.")
+    available = matching.replacements(conn, line.line_id, start, end, old.fte, include_remote)
+    pick = next((c for c in available if c.person.person_id == person_id), None)
+    if not pick:
+        raise HTTPException(
+            409, "This person cannot cover every working day of the conflict with required skills."
+        )
+    replacement = s.PersonRef.model_validate(pick.person.model_dump())
+    enable_remote = (
+        include_remote
+        and not line.remote_ok
+        and line.region_code is not None
+        and pick.person.region_code != line.region_code
+    )
+    team = _build_replacement_team(line, old, start, end, replacement)
+    return line.line_id, team, old.person, replacement, enable_remote
+
+
 def propose_fix(conn: Connection, request: s.RequestDetail) -> dict:
     """Replace only the first conflicting period in the proposed schedule.
 
@@ -252,24 +360,7 @@ def propose_fix(conn: Connection, request: s.RequestDetail) -> dict:
         )
         for action, aid, p in [("end", old.assignment_id, old.person), ("add", None, replacement)]
     ]
-    team = []
-    for a in line.assignments:
-        if a.status != "proposed":
-            continue
-        spans = [(a.person, a.start_date, a.end_date)]
-        if a.assignment_id == old.assignment_id:
-            spans = [
-                (old.person, old.start_date, start - timedelta(days=1)),
-                (replacement, start, end),
-                (old.person, end + timedelta(days=1), old.end_date),
-            ]
-        for person, first, last in spans:
-            if first <= last:
-                team.append(
-                    s.ProposedAssignment(
-                        **person.model_dump(), start_date=first, end_date=last, fte=a.fte
-                    )
-                )
+    team = _build_replacement_team(line, old, start, end, replacement)
     reason = (
         "Keeping the same person on adjacent dates avoids an extra handover."
         if replacement.person_id in adjacent

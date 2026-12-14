@@ -3,7 +3,7 @@
 from fastapi import HTTPException
 from psycopg import Connection
 
-from app import access, flow, planning, suggestions
+from app import access, flow, planning, requests_data, suggestions
 from app.api import schemas as s
 from app.matching import person_fit
 
@@ -150,6 +150,45 @@ def propose_person(
     elif fit.replaces:
         summary += f" in place of {', '.join(fit.replaces)}"
     _stage(conn, request_id, user_id, line_id, [fit.assignment], summary, fit.enable_remote)
+    return s.RequestStatusChange(request_id=request_id, status="proposed")
+
+
+def replace_conflict(
+    conn: Connection, request_id: int, user_id: int, body: s.ConflictReplaceIn
+) -> s.RequestStatusChange:
+    """Stage a manager-chosen replacement for one conflicting date window under lock.
+
+    Args:
+        conn: Transaction that owns the request lock.
+        request_id: Request under review with at least one scheduling conflict.
+        user_id: Staffing manager selecting the replacement.
+        body: Reviewed request version, conflicting window and chosen replacement.
+
+    Returns:
+        The proposed status. Confirmation still checks the entire request.
+
+    Raises:
+        HTTPException: 409 for a stale review, inactive request or ineligible candidate.
+    """
+    if flow.lock_request(conn, request_id) != "proposed":
+        raise HTTPException(409, "No proposed schedule is awaiting conflict review.")
+    if flow.version(conn, request_id) != body.event_id:
+        raise HTTPException(409, "Request changed. Refresh and review the conflict again.")
+    request = requests_data.detail(conn, request_id)
+    line_id, team, replaced, replacement, enable_remote = planning.replace_conflict(
+        conn,
+        request,
+        body.assignment_id,
+        body.start_date,
+        body.end_date,
+        body.person_id,
+        body.include_remote,
+    )
+    summary = (
+        f"Proposed {replacement.full_name} in place of {replaced.full_name} "
+        f"for {body.start_date} to {body.end_date}"
+    )
+    _stage(conn, request_id, user_id, line_id, team, summary, enable_remote)
     return s.RequestStatusChange(request_id=request_id, status="proposed")
 
 

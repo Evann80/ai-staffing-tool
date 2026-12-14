@@ -224,6 +224,35 @@ def draft_conflict_fix(request_id: int, user_id: UserId) -> s.ConflictFixDraft:
         return suggestions.retry_fix(conn, request_id, user_id)
 
 
+@router.post("/requests/{request_id}/conflicts/replace")
+def replace_conflict_window(
+    tasks: BackgroundTasks,
+    request_id: int,
+    body: s.ConflictReplaceIn,
+    user_id: UserId,
+) -> s.RequestStatusChange:
+    """Stage a manager-chosen candidate to cover one conflicting date window.
+
+    Args:
+        tasks: Refresh previews for any remaining conflicts or open lines.
+        request_id: Request under review with a scheduling conflict.
+        body: Conflict window, reviewed event version and replacement person.
+        user_id: Staffing manager resolving the conflict.
+
+    Returns:
+        The request id and proposed status. Bookings change only on confirmation.
+
+    Raises:
+        HTTPException: If access is denied, the review is stale or the person
+            cannot cover the full conflict window.
+    """
+    with db.connect() as conn:
+        access.request_role(conn, user_id, request_id, "staffing_manager")
+        result = decisions.replace_conflict(conn, request_id, user_id, body)
+        suggestions.schedule(conn, tasks, result)
+        return result
+
+
 @router.post("/proposals/{proposal_id}/apply")
 def apply_proposal(
     tasks: BackgroundTasks, proposal_id: int, body: s.ApplyProposalIn, user_id: UserId

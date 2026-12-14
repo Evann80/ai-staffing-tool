@@ -1609,6 +1609,75 @@
         }
       }
     },
+    "/api/requests/{request_id}/conflicts/replace": {
+      "post": {
+        "tags": [
+          "staffing"
+        ],
+        "summary": "Replace Conflict Window",
+        "description": "Stage a manager-chosen candidate to cover one conflicting date window.\n\nArgs:\n    tasks: Refresh previews for any remaining conflicts or open lines.\n    request_id: Request under review with a scheduling conflict.\n    body: Conflict window, reviewed event version and replacement person.\n    user_id: Staffing manager resolving the conflict.\n\nReturns:\n    The request id and proposed status. Bookings change only on confirmation.\n\nRaises:\n    HTTPException: If access is denied, the review is stale or the person\n        cannot cover the full conflict window.",
+        "operationId": "replace_conflict_window_api_requests__request_id__conflicts_replace_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConflictReplaceIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestStatusChange"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/proposals/{proposal_id}/apply": {
       "post": {
         "tags": [
@@ -2506,6 +2575,13 @@
           "remaining_fte_days": {
             "type": "number",
             "title": "Remaining Fte Days"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmationGap"
+            },
+            "type": "array",
+            "title": "Gaps"
           }
         },
         "type": "object",
@@ -2515,6 +2591,38 @@
         ],
         "title": "ConfirmationCoverage",
         "description": "Coverage across all lines if the manager confirms the proposed assignments."
+      },
+      "ConfirmationGap": {
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "fte": {
+            "type": "number",
+            "title": "Fte",
+            "description": "The FTE missing over the period."
+          },
+          "line_id": {
+            "type": "integer",
+            "title": "Line Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_date",
+          "end_date",
+          "fte",
+          "line_id"
+        ],
+        "title": "ConfirmationGap",
+        "description": "Work that would still be open on one need after confirmation."
       },
       "Conflict": {
         "properties": {
@@ -2661,6 +2769,50 @@
         "title": "ConflictFixDraft",
         "description": "A proposed replacement for the first conflicting period of a request."
       },
+      "ConflictReplaceIn": {
+        "properties": {
+          "event_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Event Id"
+          },
+          "assignment_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Assignment Id"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "person_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Person Id"
+          },
+          "include_remote": {
+            "type": "boolean",
+            "title": "Include Remote",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id",
+          "assignment_id",
+          "start_date",
+          "end_date",
+          "person_id"
+        ],
+        "title": "ConflictReplaceIn",
+        "description": "Manual replacement chosen by the manager for one conflicting date window."
+      },
       "Contract": {
         "properties": {
           "contract_id": {
@@ -2710,6 +2862,30 @@
           "value_eur": {
             "type": "number",
             "title": "Value Eur"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
           }
         },
         "type": "object",
@@ -4401,6 +4577,13 @@
           "fte": {
             "type": "number",
             "title": "Fte"
+          },
+          "drivers": {
+            "items": {
+              "$ref": "#/components/schemas/RegionDemandDriver"
+            },
+            "type": "array",
+            "title": "Drivers"
           }
         },
         "type": "object",
@@ -4411,6 +4594,48 @@
         ],
         "title": "RegionDemand",
         "description": "Unfilled demand of one region, in FTE."
+      },
+      "RegionDemandDriver": {
+        "properties": {
+          "request_id": {
+            "type": "integer",
+            "title": "Request Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "customer_name": {
+            "type": "string",
+            "title": "Customer Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "submitted",
+              "needs_info",
+              "ready_to_staff",
+              "proposed",
+              "confirmed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "fte": {
+            "type": "number",
+            "title": "Fte"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "title",
+          "customer_name",
+          "status",
+          "fte"
+        ],
+        "title": "RegionDemandDriver",
+        "description": "One active request contributing to a region's unfilled FTE in the reporting month."
       },
       "RequestDetail": {
         "properties": {
@@ -4451,6 +4676,14 @@
               }
             ],
             "description": "Null for pre-sales work."
+          },
+          "contract_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Contract Warnings",
+            "description": "Current needs outside the contract. Advisory only, including after booking."
           },
           "engagement_type": {
             "type": "string",
