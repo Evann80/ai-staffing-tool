@@ -297,3 +297,35 @@ def test_replacement_checks_actual_rate_and_skips_customer_holidays(conn, foreca
     assert "Hélène Carpentier" in {c.person.full_name for c in half_time}
     assert "Hélène Carpentier" not in {c.person.full_name for c in full_time}
     assert "Inès Marchetti" in {c.person.full_name for c in full_time}
+
+
+def test_lowered_level_is_simulated_without_editing_the_line(
+    conn: Connection, forecast: int
+) -> None:
+    skill = conn.execute(
+        "SELECT skill_id FROM line_skills WHERE line_id=%s", [forecast]
+    ).fetchone()[0]
+    conn.execute("UPDATE line_skills SET min_level=3 WHERE line_id=%s", [forecast])
+    experts = {a.full_name for plan in options(conn, forecast) for a in plan.assignments}
+    assert experts and "Bastien Leroux" not in experts
+
+    lowered = options(conn, forecast, lowered_skill_id=skill)
+    assert "Bastien Leroux" in {a.full_name for plan in lowered for a in plan.assignments}
+    assert lowered[0].coverage_pct > options(conn, forecast)[0].coverage_pct
+    assert conn.execute(
+        "SELECT min_level, required FROM line_skills WHERE line_id=%s", [forecast]
+    ).fetchall() == [(3, True)]
+
+
+def test_an_unrecorded_skill_never_satisfies_a_lowered_requirement(
+    conn: Connection, forecast: int
+) -> None:
+    skill = conn.execute(
+        "SELECT skill_id FROM line_skills WHERE line_id=%s", [forecast]
+    ).fetchone()[0]
+    conn.execute("UPDATE line_skills SET min_level=1 WHERE line_id=%s", [forecast])
+    assert options(conn, forecast, lowered_skill_id=skill) == options(conn, forecast)
+    with_level = conn.execute(
+        "SELECT count(*) FROM person_skills WHERE skill_id=%s", [skill]
+    ).fetchone()[0]
+    assert len(candidates(conn, forecast, True).candidates) <= with_level

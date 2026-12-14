@@ -35,7 +35,14 @@ EventType = Literal[
     "plan_changed",
     "status_changed",
     "cancelled",
+    "concession_proposed",
+    "concession_accepted",
+    "concession_declined",
+    "concession_reverted",
 ]
+ConcessionStatus = Literal["pending", "expired", "accepted", "declined", "reverted"]
+# Names of the levels stored in person_skills.level and line_skills.min_level.
+SKILL_LEVELS = {1: "Working", 2: "Advanced", 3: "Expert"}
 AvailabilityKind = Literal["free", "partly_booked", "booked", "leave", "holiday"]
 ConflictFixAction = Literal["extend", "end", "add"]
 Seniority = Literal["junior", "mid", "senior", "principal"]
@@ -294,6 +301,9 @@ class RequestSummary(BaseModel):
     open_seat_from: date | None = Field(description="First day with a seat not covered.")
     last_event: LastEvent | None
     pending_question: PendingQuestion | None
+    concession_pending: bool = Field(
+        description="A lowered skill level awaits the account lead's decision."
+    )
 
 
 class QueueCounts(BaseModel):
@@ -348,6 +358,48 @@ class UncoveredPeriod(BaseModel):
     fte: float = Field(description="The FTE missing over the period.")
 
 
+class Evidence(BaseModel):
+    """Verbatim excerpt from a person's profile, checked by code against the biography."""
+
+    person_id: int
+    quote: str
+
+
+class LineConcession(BaseModel):
+    """The latest lowered skill level offered on a line, shown identically to both roles.
+
+    A staffing manager sends it and the customer's account lead decides. The coverage is
+    a projection made when it was sent. Nobody is reserved before the manager confirms
+    a team.
+    """
+
+    proposal_id: int
+    status: ConcessionStatus = Field(
+        description="Expired means the request changed before the account lead decided."
+    )
+    skill_id: int
+    skill_name: str
+    from_level: int = Field(description="Level required before the concession.")
+    to_level: int = Field(description="One level lower. The skill stays mandatory.")
+    covered_fte_days: float = Field(description="Projected coverage at the lower level.")
+    demand_fte_days: float
+    uncovered: list[UncoveredPeriod] = Field(description="Periods still open in the projection.")
+    note: str = Field(description="Risk stated by the staffing manager.")
+    condition: str | None = Field(
+        description="Customer commitment the account lead must confirm before accepting."
+    )
+    evidence: list[Evidence]
+    sent_by: str
+    team_available: bool | None = Field(
+        default=None,
+        description="Pending: the projected team is unchanged. Accepted: a team exists at "
+        "the lower level. Null in lists and once people are assigned.",
+    )
+    can_revert: bool = Field(
+        description="Accepted and nobody assigned yet: the account lead can restore the level."
+    )
+
+
 class RequestLine(BaseModel):
     """One group of people asked for, with who is on it and what is not covered."""
 
@@ -367,6 +419,7 @@ class RequestLine(BaseModel):
     staffing: Staffing
     assignments: list[LineAssignment]
     uncovered: list[UncoveredPeriod]
+    concession: LineConcession | None = None
 
 
 class Conflict(BaseModel):
@@ -651,13 +704,6 @@ class ProposePersonIn(BaseModel):
     include_remote: bool = False
 
 
-class Evidence(BaseModel):
-    """Verbatim excerpt from a recommended person's profile."""
-
-    person_id: int
-    quote: str
-
-
 class StaffingOption(BaseModel):
     """One way to staff a line, calculated by code and optionally explained by Mistral.
 
@@ -688,6 +734,10 @@ class ApplyProposalIn(BaseModel):
     """Which option of a proposal to apply. Leave out for a proposal without options."""
 
     option_key: str | None = None
+    condition_confirmed: bool = Field(
+        default=False,
+        description="The account lead confirms the customer condition attached to a concession.",
+    )
 
 
 class ConfirmStaffingIn(BaseModel):
@@ -700,9 +750,67 @@ class ProposalOutcome(BaseModel):
     """What happened to a proposal, and the status of its request afterwards."""
 
     proposal_id: int
-    outcome: Literal["applied", "rejected"]
+    outcome: Literal["applied", "rejected", "reverted"]
     request_id: int
     status: RequestStatus
+
+
+class ConcessionVariant(BaseModel):
+    """One required skill lowered by one level, with the coverage this would unlock.
+
+    Code computes every figure. The skill stays mandatory and nobody is reserved.
+    """
+
+    key: str
+    skill_id: int
+    skill_name: str
+    from_level: int
+    to_level: int
+    covered_fte_days: float = Field(description="Projected coverage at the lower level.")
+    demand_fte_days: float
+    uncovered: list[UncoveredPeriod]
+    assignments: list[ProposedAssignment] = Field(
+        description="Team the solver would propose. Shown to staffing managers only."
+    )
+
+
+class ConcessionVariants(BaseModel):
+    """What a manager can offer the account lead on a line nobody can staff as requested."""
+
+    line_id: int
+    event_id: int | None = Field(description="Request version to send back with a concession.")
+    blocker: str | None = Field(description="Why no concession is offered, when the list is empty.")
+    variants: list[ConcessionVariant] = Field(description="At most three, widest coverage first.")
+
+
+class ConcessionAdvice(BaseModel):
+    """Mistral's reading of the profiles behind the computed variants.
+
+    Code checks every quote against the biography before returning it.
+    """
+
+    key: str | None = Field(description="Recommended variant. Null when the model abstains.")
+    evidence: list[Evidence]
+    risk: str = Field(description="What stays unverified, or why no variant is recommended.")
+    question: str | None = Field(description="Safeguard to ask the customer for.")
+    ai: AiMeta
+
+
+class SendConcessionIn(BaseModel, str_strip_whitespace=True):
+    """The concession a manager sends after checking the evidence and stating the risk.
+
+    Only the skill is chosen here. Levels, dates and coverage are recomputed by the server.
+    """
+
+    event_id: int | None = Field(description="Request version shown with the variants.")
+    skill_id: int
+    note: str = Field(min_length=1, max_length=1000, description="Risk for the account lead.")
+    condition: str | None = Field(
+        default=None,
+        max_length=500,
+        description="Customer commitment the account lead must confirm to accept.",
+    )
+    evidence: list[Evidence] = Field(default_factory=list, max_length=5)
 
 
 class ConflictFixChange(BaseModel):

@@ -14,6 +14,8 @@ from app import ai, db, flow, matching, planning, requests_data
 from app.api import schemas as s
 
 logger = logging.getLogger(__name__)
+# Events that edit the demand of a line, so its teams must be searched again.
+DEMAND_EDITS = {"plan_changed", "concession_accepted", "concession_reverted"}
 
 
 def build(
@@ -62,7 +64,7 @@ def schedule(
     request = requests_data.detail(conn, rid)
     event = max(request.events, key=lambda item: item.event_id)
     # Editing an open line refreshes its options even when the rest stays confirmed.
-    if result.status == "confirmed" and event.type != "plan_changed":
+    if result.status == "confirmed" and event.type not in DEMAND_EDITS:
         return
     # Discussion advances the version, but only field edits warrant a new ranking.
     if request.pending_question or (event.type == "question_answered" and not event.diff):

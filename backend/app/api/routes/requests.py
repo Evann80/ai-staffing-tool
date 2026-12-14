@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, BackgroundTasks
 
-from app import access, db, request_actions, requests_data, suggestions
+from app import access, concessions, db, request_actions, requests_data, suggestions
 from app.api.identity import UserId
 from app.api.schemas import (
     AnswerIn,
@@ -70,6 +70,7 @@ def get_request(request_id: int, user_id: UserId) -> RequestDetail:
 
     Returns:
         Request with its lines, assignments, uncovered periods, conflicts and events.
+        A line with a concession says whether the people behind it are still available.
 
     Raises:
         HTTPException: If the request is missing or the caller cannot view it.
@@ -77,7 +78,9 @@ def get_request(request_id: int, user_id: UserId) -> RequestDetail:
     # Assignments and the event used to confirm them come from separate queries.
     with db.connect(snapshot=True) as conn:
         access.request_role(conn, user_id, request_id, "account_lead", "staffing_manager")
-        return requests_data.detail(conn, request_id)
+        request = requests_data.detail(conn, request_id)
+        concessions.check_availability(conn, request)
+        return request
 
 
 @router.post("/requests/{request_id}/answers")

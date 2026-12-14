@@ -13,6 +13,7 @@ from app.api.schemas import (
     Event,
     LastEvent,
     LineAssignment,
+    LineConcession,
     LineIn,
     LineSummary,
     PendingQuestion,
@@ -175,6 +176,59 @@ def _activity(
     return events, histories
 
 
+def _concessions(conn: Connection, request_ids: list[int]) -> dict[int, tuple]:
+    """Read the latest concession sent on each line, whatever its outcome.
+
+    Args:
+        conn: Open database connection.
+        request_ids: Requests visible to the caller.
+
+    Returns:
+        Proposal id, stored status, version at sending, payload and sender name by line.
+    """
+    rows = conn.execute(
+        """
+        SELECT DISTINCT ON (p.payload->>'line_id')
+               (p.payload->>'line_id')::int, p.proposal_id, p.status, p.event_id, p.payload,
+               u.full_name
+        FROM proposals p
+        JOIN users u USING (user_id)
+        WHERE p.request_id = ANY(%s) AND p.kind = 'concession'
+        ORDER BY p.payload->>'line_id', p.proposal_id DESC
+        """,
+        (request_ids,),
+    )
+    return {line_id: saved for line_id, *saved in rows}
+
+
+def _concession(saved: tuple, version: int | None, line: RequestLine) -> LineConcession:
+    """Derive what both roles see from the stored proposal and the current request.
+
+    Args:
+        saved: Proposal id, stored status, version at sending, payload and sender name.
+        version: Latest event of the request.
+        line: Line targeted by the concession.
+
+    Returns:
+        The concession without the projected team, which stays with staffing managers.
+        A pending concession is expired once the request has moved on.
+    """
+    proposal_id, stored, event_id, payload, sender = saved
+    status = {"applied": "accepted", "rejected": "declined", "reverted": "reverted"}.get(
+        stored, "pending" if event_id == version else "expired"
+    )
+    return LineConcession(
+        **payload["variant"],
+        proposal_id=proposal_id,
+        status=status,
+        note=payload["note"],
+        condition=payload["condition"],
+        evidence=payload["evidence"],
+        sent_by=sender,
+        can_revert=status == "accepted" and not line.assignments,
+    )
+
+
 def _pending_question(events: list[Event]) -> PendingQuestion | None:
     """Find the most recent unanswered question.
 
@@ -239,15 +293,20 @@ def _requests(
     ids = [row["request_id"] for row in headers]
     lines, days = _lines(conn, ids)
     events, histories = _activity(conn, ids)
+    concessions = _concessions(conn, ids)
     requests = []
     for row in headers:
         rid = row["request_id"]
         status = row["status"]
         conflicts = flow.conflicts(conn, rid) if status == "proposed" else []
+        version = max((event.event_id for event in events[rid]), default=None)
+        for line in lines[rid]:
+            if line.line_id in concessions:
+                line.concession = _concession(concessions[line.line_id], version, line)
         requests.append(
             RequestDetail(
                 **row,
-                event_id=max((event.event_id for event in events[rid]), default=None),
+                event_id=version,
                 lines=lines[rid],
                 staffing=request_coverage([line.staffing for line in lines[rid]]),
                 events=events[rid],
@@ -324,6 +383,9 @@ def _summary(request: RequestDetail) -> RequestSummary:
         open_seat_from=min(gaps, default=None) if request.status != "cancelled" else None,
         last_event=last_event,
         pending_question=request.pending_question,
+        concession_pending=any(
+            line.concession and line.concession.status == "pending" for line in lines
+        ),
     )
 
 

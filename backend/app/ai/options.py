@@ -97,7 +97,8 @@ def recommend(
             "title": detail.title,
             "raw_text": detail.raw_text,
             "line": line.model_dump(
-                mode="json", exclude={"assignments", "uncovered", "staffing", "missing_fields"}
+                mode="json",
+                exclude={"assignments", "uncovered", "staffing", "missing_fields", "concession"},
             ),
             "options": [
                 option.model_dump(mode="json", exclude={"evidence", "rationale"})

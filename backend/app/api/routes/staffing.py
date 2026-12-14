@@ -4,7 +4,7 @@ from datetime import date
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 
-from app import access, db, decisions, flow, matching, requests_data, suggestions
+from app import access, ai, concessions, db, decisions, flow, matching, requests_data, suggestions
 from app.api import schemas as s
 from app.api.identity import UserId
 
@@ -98,6 +98,79 @@ def draft_staffing_options(
             raise HTTPException(409, "Availability changed. Generate fresh options.")
         pid = flow.save(conn, rid, user_id, "options", payload, version)
         return s.StaffingOptions(proposal_id=pid, **payload)
+
+
+@router.get("/lines/{line_id}/concessions")
+def list_concessions(line_id: int, user_id: UserId) -> s.ConcessionVariants:
+    """Compute which single lowered skill level would unlock a line nobody can staff.
+
+    Nothing is saved or reserved and no model is called.
+
+    Args:
+        line_id: Complete, vacant line selected in the staffing workspace.
+        user_id: Staffing manager looking for an alternative.
+
+    Returns:
+        Up to three variants with their projected coverage, or the reason none is offered.
+
+    Raises:
+        HTTPException: If the caller is not a staffing manager or the line is unknown.
+    """
+    with db.connect() as conn:
+        access.require_role(conn, user_id, "staffing_manager")
+        return concessions.review(conn, line_id)[1]
+
+
+@router.post("/lines/{line_id}/concessions/advice")
+def advise_concession(line_id: int, user_id: UserId) -> s.ConcessionAdvice:
+    """Ask Mistral which computed concession the profiles support, if any.
+
+    The variants from `GET /lines/{line_id}/concessions` stay usable when this fails.
+
+    Args:
+        line_id: Line with at least one computed variant.
+        user_id: Staffing manager preparing a concession.
+
+    Returns:
+        A recommended variant with checked quotes, a risk and a question for the
+        customer, or an abstention.
+
+    Raises:
+        HTTPException: If access is denied, no variant exists, the model is not
+            configured or its answer fails the checks.
+    """
+    with db.connect() as conn:
+        access.require_role(conn, user_id, "staffing_manager")
+        request, found = concessions.review(conn, line_id)
+        if not found.variants:
+            raise HTTPException(409, found.blocker)
+        line = next(line for line in request.lines if line.line_id == line_id)
+        return ai.advise(conn, request, line, found.variants)
+
+
+@router.post("/lines/{line_id}/concessions")
+def send_concession(
+    line_id: int, body: s.SendConcessionIn, user_id: UserId
+) -> s.RequestStatusChange:
+    """Send one lowered skill level to the customer's account lead for a decision.
+
+    The line and its bookings stay unchanged until the account lead accepts.
+
+    Args:
+        line_id: Line nobody can staff as requested.
+        body: Chosen skill, reviewed request version, risk, optional condition and quotes.
+        user_id: Staffing manager sending the concession.
+
+    Returns:
+        The request id and its unchanged status.
+
+    Raises:
+        HTTPException: If access is denied, the request changed, the variant is no
+            longer available or a quote does not match the cited profile.
+    """
+    with db.connect() as conn:
+        access.require_role(conn, user_id, "staffing_manager")
+        return concessions.send(conn, line_id, user_id, body)
 
 
 @router.post("/requests/{request_id}/question-draft")
@@ -232,19 +305,45 @@ def apply_proposal(
 
     Args:
         tasks: Refresh suggestions for outstanding needs after approval.
-        proposal_id: Pending plan change, staffing options or conflict fix.
-        body: Selected option key when choosing between teams.
+        proposal_id: Pending plan change, staffing options, conflict fix or concession.
+        body: Selected option key when choosing between teams, or the confirmation
+            of the customer condition attached to a concession.
         user_id: Account authorized to review the proposal.
 
     Returns:
-        The decision and updated request status. Proposed bookings still need confirmation.
+        The decision and updated request status. Proposed bookings still need
+        confirmation. An accepted concession changes the line and reserves nobody.
 
     Raises:
         HTTPException: If the proposal is inaccessible, stale, already reviewed
             or incompatible with the selected option or current request.
     """
     with db.connect() as conn:
-        result = decisions.decide(conn, proposal_id, user_id, True, body.option_key)
+        result = decisions.decide(
+            conn, proposal_id, user_id, True, body.option_key, body.condition_confirmed
+        )
+        suggestions.schedule(conn, tasks, result)
+        return result
+
+
+@router.post("/proposals/{proposal_id}/revert")
+def revert_proposal(tasks: BackgroundTasks, proposal_id: int, user_id: UserId) -> s.ProposalOutcome:
+    """Restore the level lowered by an accepted concession while the line is vacant.
+
+    Args:
+        tasks: Refresh the line's suggestions at the restored level.
+        proposal_id: Accepted concession.
+        user_id: Account lead of the customer.
+
+    Returns:
+        The reverted outcome and the unchanged request status.
+
+    Raises:
+        HTTPException: If the concession is inaccessible, not in force, under review
+            or people are already assigned at the lower level.
+    """
+    with db.connect() as conn:
+        result = concessions.revert(conn, proposal_id, user_id)
         suggestions.schedule(conn, tasks, result)
         return result
 

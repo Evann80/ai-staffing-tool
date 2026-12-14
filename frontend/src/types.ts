@@ -42,6 +42,7 @@ export type AnswerIn = {
 
 export type ApplyProposalIn = {
   option_key?: string | null;
+  condition_confirmed?: boolean;
 };
 
 export type AvailabilitySegment = {
@@ -69,6 +70,33 @@ export type CandidateList = {
   working_days: number;
   hidden_out_of_region: number;
   candidates: Array<Candidate>;
+};
+
+export type ConcessionAdvice = {
+  key: string | null;
+  evidence: Array<Evidence>;
+  risk: string;
+  question: string | null;
+  ai: AiMeta;
+};
+
+export type ConcessionVariant = {
+  key: string;
+  skill_id: number;
+  skill_name: string;
+  from_level: number;
+  to_level: number;
+  covered_fte_days: number;
+  demand_fte_days: number;
+  uncovered: Array<UncoveredPeriod>;
+  assignments: Array<ProposedAssignment>;
+};
+
+export type ConcessionVariants = {
+  line_id: number;
+  event_id: number | null;
+  blocker: string | null;
+  variants: Array<ConcessionVariant>;
 };
 
 export type ConfirmStaffingIn = {
@@ -173,7 +201,7 @@ export type DraftText = {
 
 export type Event = {
   event_id: number;
-  type: "submitted" | "question_asked" | "question_answered" | "proposed" | "confirmed" | "plan_changed" | "status_changed" | "cancelled";
+  type: "submitted" | "question_asked" | "question_answered" | "proposed" | "confirmed" | "plan_changed" | "status_changed" | "cancelled" | "concession_proposed" | "concession_accepted" | "concession_declined" | "concession_reverted";
   actor: Actor | null;
   at: string;
   summary: string;
@@ -202,7 +230,7 @@ export type Kpis = {
 };
 
 export type LastEvent = {
-  type: "submitted" | "question_asked" | "question_answered" | "proposed" | "confirmed" | "plan_changed" | "status_changed" | "cancelled";
+  type: "submitted" | "question_asked" | "question_answered" | "proposed" | "confirmed" | "plan_changed" | "status_changed" | "cancelled" | "concession_proposed" | "concession_accepted" | "concession_declined" | "concession_reverted";
   actor_name: string;
   summary: string;
   at: string;
@@ -225,6 +253,24 @@ export type LineAssignment = {
   end_date: string;
   fte: number;
   status: "proposed" | "confirmed" | "released";
+};
+
+export type LineConcession = {
+  proposal_id: number;
+  status: "pending" | "expired" | "accepted" | "declined" | "reverted";
+  skill_id: number;
+  skill_name: string;
+  from_level: number;
+  to_level: number;
+  covered_fte_days: number;
+  demand_fte_days: number;
+  uncovered: Array<UncoveredPeriod>;
+  note: string;
+  condition: string | null;
+  evidence: Array<Evidence>;
+  sent_by: string;
+  team_available?: boolean | null;
+  can_revert: boolean;
 };
 
 export type LineIn = {
@@ -377,7 +423,7 @@ export type PlanChangeDraft = {
 
 export type ProposalOutcome = {
   proposal_id: number;
-  outcome: "applied" | "rejected";
+  outcome: "applied" | "rejected" | "reverted";
   request_id: number;
   status: "submitted" | "needs_info" | "ready_to_staff" | "proposed" | "confirmed" | "cancelled";
 };
@@ -454,6 +500,7 @@ export type RequestLine = {
   staffing: Staffing;
   assignments: Array<LineAssignment>;
   uncovered: Array<UncoveredPeriod>;
+  concession?: LineConcession | null;
 };
 
 export type RequestList = {
@@ -486,6 +533,15 @@ export type RequestSummary = {
   open_seat_from: string | null;
   last_event: LastEvent | null;
   pending_question: PendingQuestion | null;
+  concession_pending: boolean;
+};
+
+export type SendConcessionIn = {
+  event_id: number | null;
+  skill_id: number;
+  note: string;
+  condition?: string | null;
+  evidence?: Array<Evidence>;
 };
 
 export type Skill = {

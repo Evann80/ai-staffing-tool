@@ -60,8 +60,9 @@ def save(
     Args:
         conn: Transaction saving the preview.
         request_id: Request the proposal would change.
-        user_id: Account allowed to review this proposal.
-        kind: Plan change, staffing options or conflict fix.
+        user_id: Account allowed to review this proposal. For a concession, the
+            staffing manager who sent it. The customer's account lead decides.
+        kind: Plan change, staffing options, conflict fix or concession.
         payload: Exact changes or team choices to retrieve at approval.
         event_id: Request version before drafting, used to reject stale approvals.
 

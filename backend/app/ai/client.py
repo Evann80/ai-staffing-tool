@@ -147,6 +147,8 @@ def completion[T: Output](
         model = os.getenv("MISTRAL_RECOMMEND_MODEL", "mistral-small-2603")
     elif purpose == "plan_change":
         model = os.getenv("MISTRAL_PLAN_MODEL", "mistral-medium-2604")
+    elif purpose == "concession_advice":
+        model = os.getenv("MISTRAL_CONCESSION_MODEL", "mistral-medium-2604")
     else:
         model = os.getenv("MISTRAL_INTAKE_MODEL", "mistral-medium-2604")
     if not model or model.endswith("-latest"):
