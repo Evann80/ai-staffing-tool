@@ -121,8 +121,10 @@ class DateMention(Output):
 
     quote: str
     month: int
+    day_quote: str | None = Field(
+        description="Copy the day exactly. Keep spelled-out words as words. Null if no day."
+    )
     day: int | None
-    day_quote: str | None = Field(description="Exact day in digits or words. Null if no day.")
     year: int | Literal["previous", "current", "next"] | None
     year_quote: str | None
 
@@ -341,14 +343,18 @@ class Effort(Output):
             return True
         if len(numbers) == 1 and self.unit in (
             "days_per_week",
+            "half_days_per_week",
             "hours_per_week",
             "hours",
             "minutes",
         ):
             # Words can supply a fractional remainder or a count of half days.
             value = numbers[0]
-            if self.unit == "minutes":
-                amount /= 60
+            if self.unit in ("minutes", "half_days_per_week"):
+                # Only an odd count of half days can express whole days plus a half.
+                if self.unit == "half_days_per_week" and (not 0 < amount <= 10 or amount % 2 != 1):
+                    return False
+                amount /= 60 if self.unit == "minutes" else 2
                 if amount == value:
                     return True
                 # With only a numeral and one unit there is no separate fraction in words.
@@ -476,8 +482,9 @@ class DateChange(Output):
 
     action: Literal["move_keep_duration", "finish_keep_duration", "start_keep_end", "end_only"] = (
         Field(
-            description="Fixed length and a new last day require finish_keep_duration. "
-            "Use end_only only if the start stays put. A shift moves the whole period."
+            description="Moving a phase to a date sets its start (move_keep_duration). "
+            "Only an explicit finish sets its end (finish_keep_duration if length is fixed, "
+            "end_only if start is fixed)."
         )
     )
     target: ChangeTarget
@@ -493,8 +500,11 @@ class NewPeriod(Output):
 class NewDuration(Output):
     """Set a total length, optionally from a revised start, without adding to the old length."""
 
+    # Lead with the new quantity so each schedule operation has a distinct first key.
+    total_duration: Duration = Field(
+        description="A new, quantified length. For unchanged length use action and target."
+    )
     start_date: ChangeTarget | None = Field(description="Null keeps the stored start.")
-    total_duration: Duration = Field(description="Entire new length, never an increment.")
 
 
 class Edit(Output):

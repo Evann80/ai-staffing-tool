@@ -695,6 +695,12 @@ def fraction(numerator: int, denominator: int, basis: str) -> dict:
         ("3 quarts de son temps", fraction(1, 4, "temps"), "fte", None),
         ("1/2 journée par semaine", 0.5, "days_per_week", 0.1),
         ("2 jours et demi par semaine", 2.5, "days_per_week", 0.5),
+        ("1 jour et demi par semaine", 3, "half_days_per_week", 0.3),
+        ("2 and a half days a week", 5, "half_days_per_week", 0.5),
+        ("3,5 días por semana", 7, "half_days_per_week", 0.7),
+        ("2 days", 5, "half_days_per_week", None),
+        ("3 half days per week", 6, "half_days_per_week", None),
+        ("1 jour et demi par semaine", 5, "half_days_per_week", None),
         ("3 demi-journées par semaine", 3, "half_days_per_week", 0.3),
         ("4 half days per week", 2, "days_per_week", 0.4),
         ("1h30", 90, "minutes", 0.188),
@@ -935,6 +941,35 @@ def test_revised_end_can_extend_or_move_a_period(conn, post, detail, text, dates
     assert [(c.line_id, c.field, c.after) for c in changes] == [
         (10, key, value) for key, value in expected.items()
     ]
+
+
+def test_plan_schema_leads_with_the_operation_and_cites_the_day_before_converting_it(
+    conn, post, detail
+):
+    post.return_value = reply({"edits": [edit(dates=move(DELAY), source_quote="two weeks")]})
+    ai.plan_change(conn, detail, "Postpone delivery by two weeks.", TODAY)
+    definitions = sent_payload(post)["response_format"]["json_schema"]["schema"]["$defs"]
+    # This is the order sent to the model. Validation does not depend on key order.
+    for shape, key in (
+        ("DateChange", "action"),
+        ("NewDuration", "total_duration"),
+        ("NewPeriod", "start_date"),
+    ):
+        assert next(iter(definitions[shape]["properties"])) == key
+    fields = list(definitions["DateMention"]["properties"])
+    assert fields.index("day_quote") < fields.index("day")
+
+
+def test_plan_rejects_a_shift_combined_with_a_new_length_in_the_same_object(
+    conn, post, detail, audit
+):
+    dates = {**move(DELAY), "total_duration": TWO_WEEKS}
+    post.return_value = reply({"edits": [edit(dates=dates, source_quote="two weeks")]})
+    with pytest.raises(HTTPException) as error:
+        ai.plan_change(conn, detail, "Postpone delivery by two weeks.", TODAY)
+    assert error.value.status_code == 502
+    assert audit.call_args.args[1][-1] is False
+    post.assert_awaited_once()
 
 
 def test_shift_moves_both_boundaries_and_leaves_scoping_alone(conn, post, detail, audit):

@@ -47,13 +47,13 @@ and its work unit. A weekly rate describes effort, never task length.
 
 ## Examples of individual fields
 Calendar targets
-- "du 3 au 20 mai 2028" -> {"start_date":{"quote":"3","month":5,"day":3,
-  "day_quote":"3","year":null,"year_quote":null},"end_date":{"quote":"20 mai 2028",
-  "month":5,"day":20,"day_quote":"20","year":2028,"year_quote":"2028"}}
-- "early June next year" -> {"quote":"early June next year","month":6,"day":null,
-  "day_quote":null,"year":"next","year_quote":"next year"}
-- "le onze septembre" -> {"quote":"le onze septembre","month":9,"day":11,
-  "day_quote":"onze","year":null,"year_quote":null}
+- "du 3 au 20 mai 2028" -> {"start_date":{"quote":"3","month":5,"day_quote":"3",
+  "day":3,"year":null,"year_quote":null},"end_date":{"quote":"20 mai 2028",
+  "month":5,"day_quote":"20","day":20,"year":2028,"year_quote":"2028"}}
+- "early June next year" -> {"quote":"early June next year","month":6,"day_quote":null,
+  "day":null,"year":"next","year_quote":"next year"}
+- "le onze septembre" -> {"quote":"le onze septembre","month":9,"day_quote":"onze",
+  "day":11,"year":null,"year_quote":null}
 - "el próximo sábado" -> {"quote":"el próximo sábado","anchor":"next_saturday"}
 - "dans onze jours" -> {"after_today":{"quote":"onze jours","amount":11,"unit":"days"}}
 
@@ -139,23 +139,25 @@ On garde le déploiement tel quel." ->
  "region_code":null,"remote_ok":null}]}
 
 ## Schedule operation per line
-Use dates=null for no schedule change. Otherwise read ALL constraints for
-this phase, then use the first applicable shape.
-1. A NEW explicit length, even for a short booking on a named day, takes priority over
-   a move. Put the entire new length in total_duration and the new start in
-   start_date (null keeps the old start). A workweek with a given start date
-   is a new length of one week. Never put extra time or an unchanged
-   duration in total_duration. Keeping the same length requires a move.
-2. Two new boundaries use start_date and end_date. For all of next week
-   use next_workweek for both. Never copy old dates to keep the length.
-3. Use action and target for one boundary or a shift.
-   - finish_keep_duration moves BOTH dates when a new last day or a change
-     to the end is given with the constraint to keep the length.
-   - move_keep_duration moves a phase by an offset or to a new start. Default
-     for a postponed or advanced phase, even when staffing changes too.
+Check the full date, including year modifiers anywhere in the instruction.
+A new year alone changes the schedule even when the month and day match.
+Use dates=null only for no schedule change. Choose one shape per phase.
+1. To keep the duration, always use action and target. Use this same
+   shape for a shift or a single boundary change.
+   - move_keep_duration moves a phase by an offset or TO a date. The date
+     is the new START by default. A phase name identifies a period of work,
+     even if it sounds like a milestone. Keep staffing edits alongside the move.
+   - finish_keep_duration requires an explicit LAST day or a change to the
+     end AND a constraint to keep the length.
    - start_keep_end requires a fixed deadline for THIS phase.
    - end_only requires an explicit deadline, finish, extension or shortening
      BY an amount, with the original start. A phase name alone cannot mean its end.
+2. Two new boundaries use start_date and end_date. For all of next week
+   use next_workweek for both. Never copy old dates to keep the length.
+3. Only a NEW quantified length uses total_duration, including a short booking
+   on a named day. Supply the entire new count and unit, never an increment.
+   Include start_date if given (null keeps the old start). A workweek with a
+   specified start date counts as a new length of one week.
 For a target date use the stated calendar reference. For a shift from a stored
 date use a positive amount in the original unit with direction. On project
 timelines, moving a phase or deadline back postpones it (later), bringing it
@@ -166,15 +168,15 @@ Include direction words in the quote when adjacent. Never compute a date.
 - "Repousse le lancement de six jours. Échéance fixe." ->
   {"action":"start_keep_end","target":{"quote":"six jours","amount":6,"unit":"days",
     "direction":"later"}}
-- "Start the pilot on July 9 with a larger team. Same length." ->
-  {"action":"move_keep_duration","target":{"quote":"July 9","month":7,"day":9,
-    "day_quote":"9","year":null,"year_quote":null}}
+- "Next year, move the pilot to July 9. Keep its length." ->
+  {"action":"move_keep_duration","target":{"quote":"July 9","month":7,"day_quote":"9",
+    "day":9,"year":"next","year_quote":"Next year"}}
 - "Bring integration forward by nine days" ->
   {"action":"move_keep_duration","target":{"quote":"nine days","amount":9,"unit":"days",
     "direction":"earlier"}}
 - "The pilot now ends on August 6. Preserve the time we booked." ->
-  {"action":"finish_keep_duration","target":{"quote":"August 6","month":8,"day":6,
-    "day_quote":"6","year":null,"year_quote":null}}
+  {"action":"finish_keep_duration","target":{"quote":"August 6","month":8,"day_quote":"6",
+    "day":6,"year":null,"year_quote":null}}
 - "Postpone just the rollout by seven weeks" ->
   {"action":"move_keep_duration","target":{"quote":"seven weeks","amount":7,"unit":"weeks",
     "direction":"later"}}
@@ -182,14 +184,15 @@ Include direction words in the quote when adjacent. Never compute a date.
   {"action":"end_only","target":{"quote":"sept semaines","amount":7,"unit":"weeks",
     "direction":"later"}}
 - "Use the week commencing 6 November for testing" ->
-  {"start_date":{"quote":"6 November","month":11,"day":6,"day_quote":"6",
-    "year":null,"year_quote":null},"total_duration":{"quote":"week","amount":1,"unit":"weeks"}}
+  {"total_duration":{"quote":"week","amount":1,"unit":"weeks"},
+   "start_date":{"quote":"6 November","month":11,"day_quote":"6","day":6,
+    "year":null,"year_quote":null}}
 - "Begin in twelve days and run for one month" ->
-  {"start_date":{"after_today":{"quote":"twelve days","amount":12,"unit":"days"}},
-   "total_duration":{"quote":"one month","amount":1,"unit":"months"}}
+  {"total_duration":{"quote":"one month","amount":1,"unit":"months"},
+   "start_date":{"after_today":{"quote":"twelve days","amount":12,"unit":"days"}}}
 - "Limiter la mission à sept semaines dès lundi prochain" ->
-  {"start_date":{"quote":"lundi prochain","anchor":"next_monday"},
-   "total_duration":{"quote":"sept semaines","amount":7,"unit":"weeks"}}
+  {"total_duration":{"quote":"sept semaines","amount":7,"unit":"weeks"},
+   "start_date":{"quote":"lundi prochain","anchor":"next_monday"}}
 """
     + MEASUREMENTS
 )
