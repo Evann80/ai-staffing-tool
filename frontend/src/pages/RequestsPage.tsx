@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { useNavigation } from "../layout/AppLayout";
 import { Sunrise } from "../layout/icons";
 import LoadError from "../layout/LoadError";
-import RequestTable, { LeadRequests } from "../layout/RequestTable";
+import RequestTable, { isPlanChange, LeadRequests } from "../layout/RequestTable";
 import { useApi } from "../layout/useApi";
 import type { QueueCounts, Region, RequestList, User } from "../types";
 import { QueueFilter } from "./QueueFilter";
@@ -35,11 +35,15 @@ const managerFilters = [
 
 type Queue = Exclude<keyof QueueCounts, "conflicts">;
 
-function overview(counts: QueueCounts, manager: boolean) {
+function overview(counts: QueueCounts, manager: boolean, planChangeCount = 0) {
   if (manager) {
-    return counts.conflicts
-      ? `${counts.conflicts} ${counts.conflicts === 1 ? "request has" : "requests have"} a scheduling conflict. Review conflicts first.`
-      : "Choose a request to staff a team or confirm bookings.";
+    if (counts.conflicts) {
+      return `${counts.conflicts} ${counts.conflicts === 1 ? "request has" : "requests have"} a scheduling conflict. Review conflicts first.`;
+    }
+    if (planChangeCount > 0) {
+      return `${planChangeCount} ${planChangeCount === 1 ? "plan change awaits" : "plan changes await"} your review.`;
+    }
+    return "Choose a request to staff a team or confirm bookings.";
   }
   if (!counts.all) return "Describe the team you need to get started.";
   if (!counts.open) return "You have no open requests.";
@@ -51,13 +55,15 @@ type FiltersProps = {
   counts: QueueCounts;
   queue: Queue;
   onSelect: (queue: Queue) => void;
+  planChangeCount?: number;
 };
 
-function ManagerFilters({ counts, queue, onSelect }: FiltersProps) {
+function ManagerFilters({ counts, queue, onSelect, planChangeCount = 0 }: FiltersProps) {
   return (
     <div role="group" aria-label="Staffing queues" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
       {managerFilters.map(({ id, label, color }) => {
         const alert = id === "to_approve" && counts.conflicts > 0;
+        const planAlert = id === "to_approve" && !alert && planChangeCount > 0;
         return (
           <button
             key={id}
@@ -65,15 +71,21 @@ function ManagerFilters({ counts, queue, onSelect }: FiltersProps) {
             aria-pressed={id === queue}
             onClick={() => onSelect(id)}
             className={`surface flex flex-col items-start gap-1 px-3.5 py-3 text-left transition hover:border-action/60 aria-pressed:border-action aria-pressed:bg-action-tint aria-pressed:ring-1 aria-pressed:ring-action ${
-              alert ? "border-conflict-line bg-[#fff9f8]" : ""
+              alert ? "border-conflict-line bg-[#fff9f8]" : planAlert ? "border-[#f2cc5a] bg-[#fffdf6]" : ""
             }`}
           >
-            <span className={`text-xs font-semibold ${alert ? "text-conflict" : color}`}>{label}</span>
+            <span className={`text-xs font-semibold ${alert ? "text-conflict" : planAlert ? "text-needs-info" : color}`}>{label}</span>
             <span className="font-mono text-2xl font-medium">{counts[id]}</span>
             {alert && (
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-conflict">
                 <span className="pulse-conflict size-1.5 rounded-full bg-current" />
                 {counts.conflicts} conflict{counts.conflicts > 1 ? "s" : ""}
+              </span>
+            )}
+            {planAlert && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-needs-info">
+                <span className="size-1.5 rounded-full bg-current" />
+                {planChangeCount} plan change{planChangeCount > 1 ? "s" : ""}
               </span>
             )}
           </button>
@@ -162,10 +174,13 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
   const counts = (list.data ?? list.previous)?.counts;
   const rows = list.error ? undefined : (list.data ?? list.previous)?.requests;
   const baseVisible = manager && rows ? visibleRequests(rows, selectedRegions, selectedLeads, latest, query) : rows;
-  // Surface conflicts at the top for Staffing Managers so urgent issues never get buried!
+  // Surface conflicts first, then plan changes awaiting review, so urgent changes never get buried.
+  const priority = (r: (typeof rows extends (infer T)[] | undefined ? T : never)) =>
+    r.conflict_count > 0 ? 2 : isPlanChange(r) ? 1 : 0;
   const visible = manager && baseVisible
-    ? [...baseVisible].sort((a, b) => Number(b.conflict_count > 0) - Number(a.conflict_count > 0))
+    ? [...baseVisible].sort((a, b) => priority(b) - priority(a))
     : baseVisible;
+  const planChangeCount = manager && rows ? rows.filter((r) => isPlanChange(r)).length : 0;
   const refined = manager && !!(selectedRegions.size || selectedLeads.size || query.trim());
   const toggleStart = () => update("sort", latest ? "" : "latest");
   const Filters = manager ? ManagerFilters : LeadFilters;
@@ -181,7 +196,7 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
           {!manager && <Sunrise />}
           <div>
             <h1 className="page-title">{manager ? "Staffing requests" : `Hi, ${firstName}.`}</h1>
-            {counts && <p className="mt-1.5 text-sm text-muted">{overview(counts, manager)}</p>}
+            {counts && <p className="mt-1.5 text-sm text-muted">{overview(counts, manager, planChangeCount)}</p>}
           </div>
         </div>
         {!manager && (
@@ -194,7 +209,7 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
         )}
       </div>
 
-      {counts && <Filters counts={counts} queue={queue} onSelect={(id) => update("queue", id === defaultQueue ? "" : id)} />}
+      {counts && <Filters counts={counts} queue={queue} planChangeCount={planChangeCount} onSelect={(id) => update("queue", id === defaultQueue ? "" : id)} />}
 
       {manager && counts && (
         <div className="flex flex-wrap items-center justify-between gap-3">

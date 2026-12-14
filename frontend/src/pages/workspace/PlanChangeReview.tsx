@@ -4,15 +4,18 @@ import { levels } from "../../layout/format";
 import { Avatar } from "../../layout/icons";
 import { useApi } from "../../layout/useApi";
 import type { CandidateList, Conflict, ConflictFixDraft, Event, FieldChange, RequestDetail, RequestLine } from "../../types";
-import { type Actions, day, Failure, link, period, primary, secondary, volume } from "./common";
+import { type Actions, day, Failure, period, primary, secondary, volume } from "./common";
 import { Person } from "./Person";
 import { axisTicks, hasDraft, mergeContiguous, needState } from "./plan";
 
 type Props = Actions & {
   request: RequestDetail;
+  line: RequestLine;
   today: string;
   change?: Event;
   selectLine: (lineId: number) => void;
+  replacingTeam: boolean;
+  onToggleReplace: () => void;
 };
 
 const fixIssues = {
@@ -255,22 +258,21 @@ function ChangeSummaryCard({ change, today, request }: { change?: Event; today: 
         </div>
       </div>
 
-      {change.diff.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-page px-3.5 py-2.5 text-xs">
-          <div className="space-y-0.5">
-            {change.diff.map((c: FieldChange, i: number) => (
-              <p key={i}>
-                <strong className="font-semibold text-ink">{c.line_label ? `${c.line_label} · ` : ""}{c.field.replaceAll("_", " ")}:</strong>{" "}
-                <del className="font-mono text-muted">{fieldValue(c.before)}</del>{" → "}
-                <strong className="font-mono font-semibold text-action">{fieldValue(c.after)}</strong>
-              </p>
-            ))}
-          </div>
+      {(change.diff.length > 0 || change.text) && (
+        <div className="space-y-2 rounded-xl bg-page px-3.5 py-2.5 text-xs">
           {change.text && (
-            <details className="text-xs">
-              <summary className={link + " text-xs"}>Read note</summary>
-              <p className="mt-1.5 whitespace-pre-line text-ink-soft italic">“{change.text}”</p>
-            </details>
+            <p className="whitespace-pre-line text-ink-soft italic">“{change.text}”</p>
+          )}
+          {change.diff.length > 0 && (
+            <div className="flex flex-wrap gap-x-5 gap-y-1">
+              {change.diff.map((c: FieldChange, i: number) => (
+                <p key={i}>
+                  <strong className="font-semibold text-ink">{c.line_label ? `${c.line_label} · ` : ""}{c.field.replaceAll("_", " ")}:</strong>{" "}
+                  <del className="font-mono text-muted">{fieldValue(c.before)}</del>{" → "}
+                  <strong className="font-mono font-semibold text-action">{fieldValue(c.after)}</strong>
+                </p>
+              ))}
+            </div>
           )}
         </div>
       )}
@@ -278,139 +280,171 @@ function ChangeSummaryCard({ change, today, request }: { change?: Event; today: 
   );
 }
 
-export function PlanChangeReview({ userId, request, today, change, save, selectLine }: Props) {
+export function PlanChangeReview({
+  userId, request, line, today, change, save, selectLine, replacingTeam, onToggleReplace,
+}: Props) {
   const firstConflict = request.conflicts[0];
+  const st = needState(request, line);
+  const draftItems = line.assignments.filter((a) => a.status === "proposed");
+  const bookedItems = line.assignments.filter((a) => a.status === "confirmed");
+  const active = mergeContiguous(draftItems.length ? draftItems : bookedItems);
+  const lineConflicts = request.conflicts.filter((c) => line.assignments.some((a) => a.assignment_id === c.assignment_id));
+  const otherConflictLine = request.conflicts.length > lineConflicts.length
+    ? request.lines.find((l) => l.line_id !== line.line_id && request.conflicts.some((c) => l.assignments.some((a) => a.assignment_id === c.assignment_id)))
+    : undefined;
+  const unchanged = !draftItems.length && bookedItems.length > 0;
+  const ticks = axisTicks(line.start_date, line.end_date);
+  const canConfirmAll = request.status === "proposed" && request.conflicts.length === 0 && request.event_id !== null && !!request.confirmation_coverage;
+  const partialAll = !!request.confirmation_coverage?.remaining_fte_days;
 
   return (
     <div className="space-y-4">
       <ChangeSummaryCard change={change} today={today} request={request} />
 
-      {request.lines.map((line) => {
-        const st = needState(request, line);
-        const draftItems = line.assignments.filter((a) => a.status === "proposed");
-        const bookedItems = line.assignments.filter((a) => a.status === "confirmed");
-        const active = mergeContiguous(draftItems.length ? draftItems : bookedItems);
-        const lineConflicts = request.conflicts.filter((c) => line.assignments.some((a) => a.assignment_id === c.assignment_id));
-        const unchanged = !draftItems.length && bookedItems.length > 0;
-        const ticks = axisTicks(line.start_date, line.end_date);
+      {otherConflictLine && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-conflict-line bg-conflict-bg px-4 py-2.5 text-xs text-conflict">
+          <span className="font-semibold">
+            Another need still has a conflict: {otherConflictLine.label}
+          </span>
+          <button type="button" className="font-semibold underline underline-offset-2" onClick={() => selectLine(otherConflictLine.line_id)}>
+            Review conflict →
+          </button>
+        </div>
+      )}
 
-        if (unchanged) {
-          return (
-            <section key={line.line_id} className="surface flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="text-sm font-semibold">{line.label}</span>
-                <span className="rounded-full bg-confirmed-bg px-2.5 py-0.5 text-xs font-semibold text-confirmed">Booked · Unchanged</span>
-                <span className="font-mono text-xs text-muted">
-                  {active.map((m) => `${m.person.full_name} · ${period(m)} · ${m.fte} FTE`).join(" / ")}
-                </span>
+      {unchanged ? (
+        <section className="surface flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-sm font-semibold">{line.label}</span>
+            <span className="rounded-full bg-confirmed-bg px-2.5 py-0.5 text-xs font-semibold text-confirmed">Booked · Unchanged</span>
+            <span className="font-mono text-xs text-muted">
+              {active.map((m) => `${m.person.full_name} · ${period(m)} · ${m.fte} FTE`).join(" / ")}
+            </span>
+          </div>
+          <button type="button" className={secondary + " min-h-0 px-3 py-1.5 text-xs"} onClick={onToggleReplace}>
+            {replacingTeam ? "Hide team options" : "Change team"}
+          </button>
+        </section>
+      ) : active.length > 0 && (
+        <section className={`surface overflow-hidden ${lineConflicts.length ? "border-conflict-line" : ""}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft px-5 py-3.5">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-[15px] font-semibold">{line.label}</h3>
+                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.bg} ${st.tone}`}>{st.label}</span>
               </div>
-              <button type="button" className={link + " text-xs"} onClick={() => selectLine(line.line_id)}>
-                Change →
-              </button>
-            </section>
-          );
-        }
-
-        return (
-          <section key={line.line_id} className={`surface overflow-hidden ${lineConflicts.length ? "border-conflict-line" : ""}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft px-5 py-3.5">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-[15px] font-semibold">{line.label}</h3>
-                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.bg} ${st.tone}`}>{st.label}</span>
-                </div>
-                <p className="mt-0.5 font-mono text-xs text-muted">{volume(line)} · {period(line, true)}</p>
-              </div>
-              <button type="button" className={link + " text-xs"} onClick={() => selectLine(line.line_id)}>
-                Replace full team →
-              </button>
+              <p className="mt-0.5 font-mono text-xs text-muted">{volume(line)} · {period(line, true)}</p>
             </div>
+            <button type="button" className={secondary + " min-h-0 px-3 py-1.5 text-xs"} onClick={onToggleReplace}>
+              {replacingTeam ? "Hide team options" : lineConflicts.length ? "Replace full team" : "Change team or person"}
+            </button>
+          </div>
 
-            {ticks.length === 4 && (
-              <div className="grid grid-cols-[155px_1fr] items-center gap-3 px-5 pt-3 pb-1">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-muted">Revised schedule</span>
-                <div className="grid grid-cols-4 font-mono text-[10px] text-muted">
-                  <span>{ticks[0]}</span>
-                  <span className="text-center">{ticks[1]}</span>
-                  <span className="text-center">{ticks[2]}</span>
-                  <span className="text-right">{ticks[3]}</span>
-                </div>
+          {ticks.length === 4 && (
+            <div className="grid grid-cols-[155px_1fr] items-center gap-3 px-5 pt-3 pb-1">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-muted">Revised schedule</span>
+              <div className="grid grid-cols-4 font-mono text-[10px] text-muted">
+                <span>{ticks[0]}</span>
+                <span className="text-center">{ticks[1]}</span>
+                <span className="text-center">{ticks[2]}</span>
+                <span className="text-right">{ticks[3]}</span>
               </div>
-            )}
+            </div>
+          )}
 
-            <div className="divide-y divide-line-soft">
-              {active.map((item, idx) => {
-                const style = PALETTE[idx % PALETTE.length];
-                const personConflicts = lineConflicts.filter((c) => item.assignment_ids.includes(c.assignment_id));
-                const bar = spanPercent(line, item.start_date, item.end_date);
-                const previous = bookedItems.filter((b) => b.person.person_id === item.person.person_id);
-                const isFirstConflict = personConflicts.some((c) => c === firstConflict);
+          <div className="divide-y divide-line-soft">
+            {active.map((item, idx) => {
+              const style = PALETTE[idx % PALETTE.length];
+              const personConflicts = lineConflicts.filter((c) => item.assignment_ids.includes(c.assignment_id));
+              const bar = spanPercent(line, item.start_date, item.end_date);
+              const previous = bookedItems.filter((b) => b.person.person_id === item.person.person_id);
+              const isFirstConflict = personConflicts.some((c) => c === firstConflict);
 
-                return (
-                  <div key={`${item.person.person_id}-${item.start_date}`} className={`space-y-3 px-5 py-3.5 ${personConflicts.length ? "bg-[#fff9f8]" : ""}`}>
-                    <div className="grid items-center gap-3 sm:grid-cols-[155px_1fr]">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Avatar small name={item.person.full_name} tone={personConflicts.length ? "peach" : "blue"} />
-                        <div className="min-w-0">
-                          <Person userId={userId} person={item.person} range={line} className="block truncate text-xs font-semibold text-ink hover:text-action hover:underline" />
-                          <div className={`text-[11px] font-medium ${personConflicts.length ? "text-conflict" : "text-confirmed"}`}>
-                            {personConflicts.length
-                              ? `✕ ${personConflicts[0].conflicting_request_title || "Unavailable"}`
-                              : "✓ Available"}
-                          </div>
+              return (
+                <div key={`${item.person.person_id}-${item.start_date}`} className={`space-y-3 px-5 py-3.5 ${personConflicts.length ? "bg-[#fff9f8]" : ""}`}>
+                  <div className="grid items-center gap-3 sm:grid-cols-[155px_1fr]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Avatar small name={item.person.full_name} tone={personConflicts.length ? "peach" : "blue"} />
+                      <div className="min-w-0">
+                        <Person userId={userId} person={item.person} range={line} className="block truncate text-xs font-semibold text-ink hover:text-action hover:underline" />
+                        <div className={`text-[11px] font-medium ${personConflicts.length ? "text-conflict" : "text-confirmed"}`}>
+                          {personConflicts.length
+                            ? `✕ ${personConflicts[0].conflicting_request_title || "Unavailable"}`
+                            : "✓ Available"}
                         </div>
-                      </div>
-
-                      <div className="gantt-track relative h-8 rounded-lg">
-                        <div
-                          className="absolute inset-y-0.5 flex items-center justify-between gap-2 overflow-hidden rounded-[7px] px-2.5 text-[11px] font-mono font-medium text-ink"
-                          style={{
-                            left: `calc(${bar.left}% + 2px)`,
-                            width: `calc(${bar.width}% - 4px)`,
-                            background: style.bg,
-                            border: `1px solid ${style.border}`,
-                            borderLeft: `3px solid ${style.accent}`,
-                          }}
-                        >
-                          <span className="truncate">{period(item)} · {item.fte} FTE</span>
-                          {previous.length > 0 && (
-                            <span className="hidden shrink-0 font-sans text-[10px] text-muted sm:inline">
-                              was {period(previous[0])}
-                            </span>
-                          )}
-                        </div>
-                        {personConflicts.map((c, ci) => {
-                          const cBar = spanPercent(line, c.start_date, c.end_date);
-                          return (
-                            <div
-                              key={ci}
-                              title={`${c.conflicting_request_title} · ${period(c, true)}`}
-                              className="conflict-hatch absolute inset-y-0.5 flex items-center justify-center overflow-hidden rounded-[7px] border border-conflict px-1.5 text-[10px] font-semibold text-conflict"
-                              style={{ left: `${cBar.left}%`, width: `${Math.max(cBar.width, 10)}%` }}
-                            >
-                              <span className="truncate">{period(c)}</span>
-                            </div>
-                          );
-                        })}
                       </div>
                     </div>
 
-                    {isFirstConflict && firstConflict && (
-                      <ConflictInlineResolver
-                        userId={userId}
-                        request={request}
-                        line={line}
-                        conflict={firstConflict}
-                        save={save}
-                      />
-                    )}
+                    <div className="gantt-track relative h-8 rounded-lg">
+                      <div
+                        className="absolute inset-y-0.5 flex items-center justify-between gap-2 overflow-hidden rounded-[7px] px-2.5 text-[11px] font-mono font-medium text-ink"
+                        style={{
+                          left: `calc(${bar.left}% + 2px)`,
+                          width: `calc(${bar.width}% - 4px)`,
+                          background: style.bg,
+                          border: `1px solid ${style.border}`,
+                          borderLeft: `3px solid ${style.accent}`,
+                        }}
+                      >
+                        <span className="truncate">{period(item)} · {item.fte} FTE</span>
+                        {previous.length > 0 && (
+                          <span className="hidden shrink-0 font-sans text-[10px] text-muted sm:inline">
+                            was {period(previous[0])}
+                          </span>
+                        )}
+                      </div>
+                      {personConflicts.map((c, ci) => {
+                        const cBar = spanPercent(line, c.start_date, c.end_date);
+                        return (
+                          <div
+                            key={ci}
+                            title={`${c.conflicting_request_title} · ${period(c, true)}`}
+                            className="conflict-hatch absolute inset-y-0.5 flex items-center justify-center overflow-hidden rounded-[7px] border border-conflict px-1.5 text-[10px] font-semibold text-conflict"
+                            style={{ left: `${cBar.left}%`, width: `${Math.max(cBar.width, 10)}%` }}
+                          >
+                            <span className="truncate">{period(c)}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                );
-              })}
+
+                  {isFirstConflict && firstConflict && (
+                    <ConflictInlineResolver
+                      userId={userId}
+                      request={request}
+                      line={line}
+                      conflict={firstConflict}
+                      save={save}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {!lineConflicts.length && canConfirmAll && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft bg-confirmed-bg/50 px-5 py-3">
+              <p className="text-xs font-medium text-confirmed">
+                ✓ Revised schedule is clear of conflicts and ready to confirm.
+              </p>
+              <button
+                type="button"
+                className={primary + " min-h-0 px-4 py-1.5 text-xs"}
+                onClick={() => save(
+                  `/requests/${request.request_id}/confirm`,
+                  { event_id: request.event_id },
+                  partialAll
+                    ? "Updated bookings confirmed. Remaining work stays visible in Open seats."
+                    : "Updated bookings confirmed.",
+                )}
+              >
+                Confirm updated bookings
+              </button>
             </div>
-          </section>
-        );
-      })}
+          )}
+        </section>
+      )}
     </div>
   );
 }

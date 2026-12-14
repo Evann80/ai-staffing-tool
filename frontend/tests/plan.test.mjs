@@ -33,7 +33,7 @@ test("uses a single priority-ordered state per need across tabs and summary", ()
     confirmation_coverage: null,
   };
   assert.equal(needState(request, line).key, "conflict");
-  assert.equal(resolveStep(request), "conflicts");
+  assert.equal(resolveStep(request), 10);
 });
 
 test("finds all team options containing a searched person", () => {

@@ -49,10 +49,18 @@ function need(request: RequestSummary, manager: boolean) {
   return headcount_total === null ? lines : `${lines} · ${countLabel(headcount_total, "person", "people")}`;
 }
 
+export function isPlanChange(request: RequestSummary) {
+  return request.status === "proposed"
+    && (request.conflict_count > 0 || request.last_event?.type === "plan_changed" || request.staffing.covered_fte_days > 0);
+}
+
 /** Single crisp action label per row — eliminates redundant start dates & FTE-day repeats (fixes F9!). */
 function nextAction(request: RequestSummary) {
   if (request.conflict_count) {
     return { label: "Resolve conflict →", urgent: true };
+  }
+  if (isPlanChange(request)) {
+    return { label: "Review plan change →", urgent: false };
   }
   if (request.status === "needs_info") {
     return {
@@ -67,8 +75,7 @@ function nextAction(request: RequestSummary) {
     const gap = openWork(request);
     return { label: gap ? "Cover open gap →" : "View bookings →", urgent: false };
   }
-  const single = request.line_count === 1 && request.headcount_total === 1;
-  return { label: single ? "Pick person →" : "Staff team →", urgent: false };
+  return { label: "Staff team →", urgent: false };
 }
 
 function activityDate(at: string, today: string) {
@@ -207,8 +214,12 @@ export default function RequestTable({ requests, manager = false, regions = [], 
           {requests.map((row) => {
             const date = row.start_date;
             const action = nextAction(row);
+            const planChange = manager && isPlanChange(row);
             return (
-              <tr key={row.request_id} className={manager && row.conflict_count ? "bg-[#fff9f8]" : undefined}>
+              <tr
+                key={row.request_id}
+                className={manager && row.conflict_count ? "bg-[#fff9f8]" : planChange ? "bg-[#fffdf6]" : undefined}
+              >
                 <th scope="row">
                   <Link
                     to={`${base}/${row.request_id}${search}`}
@@ -242,7 +253,12 @@ export default function RequestTable({ requests, manager = false, regions = [], 
                   {row.conflict_count ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-conflict-line bg-conflict-bg px-2.5 py-0.5 text-xs font-semibold text-conflict">
                       <span className="pulse-conflict size-1.5 rounded-full bg-current" />
-                      {countLabel(row.conflict_count, "conflict")}
+                      Plan change · {countLabel(row.conflict_count, "conflict")}
+                    </span>
+                  ) : planChange ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#f2cc5a] bg-[#fffaeb] px-2.5 py-0.5 text-xs font-semibold text-needs-info">
+                      <span className="size-1.5 rounded-full bg-current" />
+                      Plan change
                     </span>
                   ) : (
                     <StatusBadge status={row.status} compact />

@@ -24,6 +24,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const { data: request, error, retry: refresh } = useApi<RequestDetail>(userId, `/requests/${requestId}`);
   const { data: regions } = useApi<Region[]>(userId, "/regions");
   const [selected, setSelected] = useState<WorkspaceStep>();
+  const [replaceLineId, setReplaceLineId] = useState<number | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ message: string; optionLine?: number }>();
@@ -38,6 +39,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   function select(step: WorkspaceStep, period: Conflict | null = null) {
     setNotice("");
     setConflict(period);
+    setReplaceLineId(null);
     setSelected(step);
   }
 
@@ -84,41 +86,21 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const events = [...request.events].sort((a, b) => b.at.localeCompare(a.at) || b.event_id - a.event_id);
   const latestPlan = events.find((event) => event.type === "plan_changed" || event.type === "confirmed");
   const change = latestPlan?.type === "plan_changed" && request.status !== "cancelled" ? latestPlan : undefined;
-  const showReviewTab = request.conflicts.length > 0 || (!!change && request.status === "proposed");
+  const isPlanChangeReview = request.conflicts.length > 0 || (!!change && request.status === "proposed");
   const step = resolveStep(request, selected);
   const line = typeof step === "number" ? request.lines.find((item) => item.line_id === step) : undefined;
   const needsInfo = request.status === "needs_info";
+  const lineHasAnyAssignment = !!line && line.assignments.some((a) => a.status === "proposed" || a.status === "confirmed");
+  const showMatching = !isPlanChangeReview || !lineHasAnyAssignment || replaceLineId === line?.line_id;
 
   return (
     <fieldset disabled={saving} className="min-w-0 space-y-5 wrap-anywhere">
-      <RequestHeader request={request} refresh={reload} />
+      <RequestHeader request={request} refresh={reload} planChange={isPlanChangeReview} />
       <MissingDetails request={request} />
 
-      {/* Deduplicated Horizontal Need & Review Tab Strip */}
+      {/* Horizontal Need Tab Strip (zero duplicate Plan change tab!) */}
       {request.status !== "cancelled" && (
         <div role="tablist" aria-label="Request needs" className="flex flex-wrap items-center gap-2">
-          {showReviewTab && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={step === "conflicts"}
-              onClick={() => select("conflicts")}
-              className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${
-                step === "conflicts"
-                  ? "border-conflict bg-surface text-conflict shadow-xs"
-                  : "border-conflict-line bg-conflict-bg/70 text-conflict hover:bg-conflict-bg"
-              }`}
-            >
-              <span className={`size-2 rounded-full bg-current ${request.conflicts.length > 0 ? "pulse-conflict" : ""}`} />
-              Plan change review
-              {request.conflicts.length > 0 && (
-                <span className="rounded-md bg-conflict px-1.5 py-0.5 font-mono text-[11px] text-white">
-                  {request.conflicts.length}
-                </span>
-              )}
-            </button>
-          )}
-
           {request.lines.map((item, idx) => {
             const st = needState(request, item);
             const active = step === item.line_id;
@@ -170,29 +152,38 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
 
           {request.status === "cancelled" ? (
             <p className="surface p-5 text-sm text-muted">This request has been cancelled.</p>
-          ) : step === "conflicts" ? (
-            <PlanChangeReview
-              userId={userId}
-              request={request}
-              today={today}
-              change={change}
-              save={save}
-              selectLine={(lineId) => select(lineId)}
-            />
           ) : line && (
-            <Matching
-              key={line.line_id}
-              userId={userId}
-              request={request}
-              save={(path, body, message) => save(path, body, message, line.line_id)}
-              clearProposalError={saveError?.optionLine === line.line_id ? () => setSaveError(undefined) : undefined}
-              line={line}
-              region={regions?.find((item) => item.region_code === line.region_code)?.name ?? line.region_code ?? "Region pending"}
-              awaitingInfo={needsInfo}
-              conflict={conflict}
-              clearPeriod={() => setConflict(null)}
-              selectLine={(lineId) => select(lineId)}
-            />
+            <>
+              {isPlanChangeReview && (
+                <PlanChangeReview
+                  userId={userId}
+                  request={request}
+                  line={line}
+                  today={today}
+                  change={change}
+                  save={save}
+                  selectLine={(lineId) => select(lineId)}
+                  replacingTeam={replaceLineId === line.line_id}
+                  onToggleReplace={() => setReplaceLineId(replaceLineId === line.line_id ? null : line.line_id)}
+                />
+              )}
+
+              {showMatching && (
+                <Matching
+                  key={`${line.line_id}-${isPlanChangeReview ? "alt" : "main"}`}
+                  userId={userId}
+                  request={request}
+                  save={(path, body, message) => save(path, body, message, line.line_id)}
+                  clearProposalError={saveError?.optionLine === line.line_id ? () => setSaveError(undefined) : undefined}
+                  line={line}
+                  region={regions?.find((item) => item.region_code === line.region_code)?.name ?? line.region_code ?? "Region pending"}
+                  awaitingInfo={needsInfo}
+                  conflict={conflict}
+                  clearPeriod={() => setConflict(null)}
+                  selectLine={(lineId) => select(lineId)}
+                />
+              )}
+            </>
           )}
 
           <Activity request={request} events={events} userId={userId} />

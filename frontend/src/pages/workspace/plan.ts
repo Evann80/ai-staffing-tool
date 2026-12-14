@@ -1,6 +1,6 @@
 import type { LineAssignment, RequestDetail, RequestLine, StaffingOption } from "../../types";
 
-export type WorkspaceStep = "conflicts" | number;
+export type WorkspaceStep = number;
 
 export type NeedState = {
   key: "conflict" | "needs_info" | "draft" | "partial_draft" | "booked" | "partial" | "open";
@@ -100,15 +100,17 @@ export function plannedAssignments(line: RequestLine) {
   };
 }
 
-/** Choose the most natural starting step when opening a request in Sofia's workspace. */
+/** Choose the most natural starting need when opening a request in Sofia's workspace. */
 export function resolveStep(request: RequestDetail, chosen?: WorkspaceStep): WorkspaceStep | null {
-  if (chosen === "conflicts" && (request.conflicts.length > 0 || request.status === "proposed")) {
-    return "conflicts";
-  }
   if (typeof chosen === "number" && request.lines.some((l) => l.line_id === chosen)) {
     return chosen;
   }
-  if (request.conflicts.length > 0) return "conflicts";
+  const conflictLine = request.lines.find((l) => lineHasConflict(request, l));
+  if (conflictLine) return conflictLine.line_id;
+  if (request.status === "proposed" && request.staffing.covered_fte_days > 0) {
+    const revisedLine = request.lines.find((l) => hasDraft(l));
+    if (revisedLine) return revisedLine.line_id;
+  }
   const openLine = request.lines.find((l) => !hasDraft(l) && l.staffing.state !== "fully_staffed");
   return openLine?.line_id ?? request.lines[0]?.line_id ?? null;
 }

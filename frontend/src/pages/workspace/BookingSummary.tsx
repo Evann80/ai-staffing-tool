@@ -2,7 +2,7 @@ import { useState } from "react";
 import { SegmentedControl } from "../../layout/Controls";
 import type { RequestDetail } from "../../types";
 import { type Actions, period } from "./common";
-import { hasDraft, needState, plannedAssignments, type WorkspaceStep } from "./plan";
+import { hasDraft, lineHasConflict, needState, plannedAssignments, type WorkspaceStep } from "./plan";
 import { WorkspaceDiscussion } from "./RequestPanel";
 
 type Props = Actions & {
@@ -19,6 +19,7 @@ export function BookingSummary({ request, step, select, userId, save }: Props) {
   const covered = projection ? projection.covered_fte_days : request.staffing.covered_fte_days;
   const pct = demand && demand > 0 ? Math.min(100, Math.round((covered / demand) * 100)) : 0;
   const blocked = request.conflicts.length > 0;
+  const firstConflictLineId = request.lines.find((l) => lineHasConflict(request, l))?.line_id ?? request.lines[0]?.line_id;
   const partial = !!projection?.remaining_fte_days;
   const canConfirm = request.status === "proposed" && !blocked && request.event_id !== null && !!projection;
   const isConfirmed = request.status === "confirmed";
@@ -160,7 +161,7 @@ export function BookingSummary({ request, step, select, userId, save }: Props) {
                 {blocked ? (
                   <button
                     type="button"
-                    onClick={() => select("conflicts")}
+                    onClick={() => firstConflictLineId !== undefined && select(firstConflictLineId)}
                     className="btn w-full bg-conflict text-white hover:bg-[#911106]"
                   >
                     Resolve {request.conflicts.length} {request.conflicts.length === 1 ? "conflict" : "conflicts"} →

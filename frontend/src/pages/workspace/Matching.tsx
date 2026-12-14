@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ConflictError } from "../../api";
 import { SegmentedControl, ToggleSwitch } from "../../layout/Controls";
 import { skillLabel } from "../../layout/format";
@@ -52,12 +52,13 @@ export function Matching({
     return () => window.clearTimeout(timer);
   }, [saved.data, saved.retry, waiting]);
 
-  async function generate(recommend: boolean) {
+  const autoKeyRef = useRef("");
+  const generate = useCallback(async (recommend: boolean) => {
     clearProposalError?.();
     setBusy(true);
     setCompared(recommend);
     setOptError("");
-    setManualOptions(recommend ? data : null);
+    setManualOptions((prev) => (recommend ? (prev ?? saved.data) : null));
     try {
       setManualOptions(await api<StaffingOptions>(userId, recommend ? path : `${path}&recommend=false`, {}));
     } catch (reason) {
@@ -66,7 +67,22 @@ export function Matching({
     } finally {
       setBusy(false);
     }
-  }
+  }, [clearProposalError, path, saved.data, userId]);
+
+  const autoKey = `${line.line_id}:${remote}:${request.event_id ?? 0}`;
+  const needsAutoFetch = complete
+    && !awaitingInfo
+    && !busy
+    && !optError
+    && (remote
+      ? manualOptions === undefined
+      : (!saved.loading && !saved.error && saved.data === null && manualOptions === undefined));
+
+  useEffect(() => {
+    if (!needsAutoFetch || autoKeyRef.current === autoKey) return;
+    autoKeyRef.current = autoKey;
+    void generate(true);
+  }, [autoKey, generate, needsAutoFetch]);
 
   function handleRemoteToggle(next: boolean) {
     setRemote(next);
@@ -179,8 +195,10 @@ export function Matching({
           {(mode === "teams" || !!lookup) && (
             <section aria-label={awaitingInfo ? "Team preview" : "Team comparison"} className="space-y-3.5">
               {failure && <Failure error={failure} />}
-              {waiting ? (
-                <p role="status" className="rounded-xl bg-page p-5 text-xs text-muted">Preparing feasible teams…</p>
+              {waiting || (busy && !available) ? (
+                <p role="status" className="rounded-xl bg-page p-5 text-xs text-muted">
+                  Finding feasible teams and ranking with Mistral…
+                </p>
               ) : !available ? (
                 <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-page p-5">
                   <div className="max-w-lg space-y-1">
@@ -200,8 +218,8 @@ export function Matching({
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {!awaitingInfo && (
-                      <button type="button" className={empty ? secondary : primary} disabled={busy} onClick={() => void generate(false)}>
-                        {busy ? "Finding teams…" : empty || data?.issue ? "Retry search" : "Find teams"}
+                      <button type="button" className={empty ? secondary : primary} disabled={busy} onClick={() => void generate(true)}>
+                        {busy ? "Finding & ranking teams…" : empty || data?.issue ? "Retry search" : "Find & rank teams"}
                       </button>
                     )}
                     {!lookup && mode === "teams" && (

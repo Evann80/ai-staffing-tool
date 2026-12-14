@@ -24,9 +24,10 @@ function Diff({ changes }: { changes: FieldChange[] }) {
 type HeaderProps = {
   request: RequestDetail;
   refresh: () => void;
+  planChange?: boolean;
 };
 
-export function RequestHeader({ request, refresh }: HeaderProps) {
+export function RequestHeader({ request, refresh, planChange = false }: HeaderProps) {
   const { search } = useLocation();
   const { contract } = request;
   const prefix = request.customer.name + ": ";
@@ -59,6 +60,11 @@ export function RequestHeader({ request, refresh }: HeaderProps) {
             <span className="inline-flex items-center gap-1.5 rounded-full border border-conflict-line bg-conflict-bg px-2.5 py-0.5 text-xs font-semibold text-conflict">
               <span className="pulse-conflict size-1.5 rounded-full bg-current" />
               Plan change · {request.conflicts.length} {request.conflicts.length === 1 ? "conflict" : "conflicts"}
+            </span>
+          ) : planChange ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#f2cc5a] bg-[#fffaeb] px-2.5 py-0.5 text-xs font-semibold text-needs-info">
+              <span className="size-1.5 rounded-full bg-current" />
+              Plan change
             </span>
           ) : (
             <StatusBadge status={request.status} />
