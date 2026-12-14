@@ -121,13 +121,13 @@ def demand(conn: Connection, month: date) -> UnfilledDemand:
     with conn.cursor(row_factory=dict_row) as cur:
         driver_rows = cur.execute(
             """SELECT u.region_code, r.request_id, r.title, c.name AS customer_name,
-                      r.status, sum(u.missing_fte) / %s AS fte
+                      sum(u.missing_fte) / %s AS fte
                FROM unfilled_demand u
                JOIN request_lines l USING (line_id)
                JOIN staffing_requests r USING (request_id)
                JOIN customers c USING (customer_id)
                WHERE u.day >= %s AND u.day < %s AND u.region_code IS NOT NULL AND u.missing_fte > 0
-               GROUP BY u.region_code, r.request_id, r.title, c.name, r.status
+               GROUP BY u.region_code, r.request_id, r.title, c.name
                HAVING sum(u.missing_fte) > 0
                ORDER BY fte DESC, r.request_id""",
             (days, month, next_month),

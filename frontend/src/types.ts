@@ -442,7 +442,6 @@ export type RegionDemandDriver = {
   request_id: number;
   title: string;
   customer_name: string;
-  status: "submitted" | "needs_info" | "ready_to_staff" | "proposed" | "confirmed" | "cancelled";
   fte: number;
 };
 

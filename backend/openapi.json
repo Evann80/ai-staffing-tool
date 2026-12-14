@@ -4609,18 +4609,6 @@
             "type": "string",
             "title": "Customer Name"
           },
-          "status": {
-            "type": "string",
-            "enum": [
-              "submitted",
-              "needs_info",
-              "ready_to_staff",
-              "proposed",
-              "confirmed",
-              "cancelled"
-            ],
-            "title": "Status"
-          },
           "fte": {
             "type": "number",
             "title": "Fte"
@@ -4631,7 +4619,6 @@
           "request_id",
           "title",
           "customer_name",
-          "status",
           "fte"
         ],
         "title": "RegionDemandDriver",

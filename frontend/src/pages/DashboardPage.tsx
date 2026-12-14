@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Collapse } from "../layout/Controls";
 import { countLabel, formatDate } from "../layout/format";
 import LoadError from "../layout/LoadError";
-import { statusLabel } from "../layout/StatusBadge";
 import { useApi } from "../layout/useApi";
 import type { Kpis, PeopleStaffed, UnfilledDemand, ValuePerFte } from "../types";
 import { monthLabel } from "./calendar";
@@ -185,12 +184,9 @@ function DemandCard({ data }: { data: UnfilledDemand }) {
                     </div>
                     {drivers.map((driver) => (
                       <div key={driver.request_id} className="flex flex-wrap items-center justify-between gap-2 py-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-ink">{driver.customer_name} · {driver.title}</span>
-                          <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-soft">
-                            {statusLabel(driver.status)}
-                          </span>
-                        </div>
+                        <span className="font-medium text-ink">
+                          {driver.customer_name} <span className="text-muted">·</span> {driver.title}
+                        </span>
                         <span className="font-mono font-medium" title={`${fteExact.format(driver.fte)} FTE`}>
                           {fteOne.format(driver.fte)} FTE
                         </span>

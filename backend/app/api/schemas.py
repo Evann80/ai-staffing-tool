@@ -788,7 +788,6 @@ class RegionDemandDriver(BaseModel):
     request_id: int
     title: str
     customer_name: str
-    status: RequestStatus
     fte: float
 
 
