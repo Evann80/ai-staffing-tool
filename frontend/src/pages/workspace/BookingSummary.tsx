@@ -131,7 +131,9 @@ export function BookingSummary({ request, step, select, userId, save }: Props) {
                         </div>
                       ) : (
                         <p className="text-[11px] text-muted">
-                          {line.missing_fields.length ? `Missing: ${line.missing_fields.join(", ")}` : "Select a team or person on the left."}
+                          {line.missing_fields.length ? `Missing: ${line.missing_fields.join(", ")}`
+                            : line.concession?.status === "pending" ? `Waiting for ${request.account_lead.full_name}’s decision on a change to this need.`
+                            : "Select a team or person on the left."}
                         </p>
                       )}
                     </button>

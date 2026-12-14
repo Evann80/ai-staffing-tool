@@ -36,6 +36,22 @@ test("uses a single priority-ordered state per need across tabs and summary", ()
   assert.equal(resolveStep(request), 10);
 });
 
+test("shows that an open need waits for the account lead while a change to it is undecided", () => {
+  const line = {
+    line_id: 11,
+    label: "Delivery",
+    missing_fields: [],
+    staffing: { state: "not_staffed", seats_filled: 0, seats_total: 1, covered_fte_days: 0, demand_fte_days: 20 },
+    assignments: [],
+    uncovered: [],
+    concession: { status: "pending" },
+  };
+  const request = { status: "ready_to_staff", lines: [line], conflicts: [], confirmation_coverage: null };
+  assert.equal(needState(request, line).key, "awaiting_lead");
+  line.concession.status = "declined";
+  assert.equal(needState(request, line).key, "open");
+});
+
 test("finds all team options containing a searched person", () => {
   const options = [
     { key: "A", title: "A", rationale: "", coverage_pct: 100, short_days: 0, assignments: [{ person_id: 2, full_name: "Karim", start_date: "2027-03-01", end_date: "2027-04-09", fte: 1 }] },

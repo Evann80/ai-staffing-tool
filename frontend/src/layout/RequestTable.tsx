@@ -62,6 +62,9 @@ function nextAction(request: RequestSummary) {
   if (isPlanChange(request)) {
     return { label: "Review plan change →", urgent: false };
   }
+  if (request.concession_pending) {
+    return { label: "Awaiting account lead →", urgent: false };
+  }
   if (request.status === "needs_info") {
     return {
       label: request.pending_question ? "Awaiting reply →" : `Clarify ${request.missing_fields.length || "details"} →`,
@@ -133,7 +136,12 @@ function OpenRequest({ request, today }: { request: RequestSummary; today: strin
         </div>
         <div className="sm:justify-self-end"><StatusBadge status={request.status} /></div>
       </div>
-      {question ? (
+      {request.concession_pending ? (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-action-tint px-4 py-2.5 text-xs text-ink sm:text-sm">
+          <span className="min-w-0 flex-1">Nobody available meets a need as written. <b>Staffing proposes a change.</b></span>
+          <span className="font-semibold text-action">Decide →</span>
+        </div>
+      ) : question ? (
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-needs-info-bg px-4 py-2.5 text-xs text-needs-info sm:text-sm">
           <span className="min-w-0 flex-1 wrap-anywhere"><b>{question.asked_by}</b> asked “{question.text}”</span>
           <span className="font-semibold text-action">Answer →</span>
@@ -154,8 +162,10 @@ function OpenRequest({ request, today }: { request: RequestSummary; today: strin
 }
 
 export function LeadRequests({ requests, today }: { requests: RequestSummary[]; today: string }) {
-  const open = requests.filter((r) => r.status !== "confirmed" && r.status !== "cancelled");
-  const history = requests.filter((r) => r.status === "confirmed" || r.status === "cancelled");
+  // A confirmed request moves back up while staffing waits for a decision on one of its needs.
+  const isOpen = (r: RequestSummary) => r.concession_pending || (r.status !== "confirmed" && r.status !== "cancelled");
+  const open = requests.filter(isOpen);
+  const history = requests.filter((r) => !isOpen(r));
   return (
     <>
       {open.length > 0 && (

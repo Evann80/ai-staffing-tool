@@ -23,6 +23,8 @@ function LifecycleStepper({ request }: { request: RequestDetail }) {
   const infoComplete = request.status !== "needs_info" && request.status !== "submitted";
   const inReview = request.status === "ready_to_staff" || request.status === "proposed";
   const booked = request.status === "confirmed";
+  // Staffing proposed a change to a need, so the next move is the account lead's.
+  const decision = request.lines.some((line) => line.concession?.status === "pending");
   const pct = request.staffing.demand_fte_days
     ? Math.round((request.staffing.covered_fte_days / request.staffing.demand_fte_days) * 100)
     : 0;
@@ -37,9 +39,9 @@ function LifecycleStepper({ request }: { request: RequestDetail }) {
     },
     {
       label: request.status === "proposed" ? "Staffing review" : "Staffing match",
-      sub: request.conflicts.length ? "Resolving conflict" : inReview ? "With staffing" : booked ? "Reviewed" : "Next",
-      done: booked,
-      current: inReview,
+      sub: decision ? "Your decision" : request.conflicts.length ? "Resolving conflict" : inReview ? "With staffing" : booked ? "Reviewed" : "Next",
+      done: booked && !decision,
+      current: inReview || decision,
     },
     {
       label: "Team booked",
@@ -73,6 +75,14 @@ function LifecycleStepper({ request }: { request: RequestDetail }) {
 function StaffingNote({ request }: { request: RequestDetail }) {
   const { status, conflicts, staffing, pending_question } = request;
   if (status === "cancelled" || pending_question || (status === "confirmed" && staffing.state === "fully_staffed")) return null;
+  // A proposed change to the need is the one case where staffing waits for the account lead.
+  if (request.lines.some((line) => line.concession?.status === "pending")) {
+    return (
+      <div className="rounded-xl border border-[#f4ccb4] bg-action-tint px-4 py-3 text-xs font-medium text-ink sm:text-sm">
+        <p>Nobody available meets one of your needs as written. Staffing proposes a change and needs your decision below.</p>
+      </div>
+    );
+  }
   let next = "Your request is in the staffing queue. No further action is needed from you.";
   if (status === "needs_info") next = "Complete the missing details below so Staffing can select a team.";
   if (status === "proposed") {
@@ -197,7 +207,7 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
         onSend={(body) => save("answers", body)}
       >
         {planning && <ChangePlan userId={userId} request={request} onDone={reload} onClose={closePlan} />}
-        <RequestCoverage userId={userId} request={request} regions={regions.data ?? []} />
+        <RequestCoverage userId={userId} request={request} regions={regions.data ?? []} onChanged={reload} />
         {cancelling && (
           <ConfirmDialog title="Cancel this request?" action="Cancel request" destructive
             detail={`Cancelling “${request.title}” releases all its assignments. This cannot be undone.`}

@@ -3,22 +3,31 @@
 from fastapi import HTTPException
 from psycopg import Connection
 
-from app import access, flow, planning, requests_data, suggestions
+from app import access, concessions, flow, planning, requests_data, suggestions
 from app.api import schemas as s
 from app.matching import person_fit
 
 
 def decide(
-    conn: Connection, proposal_id: int, user_id: int, apply: bool, option_key: str | None = None
+    conn: Connection,
+    proposal_id: int,
+    user_id: int,
+    apply: bool,
+    option_key: str | None = None,
+    condition_confirmed: bool = False,
+    reason: str | None = None,
 ) -> s.ProposalOutcome:
     """Apply or reject a pending proposal once, locking the request before the proposal.
 
     Args:
         conn: Transaction that locks the request and records the decision.
         proposal_id: Saved preview under review.
-        user_id: User who generated the preview.
+        user_id: User who generated the preview, or the customer's account lead
+            for a concession sent by a staffing manager.
         apply: Apply the reviewed changes if true, otherwise discard the preview.
         option_key: Selected team key for a choice between staffing options.
+        condition_confirmed: Explicit confirmation of a concession's customer condition.
+        reason: Why the account lead declines a concession, if they said so.
 
     Returns:
         The decision and the resulting request status.
@@ -28,13 +37,13 @@ def decide(
             pending, or the selected changes cannot be applied to the current request.
     """
     row = conn.execute(
-        "SELECT request_id,kind FROM proposals WHERE proposal_id=%s AND user_id=%s",
-        (proposal_id, user_id),
+        "SELECT request_id,kind,user_id FROM proposals WHERE proposal_id=%s", (proposal_id,)
     ).fetchone()
-    if not row:
+    # A concession is decided by the customer's account lead, not by its author.
+    if not row or (row[1] != "concession" and row[2] != user_id):
         raise HTTPException(404, "Proposal not found.")
-    request_id, kind = row
-    role = "account_lead" if kind == "plan" else "staffing_manager"
+    request_id, kind, _ = row
+    role = "account_lead" if kind in {"plan", "concession"} else "staffing_manager"
     access.request_role(conn, user_id, request_id, role)
     status = flow.lock_request(conn, request_id)
     row = conn.execute(
@@ -50,6 +59,8 @@ def decide(
             raise HTTPException(409, "Request changed. Refresh and generate a new proposal.")
         if kind == "plan":
             status = planning.change_plan(conn, request_id, user_id, payload)
+        elif kind == "concession":
+            concessions.accept(conn, request_id, user_id, proposal_id, payload, condition_confirmed)
         else:
             if status not in {"ready_to_staff", "proposed", "confirmed"}:
                 raise HTTPException(
@@ -57,6 +68,8 @@ def decide(
                 )
             propose_team(conn, request_id, user_id, kind, payload, option_key)
             status = "proposed"
+    elif kind == "concession":
+        concessions.decline(conn, request_id, user_id, proposal_id, payload, reason)
     outcome = "applied" if apply else "rejected"
     conn.execute("UPDATE proposals SET status=%s WHERE proposal_id=%s", (outcome, proposal_id))
     return s.ProposalOutcome(
@@ -249,8 +262,7 @@ def unstage_line(conn: Connection, line_id: int, user_id: int) -> s.RequestStatu
             has_missing = any(line.missing_fields for line in detail.lines)
             next_status = "needs_info" if has_missing else "ready_to_staff"
         conn.execute(
-            "UPDATE staffing_requests SET status=%s WHERE request_id=%s",
-            (next_status, request_id),
+            "UPDATE staffing_requests SET status=%s WHERE request_id=%s", (next_status, request_id)
         )
     event_type = "proposed" if next_status == "proposed" else "status_changed"
     flow.record(conn, request_id, user_id, event_type, f"Removed draft selection for {label}")

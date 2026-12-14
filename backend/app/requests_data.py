@@ -13,6 +13,7 @@ from app.api.schemas import (
     Event,
     LastEvent,
     LineAssignment,
+    LineConcession,
     LineIn,
     LineSummary,
     PendingQuestion,
@@ -23,6 +24,7 @@ from app.api.schemas import (
     RequestLine,
     RequestList,
     RequestSummary,
+    SharedExcerpt,
     StatusStep,
 )
 from app.request_coverage import (
@@ -176,6 +178,75 @@ def _activity(
     return events, histories
 
 
+def _concessions(conn: Connection, request_ids: list[int]) -> dict[int, tuple]:
+    """Read the latest concession sent on each line, whatever its outcome.
+
+    Args:
+        conn: Open database connection.
+        request_ids: Requests visible to the caller.
+
+    Returns:
+        Proposal id, stored status, version at sending, payload and sender name by line.
+    """
+    rows = conn.execute(
+        """
+        SELECT DISTINCT ON (p.payload->>'line_id')
+               (p.payload->>'line_id')::int, p.proposal_id, p.status, p.event_id, p.payload,
+               u.full_name
+        FROM proposals p
+        JOIN users u USING (user_id)
+        WHERE p.request_id = ANY(%s) AND p.kind = 'concession'
+        ORDER BY p.payload->>'line_id', p.proposal_id DESC
+        """,
+        (request_ids,),
+    )
+    return {line_id: saved for line_id, *saved in rows}
+
+
+def _concession(
+    saved: tuple, version: int | None, lines: list[RequestLine], open_request: bool
+) -> LineConcession:
+    """Derive what both roles see from the stored proposal and the current request.
+
+    Args:
+        saved: Proposal id, stored status, version at sending, payload and sender name.
+        version: Latest event of the request.
+        lines: Lines the concession changed: the targeted one, then the role a split added.
+        open_request: No draft is under review, so the need can be restored.
+
+    Returns:
+        The concession without the projected team, which stays with staffing managers.
+        A pending concession is expired once the request has moved on.
+    """
+    proposal_id, stored, event_id, payload, sender = saved
+    status = {"applied": "accepted", "rejected": "declined", "reverted": "reverted"}.get(
+        stored, "pending" if event_id == version else "expired"
+    )
+    variant = payload["variant"]
+    # The projected people are listed in the order of the roles they would hold.
+    people = [assignment["person_id"] for assignment in variant["assignments"]]
+    split = variant["kind"] == "split"
+    return LineConcession(
+        **variant,
+        proposal_id=proposal_id,
+        line_id=payload["line_id"],
+        status=status,
+        note=payload["note"],
+        condition=payload["condition"],
+        evidence=[
+            SharedExcerpt(
+                quote=item["quote"], role=people.index(item["person_id"]) + 1 if split else None
+            )
+            for item in payload["evidence"]
+        ],
+        reason=payload.get("reason"),
+        sent_by=sender,
+        can_revert=status == "accepted"
+        and open_request
+        and not any(line.assignments for line in lines),
+    )
+
+
 def _pending_question(events: list[Event]) -> PendingQuestion | None:
     """Find the most recent unanswered question.
 
@@ -242,6 +313,7 @@ def _requests(
     ids = [row["request_id"] for row in headers]
     lines, days = _lines(conn, ids)
     events, histories = _activity(conn, ids)
+    concessions = _concessions(conn, ids)
     requests = []
     for row in headers:
         rid = row["request_id"]
@@ -253,10 +325,24 @@ def _requests(
                 if note := contract_warning((start, end), line.start_date, line.end_date):
                     warnings.append(f"{line.label} — {note}")
         conflicts = flow.conflicts(conn, rid) if status == "proposed" else []
+        version = max((event.event_id for event in events[rid]), default=None)
+        for line in lines[rid]:
+            if line.line_id in concessions:
+                saved = concessions[line.line_id]
+                added = saved[3].get("created_line_id")
+                changed = [line, *(other for other in lines[rid] if other.line_id == added)]
+                shown = _concession(
+                    saved, version, changed, status in {"ready_to_staff", "confirmed"}
+                )
+                line.concession = shown
+                # Both half-time roles of an accepted split carry the same decision.
+                if shown.status == "accepted":
+                    for other in changed[1:]:
+                        other.concession = shown
         requests.append(
             RequestDetail(
                 **row,
-                event_id=max((event.event_id for event in events[rid]), default=None),
+                event_id=version,
                 lines=lines[rid],
                 contract_warnings=warnings,
                 staffing=request_coverage([line.staffing for line in lines[rid]]),
@@ -334,6 +420,9 @@ def _summary(request: RequestDetail) -> RequestSummary:
         open_seat_from=min(gaps, default=None) if request.status != "cancelled" else None,
         last_event=last_event,
         pending_question=request.pending_question,
+        concession_pending=any(
+            line.concession and line.concession.status == "pending" for line in lines
+        ),
     )
 
 

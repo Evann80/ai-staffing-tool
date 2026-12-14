@@ -23,6 +23,7 @@ def offline_models(monkeypatch: pytest.MonkeyPatch):
         "MISTRAL_INTAKE_MODEL",
         "MISTRAL_RECOMMEND_MODEL",
         "MISTRAL_PLAN_MODEL",
+        "MISTRAL_CONCESSION_MODEL",
         "MISTRAL_API_KEY",
     ):
         monkeypatch.delenv(key, raising=False)

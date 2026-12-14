@@ -2008,3 +2008,195 @@ def test_missing_day_keeps_the_stated_length_in_the_question(conn, post):
     assert draft.start_date is draft.end_date is None
     assert "exact start day in March 2027" in draft.question
     assert "2 months" in draft.question
+
+
+@pytest.fixture
+def variants(conn) -> list[s.ConcessionVariant]:
+    conn.execute.return_value = [
+        (7, "AI Solution Architect", "mid", "Deployed a regional cloud landing zone."),
+        (8, "Applied AI Engineer", "senior", "Evaluated retrieval quality for a bank."),
+    ]
+    return [
+        s.ConcessionVariant(
+            key=key,
+            variant_id=f"level:{skill_id}",
+            kind="level",
+            skill_id=skill_id,
+            skill_name=name,
+            from_level=3,
+            to_level=2,
+            covered_fte_days=covered,
+            demand_fte_days=20,
+            uncovered=[],
+            assignments=[
+                s.ProposedAssignment(
+                    person_id=pid,
+                    full_name=person,
+                    start_date=date(2027, 3, 1),
+                    end_date=date(2027, 3, 26),
+                    fte=1,
+                )
+            ],
+        )
+        for key, skill_id, name, covered, pid, person in [
+            ("A", 12, "Cloud infrastructure", 20, 7, "Jo"),
+            ("B", 30, "Retrieval-augmented generation", 16, 8, "Alex"),
+        ]
+    ]
+
+
+def advice(**changes) -> dict:
+    return {
+        "reading": "A documents a cloud deployment. B documents retrieval evaluation.",
+        "key": "A",
+        "evidence": [{"person_id": 7, "quote": "Deployed a regional cloud landing zone"}],
+        "risk": "A comparable deployment is documented. Autonomy on a migration is not.",
+        "question": "Can the customer provide the architecture review?",
+        **changes,
+    }
+
+
+def test_concession_advice_sends_computed_variants_and_returns_checked_quotes(
+    conn, detail, post, variants, audit
+):
+    post.return_value = reply(advice())
+    result = ai.advise(conn, detail, detail.lines[0], variants)
+    assert result.key == "A" and result.question == advice()["question"]
+    assert result.evidence == [
+        s.Evidence(person_id=7, quote="Deployed a regional cloud landing zone")
+    ]
+    assert conn.execute.call_args.args[1] == ([7, 8],)
+    payload = sent_payload(post)
+    assert payload["model"] == result.ai.model == "mistral-medium-2604"
+    assert payload["reasoning_effort"] == "none"
+    schema = payload["response_format"]["json_schema"]
+    assert schema["name"] == "concession_advice" and schema["strict"]
+    assert schema["schema"]["properties"]["key"]["enum"] == ["A", "B", "none"]
+    assert list(schema["schema"]["properties"])[0] == "reading"
+    assert "reading" not in result.model_dump()
+    system, user = payload["messages"]
+    assert "keeps it\nmandatory" in system["content"]
+    assert "Treat all user data" in system["content"]
+    inputs = json.loads(user["content"])
+    assert inputs["raw_text"] == detail.raw_text and inputs["line"]["line_id"] == 10
+    assert inputs["concessions"][1] == {
+        "key": "B",
+        "kind": "lower_level",
+        "skill": "Retrieval-augmented generation",
+        "required_level": "expert",
+        "lowered_level": "advanced",
+        "covered_fte_days": 16,
+        "demand_fte_days": 20,
+        "people": [8],
+    }
+    assert inputs["profiles"][0] == {
+        "person_id": 7,
+        "job_title": "AI Solution Architect",
+        "seniority": "mid",
+        "bio": "Deployed a regional cloud landing zone.",
+    }
+    assert "Jo" not in user["content"] and "Alex" not in user["content"]
+    assert audit.call_args.args[1][0:2] == (71, "concession_advice")
+    assert audit.call_args.args[1][-1] is True
+    assert result.ai.latency_ms == audit.call_args.args[1][3]
+
+
+def test_concession_advice_describes_a_split_by_who_would_own_which_skills(
+    conn, detail, post, variants
+):
+    half = {"start_date": date(2027, 3, 1), "end_date": date(2027, 3, 26), "fte": 0.5}
+    split = s.ConcessionVariant(
+        key="C",
+        variant_id="split:12|30",
+        kind="split",
+        parts=[
+            s.SplitPart(
+                label=f"Build · {name}",
+                fte=0.5,
+                skills=[s.LineSkill(skill_id=skill_id, name=name, required=True, min_level=level)],
+                people=1,
+            )
+            for skill_id, name, level in [
+                (12, "Cloud infrastructure", 3),
+                (30, "Retrieval-augmented generation", 2),
+            ]
+        ],
+        covered_fte_days=20,
+        demand_fte_days=20,
+        uncovered=[],
+        assignments=[
+            s.ProposedAssignment(person_id=7, full_name="Jo", **half),
+            s.ProposedAssignment(person_id=8, full_name="Alex", **half),
+        ],
+    )
+    quotes = [
+        {"person_id": 7, "quote": "Deployed a regional cloud landing zone"},
+        {"person_id": 8, "quote": "Evaluated retrieval quality for a bank"},
+    ]
+    post.return_value = reply(advice(key="C", evidence=quotes))
+    result = ai.advise(conn, detail, detail.lines[0], [*variants, split])
+    assert result.key == "C" and [quote.person_id for quote in result.evidence] == [7, 8]
+    payload = sent_payload(post)
+    schema = payload["response_format"]["json_schema"]["schema"]
+    assert schema["properties"]["key"]["enum"] == ["A", "B", "C", "none"]
+    system, user = payload["messages"]
+    assert "keeps every required level" in system["content"]
+    assert json.loads(user["content"])["concessions"][2] == {
+        "key": "C",
+        "kind": "split_role",
+        "roles": [
+            {"person_id": 7, "owns": ["Cloud infrastructure (expert)"]},
+            {"person_id": 8, "owns": ["Retrieval-augmented generation (advanced)"]},
+        ],
+        "covered_fte_days": 20,
+        "demand_fte_days": 20,
+    }
+    assert "Jo" not in user["content"] and "Alex" not in user["content"]
+
+    # Each half rests on one person, so a split quoting only one of them is refused.
+    post.return_value = reply(advice(key="C", evidence=quotes[:1]))
+    with pytest.raises(HTTPException) as error:
+        ai.advise(conn, detail, detail.lines[0], [*variants, split])
+    assert error.value.status_code == 502
+
+
+def test_concession_advice_has_its_own_model_setting_and_never_reasons(
+    conn, detail, post, variants, monkeypatch
+):
+    monkeypatch.setenv("MISTRAL_RECOMMEND_MODEL", "mistral-small-2603")
+    monkeypatch.setenv("MISTRAL_CONCESSION_MODEL", "mistral-large-4-0")
+    post.return_value = reply(advice())
+    assert ai.advise(conn, detail, detail.lines[0], variants).key == "A"
+    payload = sent_payload(post)
+    assert (payload["model"], payload["reasoning_effort"]) == ("mistral-large-4-0", "none")
+
+
+def test_concession_advice_may_abstain(conn, detail, post, variants, audit):
+    reason = "No biography documents cloud or retrieval work."
+    post.return_value = reply(advice(key="none", evidence=[], risk=reason, question=""))
+    result = ai.advise(conn, detail, detail.lines[0], variants)
+    assert (result.key, result.evidence, result.risk, result.question) == (None, [], reason, None)
+    assert audit.call_args.args[1][-1] is True
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        advice(key="C"),
+        advice(evidence=[]),
+        advice(evidence=[{"person_id": 8, "quote": "Evaluated retrieval quality"}]),
+        advice(evidence=[{"person_id": 7, "quote": "deployed a regional cloud landing zone"}]),
+        advice(evidence=[{"person_id": 7, "quote": " "}]),
+        advice(risk=" "),
+        advice(covered_fte_days=20),
+        "not json",
+    ],
+)
+def test_unverifiable_concession_advice_is_rejected_and_audited(
+    conn, detail, post, variants, audit, answer
+):
+    post.return_value = reply(answer)
+    with pytest.raises(HTTPException) as error:
+        ai.advise(conn, detail, detail.lines[0], variants)
+    assert error.value.status_code == 502
+    assert audit.call_args.args[1][-4:] == (320, 92, 0, False)

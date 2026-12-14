@@ -4,7 +4,7 @@ from datetime import date
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 
-from app import access, db, decisions, flow, matching, requests_data, suggestions
+from app import access, concessions, db, decisions, flow, matching, requests_data, suggestions
 from app.api import schemas as s
 from app.api.identity import UserId
 
@@ -64,6 +64,9 @@ def draft_staffing_options(
 ) -> s.StaffingOptions:
     """Save feasible teams for review, with an optional recommendation from Mistral.
 
+    When the line's own policy yields no team, the preview carries the alternatives a
+    manager can put to the account lead instead, with Mistral's advice when asked.
+
     Args:
         line_id: Line to staff over its full period.
         user_id: Staffing manager who will review the options.
@@ -71,11 +74,12 @@ def draft_staffing_options(
         recommend: Ask Mistral to compare the teams using their profile excerpts.
 
     Returns:
-        A proposal id and up to three options, including partial coverage. The
-        calculated options remain available if the recommendation fails.
+        A proposal id and up to three options, including partial coverage, or the
+        alternatives. Everything calculated remains available if the model fails.
 
     Raises:
-        HTTPException: If access is denied, the line is ineligible or no team is available.
+        HTTPException: If access is denied, the line is ineligible or neither a team
+            nor an alternative is available.
     """
     with db.connect() as conn:
         access.require_role(conn, user_id, "staffing_manager")
@@ -92,18 +96,46 @@ def draft_staffing_options(
                 409, "Complete the outstanding information before proposing a team."
             )
         payload = suggestions.build(conn, request, line_id, include_remote, recommend)
-        if not payload["options"]:
-            raise HTTPException(409, "No available candidates. Review the dates, region or skills.")
+        alternatives = payload["alternatives"]
+        if not payload["options"] and not (alternatives and alternatives["variants"]):
+            # Say why no alternative is offered when that is what the manager can act on.
+            reason = alternatives["blocker"] if alternatives else None
+            if reason not in {concessions.NOT_OPEN, concessions.NOTHING_HELPS}:
+                reason = "No available candidates. Review the dates, region or skills."
+            raise HTTPException(409, reason)
         if recommend and not suggestions.is_current(conn, payload):
             raise HTTPException(409, "Availability changed. Generate fresh options.")
         pid = flow.save(conn, rid, user_id, "options", payload, version)
         return s.StaffingOptions(proposal_id=pid, **payload)
 
 
-@router.post("/lines/{line_id}/unstage")
-def unstage_line(
-    tasks: BackgroundTasks, line_id: int, user_id: UserId
+@router.post("/lines/{line_id}/concessions")
+def send_concession(
+    line_id: int, body: s.SendConcessionIn, user_id: UserId
 ) -> s.RequestStatusChange:
+    """Send one lowered level or one split to the customer's account lead for a decision.
+
+    The line and its bookings stay unchanged until the account lead accepts.
+
+    Args:
+        line_id: Line nobody can staff as requested.
+        body: Chosen variant, reviewed request version, risk, optional condition and quotes.
+        user_id: Staffing manager sending the concession.
+
+    Returns:
+        The request id and its unchanged status.
+
+    Raises:
+        HTTPException: If access is denied, the request changed, the variant is no
+            longer available or a quote does not match the cited profile.
+    """
+    with db.connect() as conn:
+        access.require_role(conn, user_id, "staffing_manager")
+        return concessions.send(conn, line_id, user_id, body)
+
+
+@router.post("/lines/{line_id}/unstage")
+def unstage_line(tasks: BackgroundTasks, line_id: int, user_id: UserId) -> s.RequestStatusChange:
     """Clear unconfirmed draft assignments on one need without touching confirmed bookings.
 
     Args:
@@ -267,10 +299,7 @@ def draft_conflict_fix(request_id: int, user_id: UserId) -> s.ConflictFixDraft:
 
 @router.post("/requests/{request_id}/conflicts/replace")
 def replace_conflict_window(
-    tasks: BackgroundTasks,
-    request_id: int,
-    body: s.ConflictReplaceIn,
-    user_id: UserId,
+    tasks: BackgroundTasks, request_id: int, body: s.ConflictReplaceIn, user_id: UserId
 ) -> s.RequestStatusChange:
     """Stage a manager-chosen candidate to cover one conflicting date window.
 
@@ -302,30 +331,59 @@ def apply_proposal(
 
     Args:
         tasks: Refresh suggestions for outstanding needs after approval.
-        proposal_id: Pending plan change, staffing options or conflict fix.
-        body: Selected option key when choosing between teams.
+        proposal_id: Pending plan change, staffing options, conflict fix or concession.
+        body: Selected option key when choosing between teams, or the confirmation
+            of the customer condition attached to a concession.
         user_id: Account authorized to review the proposal.
 
     Returns:
-        The decision and updated request status. Proposed bookings still need confirmation.
+        The decision and updated request status. Proposed bookings still need
+        confirmation. An accepted concession changes the line and reserves nobody.
 
     Raises:
         HTTPException: If the proposal is inaccessible, stale, already reviewed
             or incompatible with the selected option or current request.
     """
     with db.connect() as conn:
-        result = decisions.decide(conn, proposal_id, user_id, True, body.option_key)
+        result = decisions.decide(
+            conn, proposal_id, user_id, True, body.option_key, body.condition_confirmed
+        )
+        suggestions.schedule(conn, tasks, result)
+        return result
+
+
+@router.post("/proposals/{proposal_id}/revert")
+def revert_proposal(tasks: BackgroundTasks, proposal_id: int, user_id: UserId) -> s.ProposalOutcome:
+    """Restore the need changed by an accepted concession while nobody is assigned.
+
+    Args:
+        tasks: Refresh the line's suggestions for the restored need.
+        proposal_id: Accepted concession.
+        user_id: Account lead of the customer.
+
+    Returns:
+        The reverted outcome and the unchanged request status.
+
+    Raises:
+        HTTPException: If the concession is inaccessible, not in force, under review,
+            people are already assigned or a split can no longer be merged.
+    """
+    with db.connect() as conn:
+        result = concessions.revert(conn, proposal_id, user_id)
         suggestions.schedule(conn, tasks, result)
         return result
 
 
 @router.post("/proposals/{proposal_id}/reject")
-def reject_proposal(proposal_id: int, user_id: UserId) -> s.ProposalOutcome:
+def reject_proposal(
+    proposal_id: int, user_id: UserId, body: s.RejectProposalIn | None = None
+) -> s.ProposalOutcome:
     """Discard a pending proposal and keep the current plan intact.
 
     Args:
         proposal_id: Preview to discard.
         user_id: Account authorized to review the proposal.
+        body: Optional reason, kept for the staffing manager when a concession is declined.
 
     Returns:
         The rejection and unchanged request status.
@@ -335,4 +393,5 @@ def reject_proposal(proposal_id: int, user_id: UserId) -> s.ProposalOutcome:
             belongs to an inactive request.
     """
     with db.connect() as conn:
-        return decisions.decide(conn, proposal_id, user_id, False)
+        reason = body.reason if body else None
+        return decisions.decide(conn, proposal_id, user_id, False, reason=reason)

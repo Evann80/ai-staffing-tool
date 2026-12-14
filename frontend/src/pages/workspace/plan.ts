@@ -3,7 +3,7 @@ import type { LineAssignment, RequestDetail, RequestLine, StaffingOption } from 
 export type WorkspaceStep = number;
 
 export type NeedState = {
-  key: "conflict" | "needs_info" | "draft" | "partial_draft" | "booked" | "partial" | "open";
+  key: "conflict" | "needs_info" | "awaiting_lead" | "draft" | "partial_draft" | "booked" | "partial" | "open";
   label: string;
   tone: string;
   bg: string;
@@ -42,6 +42,10 @@ export function needState(request: RequestDetail, line: RequestLine): NeedState 
   }
   if (line.missing_fields.length) {
     return { key: "needs_info", label: "Needs info", tone: "text-needs-info", bg: "bg-needs-info-bg" };
+  }
+  // A change to the need is with the account lead: the manager has nothing to select yet.
+  if (line.concession?.status === "pending") {
+    return { key: "awaiting_lead", label: "Awaiting lead", tone: "text-action", bg: "bg-action-tint" };
   }
   if (hasDraft(line)) {
     return reviewGaps(request, line).length

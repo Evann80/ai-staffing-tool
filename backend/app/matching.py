@@ -153,6 +153,8 @@ def _load(
     start: date | None = None,
     end: date | None = None,
     person_id: int | None = None,
+    lowered_skill_id: int | None = None,
+    any_level: bool = False,
 ) -> tuple[_Line, dict[int, _Match], int]:
     """Load the ranked pool or inspect one named profile regardless of eligibility.
 
@@ -163,6 +165,9 @@ def _load(
         start: Optional first day within the line.
         end: Optional last day within the line.
         person_id: Inspect this person even if excluded from the ranking.
+        lowered_skill_id: Simulate this skill one level lower without editing the line.
+        any_level: Keep people below a mandatory level, to look for two people who
+            meet the levels together.
 
     Returns:
         Demand, matching results by id and the number hidden by region.
@@ -195,6 +200,8 @@ def _load(
         )
         load = {(b["person_id"], b["day"]): b["booked"] for b in bookings}
 
+        # A lowered level never drops below 1, so an unrecorded skill (level 0)
+        # cannot satisfy a mandatory requirement.
         profiles = cur.execute(
             """
             SELECT p.person_id, p.full_name, p.city, p.job_title, p.seniority,
@@ -205,16 +212,21 @@ def _load(
                    ) ORDER BY ls.required DESC, s.skill_id) AS skills
             FROM people p
             JOIN countries c USING (country_code)
-            JOIN line_skills ls ON ls.line_id = %s
+            JOIN (
+                SELECT skill_id, required,
+                       CASE WHEN skill_id = %s::int THEN greatest(min_level - 1, 1)
+                            ELSE min_level END AS min_level
+                FROM line_skills WHERE line_id = %s
+            ) ls ON true
             JOIN skills s USING (skill_id)
             LEFT JOIN person_skills ps ON ps.person_id = p.person_id AND ps.skill_id = ls.skill_id
             WHERE (%s::int IS NULL OR p.person_id = %s)
             GROUP BY p.person_id, c.region_code
-            HAVING %s::int IS NOT NULL
+            HAVING %s::int IS NOT NULL OR %s
                 OR bool_and(NOT ls.required OR coalesce(ps.level, 0) >= ls.min_level)
             ORDER BY p.person_id
             """,
-            [line_id, person_id, person_id, person_id],
+            [lowered_skill_id, line_id, person_id, person_id, person_id, any_level],
         )
         pool = {}
         hidden = 0
@@ -431,13 +443,46 @@ def replacements(
     ]
 
 
-def options(conn: Connection, line_id: int, include_remote: bool = False) -> list[StaffingOption]:
+def half_time(conn: Connection, line_id: int) -> list[Candidate]:
+    """List people free for half of the seat on every customer working day.
+
+    Levels are not filtered here: the caller looks for two people who meet the
+    mandatory levels together. Region, leave, holidays and bookings apply as usual.
+
+    Args:
+        conn: Open database connection.
+        line_id: Line whose seat could be shared by two people.
+
+    Returns:
+        Candidates within the line's region policy, in person id order, each with
+        their recorded level on every skill of the line.
+
+    Raises:
+        HTTPException: 404 for an unknown line or 422 for invalid demand or dates.
+    """
+    line, pool, _ = _load(conn, line_id, False, any_level=True)
+    half = line.fte / 2
+    return [
+        match.candidate
+        for match in pool.values()
+        if all(match.capacity.get(day, 0) >= half for day in line.days)
+    ]
+
+
+def options(
+    conn: Connection,
+    line_id: int,
+    include_remote: bool = False,
+    lowered_skill_id: int | None = None,
+) -> list[StaffingOption]:
     """Build up to three distinct, feasible replacements for the entire line.
 
     Args:
         conn: Open database connection. The caller owns the transaction.
         line_id: Line to staff using its stored dates and remote policy.
         include_remote: Also allow other regions when explicitly enabled by the manager.
+        lowered_skill_id: Simulate this skill one level lower. Leave and bookings
+            still apply day by day, and the line itself is not changed.
 
     Returns:
         Options in stable order, or an empty list if no person can contribute.
@@ -445,7 +490,7 @@ def options(conn: Connection, line_id: int, include_remote: bool = False) -> lis
     Raises:
         HTTPException: 404 for an unknown line or 422 for invalid demand or dates.
     """
-    line, pool, _ = _load(conn, line_id, include_remote)
+    line, pool, _ = _load(conn, line_id, include_remote, lowered_skill_id=lowered_skill_id)
     if not pool:
         return []
 
