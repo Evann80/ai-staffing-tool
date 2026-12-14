@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { changesBookings } from "../src/pages/request/planChange.ts";
 import { plannedPeople, planStep, reviewGaps, reviewRows } from "../src/pages/workspace/plan.ts";
 
 function booking(person_id, status) {
@@ -14,6 +15,15 @@ const delivery = need(1, "not_staffed", booking(7, "proposed"));
 const scoping = need(2, "not_staffed");
 const booked = need(3, "fully_staffed", booking(4, "confirmed"));
 const proposal = { status: "proposed", lines: [delivery, booked, scoping], conflicts: [] };
+
+test("plan review only pauses edits when a changed need has bookings", () => {
+  const lines = [booked, scoping];
+  const open = { line_id: scoping.line_id, field: "end_date" };
+  const staffed = { line_id: booked.line_id, field: "start_date" };
+  assert.equal(changesBookings(lines, [open]), false);
+  assert.equal(changesBookings(lines, [staffed]), true);
+  assert.equal(changesBookings(lines, [open, staffed]), true);
+});
 
 test("adding a team advances past saved choices and bookings, then opens review", () => {
   assert.equal(planStep(proposal, "next"), 2);

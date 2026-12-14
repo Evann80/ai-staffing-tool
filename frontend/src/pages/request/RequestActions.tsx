@@ -6,6 +6,7 @@ import type {
   RequestLine, Skill,
 } from "../../types";
 import { SearchMenu } from "../SearchMenu";
+import { changesBookings } from "./planChange";
 import { Discussion, MissingDetails } from "./Discussion";
 import LineFields, { inputSkills, type LineValues } from "./LineFields";
 import {
@@ -264,13 +265,13 @@ export function ChangePlan({ userId, request, onDone, onClose }: Props & { onDon
           <Review draft={draft} />
           {draft.diff.length > 0 && (
             <p id="change-effect" className="text-sm leading-relaxed text-ink-soft">
-              {request.status === "confirmed" ? (
+              {changesBookings(request.lines, draft.diff) ? (
                 <>
                   The plan returns to <strong className="font-semibold text-proposed">Proposed</strong> for review.
                   Current bookings stay in place.{" "}
                   <strong className="font-semibold">You can’t edit the plan again until the staffing manager confirms it.</strong>
                 </>
-              ) : "Confirming updates the request. You can still edit the plan while it’s ready to staff."}
+              ) : "Only unstaffed needs change. You can still edit the plan after confirming."}
             </p>
           )}
           <div className="flex flex-wrap justify-end gap-2">
