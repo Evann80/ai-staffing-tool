@@ -78,7 +78,20 @@ Review the new dates, 15 to 26 March. Staffstral accepts multilingual briefs and
 
 - Each action uses one structured Mistral call. The model interprets the original text directly, including mixed languages, and maps phrases to [typed fields](backend/app/ai/intents.py) and catalog IDs. A translation step would add latency and make it harder to trace each field back to the original message.
 - The backend checks that evidence belongs to the source, restricts IDs to the supplied catalog or request and checks numeric consistency. For skills, the model cites both the term and its surrounding clause. If the model changes an inflection, the reviewer sees the longer verbatim excerpt from the same phase. Each date has its own citation and an optional year. [Calendar rules](backend/app/request_dates.py) resolve missing years, including ranges across New Year. Python computes allocations and shifts from the stated units. Unquantified part time stays open.
-- An exact quote proves where the text came from. Its meaning still depends on the model, especially for numbers in words and implicit headcounts. Review the draft before submission. An unsupported date stays empty at intake and blocks an attempted date edit.
+- An exact quote shows where the text came from. Python checks numeric literals and computes dates and rates. The model interprets words, units, shift direction and which lines to change. Check those choices in the draft or in the before-and-after view. No proposal changes the plan until someone accepts it.
+- [Shared instructions and examples](backend/app/ai/draft_prompts.py) distinguish a rate, a wait until the start and the length of the work. For a fraction in words or digits, Mistral extracts both numbers and the words for the time commitment. Python checks the evidence and divides. “Three eighths of her time” and “3/8 FTE” both give 0.375 FTE per person. A date like “1/5” alone supplies no allocation.
+
+### How dates are calculated
+
+Mistral extracts the original count and unit. Python calculates inclusive dates. For two calendar months starting on March 1, the last day is April 30. Starting on March 8 gives May 7. If the next month has no matching day, a one-month request starting on January 31 runs through the last day of February. Month ends can fall on weekends. For a staffing request expressed in whole weeks starting on a Monday, the last day is Friday.
+
+At intake, two explicitly stated dates take precedence over a computed duration. If they disagree, the draft keeps both dates and flags the difference for review. The date warning stays visible until the period is edited. The original message remains available alongside the draft.
+
+“Today”, “tomorrow”, “in three weeks” and “next Monday” use the date shown in the app. A named next weekday means its next occurrence, strictly after that date. Work covering “next week” runs from the following Monday through Friday. A one-hour workshop counts as 0.125 FTE on a single day. If only the week is known, the day needs clarification. Rates use a five-day week and an eight-hour day. Three half days per week give 0.3 FTE, while a single 90-minute workshop gives 0.188 FTE after rounding.
+
+For plan changes, Mistral selects one operation per phase. A shift preserves the elapsed days and can be anchored to either boundary. A fixed deadline keeps the end unchanged. A new range replaces both boundaries. Extending **by** a month adds a month to the stored end. A month-end deadline stays at month end, so April 30 becomes May 31. Setting a **total** of one month computes the inclusive end from the original or revised start.
+
+Scheduling supports whole calendar units. An imprecise day, a fractional month or an unsupported workload needs clarification. An out-of-range allocation leaves the rest of the draft available. A detected inconsistency in an edit blocks the proposal. Review both dates and the affected phase before applying it.
 
 ## How decisions work
 
@@ -117,6 +130,13 @@ The tests compare staffing facts and check that citations appear verbatim in the
 
 ```bash
 (cd backend && uv run --locked --group eval pytest -v -s evals/orvane.py evals/multilingual.py)
+```
+
+Two opt-in sets exercise the same functions on inputs kept separate from the prompt examples. The allocation set makes **6 additional billable calls** for shares and an ambiguous date. The date set makes **28 additional billable calls** for calendar units, delays, workshops, shift direction, deadlines, ambiguous instructions and mixed edits. Each change is checked against the entire expected diff.
+
+```bash
+(cd backend && ORVANE_ALLOCATIONS=1 uv run --locked pytest -v evals/orvane.py -k test_allocation)
+(cd backend && ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k test_date)
 ```
 
 Start with [the cross-role integration tests](backend/tests/test_api_contract.py), [matching examples](backend/tests/test_matching.py), [model validation tests](backend/tests/test_ai.py) and [hand-calculated metrics](backend/tests/test_reporting.py). After changing the API contract, regenerate the OpenAPI snapshot and frontend types.

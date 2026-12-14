@@ -1,120 +1,32 @@
 """Turn Mistral's reading of a staffing request into editable lines and field changes."""
 
-from datetime import date, timedelta
+import re
+from datetime import date
 from typing import LiteralString
 
 from fastapi import HTTPException
 from psycopg import Connection, Error
 
 from app.ai.client import completion
+from app.ai.draft_prompts import ANALYZE, CHANGE
 from app.ai.intents import (
+    AfterToday,
+    ChangeTarget,
+    DateChange,
     DateMention,
     Edit,
     Extraction,
     Need,
+    NewDuration,
+    NewPeriod,
     Offset,
     Plan,
+    RelativeDay,
     quoted,
     with_trailing_year,
 )
 from app.api import schemas as s
-from app.request_dates import CalendarDay, ContractPeriod, RequestDates
-
-EXTRACTION_RULES = """
-For each affected line copy a contiguous source_quote from the current user message.
-Include its staffing and scheduling words. Each date, duration, offset and effort must
-cite its own short, exact quote inside that line's source_quote. Never cite reference
-data or another phase. Use null for missing or ambiguous values.
-
-Extract Gregorian month and day. Copy the day alone to day_quote if written in words
-(including numerals like 五). Otherwise day_quote is null. For an approximate
-date or a month alone, keep the month and year but set day and day_quote to null.
-Ordering alone ("before delivery") gives no date. Never infer a day from the contract.
-Copy an explicit year or relative year phrase to year_quote. Use an integer for a
-written year and previous, current or next for a relative calendar year. Interpret
-these words in the user's language. Never calculate a year. Without a stated year,
-both year and year_quote must be null. Keep the year phrase in the date quote.
-Example: "12 mai" gives {"quote":"12 mai","month":5,"day":12,"day_quote":null,
-"year":null,"year_quote":null}, even when today and the contract are in the same year.
-Example: "early June next year" gives {"quote":"early June next year","month":6,
-"day":null,"day_quote":null,"year":"next","year_quote":"next year"}.
-For a range with a shared month or year, quote each endpoint separately and use the
-shared month for both. In "du 3 au 20 mai 2028", only the end specifies a year.
-Do not guess ambiguous numeric dates such as 03/04.
-
-For effort per person, distinguish full_time, half_time and unquantified part_time.
-For these named units leave amount null. Unquantified part time never implies half time.
-Quote just the allocation, excluding dates and headcount. Keep the original amount and unit:
-60% means 60 percent, three days a week means 3 days_per_week, a one-hour workshop
-means 1 hours. Use fte only for explicitly stated FTE fractions.
-Use only listed region codes. Remote means other staffing regions are explicitly acceptable.
-"""
-
-ANALYZE = (
-    """Extract a short project title and one line per distinct staffing need, in order.
-Summarize the project and each line in English. Return no lines if there is no
-staffing need. Separate phases with different dates or staffing.
-A request for a single person, including a singular indefinite pronoun, has headcount 1.
-Leave genuinely unspecified headcounts null.
-Carry a shared project region across phases unless another is stated. Copy the exact
-location words (city, country, region) from raw_text into location_quote. A customer
-name is never location evidence. Without a location both location_quote and region_code
-must be null. NA means North America. Default remote_ok to false.
-For a single event on one day, repeat the date. For an explicit duration from a start date,
-put its stated positive amount and unit in duration and leave end_date null. Quote only
-the duration including its number and unit. Otherwise duration is null.
-Map each distinct task to the most specific catalog skill. Do not add related
-skills unless the text separately requests that work. For each skill,
-first copy the entire supporting clause verbatim from source_quote into context_quote.
-Include the words leading into the skill and the words that follow it. Then select
-a shorter substring of this clause for matched_from. Keep attached prepositions,
-articles, inflections and punctuation. Never translate or rephrase either excerpt.
-Example for "Necesitamos dos personas para impartir formación en Madrid.":
-label="Training delivery",
-context_quote="Necesitamos dos personas para impartir formación en Madrid.",
-matched_from="impartir formación".
-Do not transfer specialist delivery skills to preparatory discovery unless explicitly
-requested. Never infer language or industry skills from a location or the language of
-the message. A language skill requires an explicit proficiency request. Cite the
-language itself in matched_from, separately from any location.
-Use required=false for preferences. Levels: 1 working, 2 experienced, 3 expert. Default to 1.
-"""
-    + EXTRACTION_RULES
-)
-
-CHANGE = (
-    """Extract only the requested edits from change, once per affected line_id.
-The change can be in a different language from the stored lines. Match the target by
-meaning. Leave unchanged fields null. An explicit whole-request change affects all
-lines. For a named phase, only edit that phase. Omit lines mentioned solely to
-exclude them or leave them unchanged. Distinguish delivery from preparatory work.
-Keep an approximate month as a date with day=null so the reviewer can clarify it.
-For other unclear targets or unsupported changes return an empty edits list.
-Never silently drop part of a requested change.
-Choose the date operation separately for each affected phase:
-- Same duration means BOTH dates move. Put the new start date or signed offset in
-  shift, even when the user gives a start date alongside a new headcount or effort.
-  Leave start_date and end_date null. Keep the requested staffing edits on this line.
-- An extension or shortening with the same start changes end_date alone.
-- Moving the start while keeping the deadline changes start_date alone.
-Treat a delayed start as a shift unless the user fixes the end of that phase.
-Neither the contract end nor a request to preserve another phase fixes that deadline.
-If the user supplies two new boundaries, use start_date and end_date without shift.
-A target month and day, including an ISO date or a date next year, always uses
-DateMention. Never convert a target date to a number of days or weeks.
-Use Offset only for an explicit count of days or weeks. Use negative amounts for
-earlier dates. Never compute a resulting date.
-Examples of shift values:
-"move to 2028-07-12" -> {"quote":"2028-07-12","month":7,"day":12,"day_quote":null,
-"year":2028,"year_quote":"2028"}
-"move to June 5 next year" -> {"quote":"June 5 next year","month":6,"day":5,
-"day_quote":null,"year":"next","year_quote":"next year"}
-"avance de trois jours" -> {"quote":"trois jours","amount":-3,"unit":"days"}
-Use headcount for a new total, headcount_delta for people added or removed.
-Use effort only for an explicitly specified new allocation per person.
-"""
-    + EXTRACTION_RULES
-)
+from app.request_dates import CalendarDay, ContractPeriod, RequestDates, duration_end, move_date
 
 FIELDS = ("start_date", "end_date", "fte", "headcount", "region_code", "remote_ok")
 
@@ -166,26 +78,78 @@ def _question(
     return f"Could you confirm the {subject} for {label}?"
 
 
+def _day_pattern(mention: DateMention) -> str:
+    """Match the literal word for a day or its numeric form inside a compact range."""
+    if mention.day_quote and not any(c.isdecimal() for c in mention.day_quote):
+        return re.escape(mention.day_quote)
+    return rf"0?{mention.day}(?:er|st|nd|rd|th|\.)?"
+
+
 def _date_mentions(
-    first: DateMention | Offset | None, last: DateMention | Offset | None, source: str, today: date
+    first: ChangeTarget | None, last: ChangeTarget | None, source: str, today: date
 ) -> tuple[CalendarDay | None, CalendarDay | None]:
     """Read both date citations before resolving shared years and durations."""
-    return (
-        first.read(source, today) if isinstance(first, DateMention) else None,
-        last.read(source, today, last=True) if isinstance(last, DateMention) else None,
+    start = first.read(source, today) if first and not isinstance(first, Offset) else None
+    end = last.read(source, today, last=True) if last and not isinstance(last, Offset) else None
+    # In "22 au 26 février", the model may expand "22" into a non-verbatim "22 février".
+    # Require both literal days side by side and the other endpoint's verified month.
+    if not isinstance(first, DateMention) or not isinstance(last, DateMention):
+        return start, end
+    if first.month != last.month or not first.day or not last.day or bool(start) == bool(end):
+        return start, end
+    ranges = re.finditer(
+        rf"(?<![\w/.-])({_day_pattern(first)})\s*(?:[^\W\d_]+(?:\s+[^\W\d_]+)?|[-–—])\s*"
+        rf"({_day_pattern(last)})(?![\w/-])",
+        source,
+        re.IGNORECASE,
     )
+    bound, group = (first, 1) if start else (last, 2)
+    excerpt = bound.excerpt(source)
+    for days in ranges:
+        # Match the verified month at this occurrence, including articles before the day.
+        index = excerpt.find(days[group])
+        if index < 0 or not source.startswith(excerpt, days.start(group) - index):
+            continue
+        if not start:
+            start = first.read(
+                source[: days.end(1)] + source[days.end() :], today, shared_month=True
+            )
+        else:
+            end = last.read(
+                source[: days.start()] + source[days.start(2) :],
+                today,
+                last=True,
+                shared_month=True,
+            )
+        if start and end:
+            break
+    return start, end
 
 
-def _duration_end(need: Need, start: date) -> date | None:
-    """Compute an inclusive end only for a duration cited within this phase."""
-    duration = need.duration
-    if not duration or duration.amount <= 0 or not duration.supported(need.source_quote):
-        return None
-    end = start + duration.delta() - timedelta(days=1)
-    # A Monday start for N staffing weeks runs through the final Friday.
-    if duration.unit == "weeks" and start.weekday() == 0:
-        end -= timedelta(days=2)
-    return end
+def _line_evidence(need: Need, lines: list[Need], raw_text: str) -> Need:
+    """Recover verbatim evidence omitted from a line without changing the model's choices."""
+    if need.region_code and need.location_quote is None:
+        # A shared project location may only be quoted on the first line.
+        locations = {
+            line.region_code: line.location_quote
+            for line in lines
+            if quoted(line.location_quote, raw_text)
+        }
+        if locations.keys() == {need.region_code}:
+            need = need.model_copy(update={"location_quote": locations[need.region_code]})
+
+    # A task or measurement may introduce the line just before the first comma.
+    phrases = [skill.matched_from for skill in need.skills]
+    phrases.extend(value.quote for value in (need.duration, need.effort) if value)
+    for phrase in phrases:
+        if not phrase.strip() or any(phrase in line.source_quote for line in lines):
+            continue
+        match = re.search(
+            re.escape(phrase) + r"\s*[,，、:–—]\s*" + re.escape(need.source_quote), raw_text
+        )
+        if match:
+            return need.model_copy(update={"source_quote": match[0]})
+    return need
 
 
 def _draft(
@@ -245,10 +209,56 @@ def _draft(
         )
 
     source = with_trailing_year(need.source_quote, raw_text)
-    first, last = _date_mentions(need.start_date, need.end_date, source, dates.today)
+    start_date, end_date, duration = need.start_date, need.end_date, need.duration
+    first, last = _date_mentions(start_date, end_date, source, dates.today)
+    if duration and source.count(duration.quote) == 1:
+        # A single count cannot be both the wait until the start and the length of work.
+        if isinstance(start_date, AfterToday) and start_date.after_today == duration:
+            duration = None
+            if end_date == start_date:
+                last = end_date = None
+        elif first and isinstance(end_date, AfterToday) and end_date.after_today == duration:
+            last = None
+    # A one-hour event sometime next week must not consume one hour on all five days.
+    whole_week = any(
+        isinstance(bound, RelativeDay) and bound.anchor == "next_workweek"
+        for bound in (start_date, end_date)
+    )
+    single_session = need.effort is not None and need.effort.single_session
+    if whole_week and single_session:
+        first = last = None
     start, end = dates.resolve(first, last)
-    if start and need.end_date is None:
-        end = _duration_end(need, start)
+    start_quote = None
+    if start and start_date:
+        start_quote = (
+            start_date.after_today.quote if isinstance(start_date, AfterToday) else start_date.quote
+        )
+    count = duration.whole_units(source, start_quote=start_quote, start=start) if duration else None
+    mismatch = None
+    if start and duration and count:
+        calculated = duration_end(start, count, duration.unit)
+        # A single cited day cannot override a stated length by being returned twice.
+        repeated_start = (
+            (start == end or start_date == end_date)
+            and start_quote
+            and source.count(start_quote) == 1
+        )
+        if end is None or repeated_start:
+            if end is None and last:
+                mismatch = (
+                    "The exact end date was unclear. Check the date calculated "
+                    "from the stated duration."
+                )
+            elif end and calculated < end:
+                mismatch = "Only the week was specified. Check which days were intended."
+            end = calculated
+        elif end != calculated:
+            mismatch = (
+                f"Check the end date. The stated duration “{duration.quote}” "
+                f"would end on {calculated} using the staffing calendar."
+            )
+    elif single_session and end_date is None and duration is None:
+        end = start
     region = need.region_code if quoted(need.location_quote, raw_text) else None
     line = s.LineIn(
         label=need.label.strip(),
@@ -262,13 +272,17 @@ def _draft(
     )
     _check_line(line, regions)
     missing = missing_fields(line)
+    question = _question(line.label, missing, first, last)
+    if question and start is None and end is None and duration and count:
+        unit = duration.unit.removesuffix("s") if count == 1 else duration.unit
+        question += f" The requested duration is {count} {unit}."
     return s.DraftLine(
         **line.model_dump(exclude={"skills"}),
         skills=matches,
         source_quote=source,
         missing_fields=missing,
-        question=_question(line.label, missing, first, last),
-        warning=dates.warning(start, end),
+        question=question,
+        warning=" ".join(filter(None, [mismatch, dates.warning(start, end)])) or None,
     )
 
 
@@ -315,45 +329,87 @@ def analyze(
         if not draft.lines or not draft.title.strip():
             raise HTTPException(422, "Describe the staffing need and try again.")
         dates = RequestDates(today, contract)
-        lines = [_draft(need, body.raw_text, skills, regions, dates) for need in draft.lines]
+        needs = [_line_evidence(need, draft.lines, body.raw_text) for need in draft.lines]
+        lines = [_draft(need, body.raw_text, skills, regions, dates) for need in needs]
+        # Keep the writer's order even if the model sorts the phases chronologically.
+        lines.sort(key=lambda line: body.raw_text.index(line.source_quote))
         return s.Analysis(title=draft.title.strip(), lines=lines, ai=ai)
 
 
 def _move(
-    current: date | None, change: Offset | DateMention | None, absolute: date | None, source: str
+    current: date | None,
+    change: ChangeTarget | None,
+    absolute: date | None,
+    source: str,
+    *,
+    inclusive_end: bool = False,
 ) -> date | None:
     """Apply one verified boundary edit. An unsupported change blocks the whole proposal."""
     if change is None:
         return current
-    if isinstance(change, DateMention):
+    if not isinstance(change, Offset):
         if absolute is None:
             raise HTTPException(422, "Give the exact dates for the change or enter them manually.")
         return absolute
-    if not change.supported(source):
-        raise HTTPException(422, "Specify the amount and unit of the change.")
+    amount = change.signed_units(source)
+    if amount is None:
+        raise HTTPException(422, "Specify how much earlier or later, in days, weeks or months.")
     if current is None:
         raise HTTPException(422, "Give an explicit date for a missing boundary.")
-    return current + change.delta()
+    return move_date(current, amount, change.unit, inclusive_end=inclusive_end)
 
 
 def _changed_period(
     line: s.RequestLine, edit: Edit, dates: RequestDates, source: str
 ) -> tuple[date | None, date | None]:
     """A shift preserves the stored duration. Otherwise either endpoint can move."""
-    if edit.shift and (edit.start_date or edit.end_date):
-        raise HTTPException(422, "Clarify whether to move the period or change its dates.")
-    first = edit.shift or edit.start_date
-    start_day, end_day = _date_mentions(first, edit.end_date, source, dates.today)
+    if edit.dates is None:
+        return line.start_date, line.end_date
+    change = edit.dates
+    if isinstance(change, NewPeriod):
+        first, last = change.start_date, change.end_date
+    elif isinstance(change, NewDuration):
+        first, last = change.start_date, None
+    elif change.action in {"end_only", "finish_keep_duration"}:
+        first, last = None, change.target
+    else:
+        first, last = change.target, None
+    if (
+        edit.effort
+        and edit.effort.single_session
+        and any(
+            isinstance(bound, RelativeDay) and bound.anchor == "next_workweek"
+            for bound in (first, last)
+        )
+    ):
+        raise HTTPException(422, "Specify the day of the session.")
+    start_day, end_day = _date_mentions(first, last, source, dates.today)
     for mention in (start_day, end_day):
         if mention and mention.day is None:
             raise HTTPException(422, f"Specify the exact day in {mention.month_label()}.")
     start, end = dates.resolve(start_day, end_day)
     start = _move(line.start_date, first, start, source)
-    if edit.shift is not None:
-        if start is None or line.start_date is None or line.end_date is None:
+    if isinstance(change, NewDuration):
+        length = change.total_duration
+        start_quote = first.quote if start and isinstance(first, DateMention) else None
+        count = length.whole_units(source, start_quote=start_quote, start=start)
+        if not start or count is None:
+            raise HTTPException(
+                422, "Specify a start and the total duration in days, weeks or months."
+            )
+        return start, duration_end(start, count, length.unit)
+    end = _move(line.end_date, last, end, source, inclusive_end=True)
+    if isinstance(change, DateChange) and change.action in {
+        "move_keep_duration",
+        "finish_keep_duration",
+    }:
+        if start is None or end is None or line.start_date is None or line.end_date is None:
             raise HTTPException(422, "Set both dates before shifting a period.")
-        return start, start + (line.end_date - line.start_date)
-    return start, _move(line.end_date, edit.end_date, end, source)
+        length = line.end_date - line.start_date
+        if change.action == "finish_keep_duration":
+            return end - length, end
+        return start, start + length
+    return start, end
 
 
 def _diff(
@@ -377,6 +433,7 @@ def _diff(
     source = edit.source_quote
     if not quoted(source, text):
         raise ValueError("Invalid change quote")
+    # A preserved phase may be present with all fields null. It contributes no changes.
     start, end = _changed_period(line, edit, dates, with_trailing_year(source, text))
 
     count = edit.headcount if edit.headcount is not None else line.headcount

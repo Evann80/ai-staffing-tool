@@ -217,6 +217,8 @@ function NewRequest({ userId }: { userId: number }) {
             </label>
             {lines.map(({ value, source }, index) => {
               const missing = emptyFields({ value, source });
+              const dateWarning = source?.start_date === value.start_date && source.end_date === value.end_date
+                ? source.warning : null;
               function update(next: LineValues) {
                 setLines(lines.map((item, i) => i === index ? { ...item, value: next } : item));
               }
@@ -233,12 +235,17 @@ function NewRequest({ userId }: { userId: number }) {
                     {missing > 0 && (
                       <span className="text-xs font-medium text-needs-info">ⓘ {missing} {missing === 1 ? "field" : "fields"} missing</span>
                     )}
-                    {source === value && !missing && <span className="text-xs font-medium text-confirmed">✓ Complete</span>}
+                    {source === value && !missing && !dateWarning && <span className="text-xs font-medium text-confirmed">✓ Complete</span>}
                     {lines.length > 1 && <button type="button" className={textButton} aria-label={`Remove need ${index + 1}`}
                       onClick={() => setLines(lines.filter((_, i) => i !== index))}>Remove</button>}
                   </div>
                   {source?.source_quote && <p className="text-[13px] text-muted italic">From your text: “<bdi>{source.source_quote}</bdi>”</p>}
                   <LineFields {...options} mode="request" line={value} matches={source?.skills} onChange={update} />
+                  {dateWarning && (
+                    <p role="status" className="rounded border border-[#ffdd73] bg-[#fffaea] p-3 text-needs-info">
+                      {dateWarning}
+                    </p>
+                  )}
                   {missing > 0 && source?.question && (
                     <div className="flex items-start gap-3 rounded border border-[#ffdccf] bg-[#fff7f3] px-3.5 py-3 font-medium">
                       <Spark /> {source.question}
