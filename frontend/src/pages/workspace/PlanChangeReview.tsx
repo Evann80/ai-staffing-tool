@@ -258,22 +258,17 @@ function ChangeSummaryCard({ change, today, request }: { change?: Event; today: 
         </div>
       </div>
 
-      {(change.diff.length > 0 || change.text) && (
-        <div className="space-y-2 rounded-xl bg-page px-3.5 py-2.5 text-xs">
-          {change.text && (
-            <p className="whitespace-pre-line text-ink-soft italic">“{change.text}”</p>
-          )}
-          {change.diff.length > 0 && (
-            <div className="flex flex-wrap gap-x-5 gap-y-1">
-              {change.diff.map((c: FieldChange, i: number) => (
-                <p key={i}>
-                  <strong className="font-semibold text-ink">{c.line_label ? `${c.line_label} · ` : ""}{c.field.replaceAll("_", " ")}:</strong>{" "}
-                  <del className="font-mono text-muted">{fieldValue(c.before)}</del>{" → "}
-                  <strong className="font-mono font-semibold text-action">{fieldValue(c.after)}</strong>
-                </p>
-              ))}
-            </div>
-          )}
+      {change.diff.length > 0 && (
+        <div className="rounded-xl bg-page px-3.5 py-2.5 text-xs">
+          <div className="flex flex-wrap gap-x-5 gap-y-1">
+            {change.diff.map((c: FieldChange, i: number) => (
+              <p key={i}>
+                <strong className="font-semibold text-ink">{c.line_label ? `${c.line_label} · ` : ""}{c.field.replaceAll("_", " ")}:</strong>{" "}
+                <del className="font-mono text-muted">{fieldValue(c.before)}</del>{" → "}
+                <strong className="font-mono font-semibold text-action">{fieldValue(c.after)}</strong>
+              </p>
+            ))}
+          </div>
         </div>
       )}
     </section>

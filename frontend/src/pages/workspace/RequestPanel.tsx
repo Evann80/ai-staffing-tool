@@ -184,7 +184,9 @@ export function Activity({ request, events, userId }: { request: RequestDetail; 
         <div key={event.event_id} className="border-t border-line-soft pt-2">
           <span className="font-mono text-[11px] text-muted" title={event.at}>{day(event.at)} · </span>
           <span className="text-ink-soft">{event.summary}</span>
-          {event.text && <p className="mt-1 whitespace-pre-line text-muted">{event.text}</p>}
+          {event.text && event.type !== "plan_changed" && event.type !== "submitted" && (
+            <p className="mt-1 whitespace-pre-line text-muted">{event.text}</p>
+          )}
           {event.diff.length > 0 && (
             <details className="mt-1">
               <summary className="cursor-pointer text-muted">Changes ({event.diff.length})</summary>

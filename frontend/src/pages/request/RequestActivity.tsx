@@ -43,7 +43,9 @@ export default function RequestActivity({ request, userId }: { request: RequestD
           <div className="space-y-0.5" key={event.event_id}>
             <div className="text-xs text-muted">{timestamp(event.at)}</div>
             <p className="font-medium">{event.summary}</p>
-            {event.text && event.type !== "submitted" && <p className="whitespace-pre-wrap">“{event.text}”</p>}
+            {event.text && event.type !== "submitted" && event.type !== "plan_changed" && (
+              <p className="whitespace-pre-wrap">“{event.text}”</p>
+            )}
             {event.diff.map((item, index) => (
               <p className="text-xs text-muted" key={index}>
                 {changeLabel(item)} · {changeValue(item.before)} → {changeValue(item.after)}
