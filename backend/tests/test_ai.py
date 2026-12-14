@@ -413,6 +413,38 @@ def test_duration_can_contain_the_verified_start_but_not_an_unrelated_count(conn
         assert draft.end_date == end
 
 
+def test_duration_can_contain_a_year_left_out_of_the_start_citation(conn, post):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    phrase = "the week of February 8, 2027"
+    text = DELIVERY.replace("from 1 March to 30 April", phrase)
+    line = need(
+        source_quote=text,
+        start_date=mention("February 8", 2, 8),
+        end_date=None,
+        duration={"quote": phrase, "amount": 1, "unit": "weeks"},
+    )
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert (draft.start_date, draft.end_date) == (date(2027, 2, 8), date(2027, 2, 12))
+
+
+@pytest.mark.parametrize(("length", "end", "warn"), [(3, 16, True), (5, 18, False)])
+def test_shorter_than_a_workweek_needs_human_date_review(conn, post, length, end, warn):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    text = DELIVERY.replace("from 1 March to 30 April", f"for {length} days next week")
+    week = {"quote": "next week", "anchor": "next_workweek"}
+    line = need(
+        source_quote=text,
+        start_date=week,
+        end_date=week,
+        duration={"quote": f"{length} days", "amount": length, "unit": "days"},
+    )
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert (draft.start_date, draft.end_date) == (date(2026, 12, 14), date(2026, 12, end))
+    assert bool(draft.warning) == warn
+
+
 def test_duration_cannot_also_anchor_the_end_to_today(conn, post):
     conn.execute.side_effect = [REGIONS, SKILLS]
     text = DELIVERY.replace("1 March to 30 April", "1 March for two weeks")
@@ -666,6 +698,7 @@ def fraction(numerator: int, denominator: int, basis: str) -> dict:
         ("3 demi-journées par semaine", 3, "half_days_per_week", 0.3),
         ("4 half days per week", 2, "days_per_week", 0.4),
         ("1h30", 90, "minutes", 0.188),
+        ("1 heure et demie", 90, "minutes", 0.188),
         ("2 hours 15 minutes", 2.25, "hours", 0.281),
         ("1h30", 30, "minutes", None),
         ("2h90", 210, "minutes", None),

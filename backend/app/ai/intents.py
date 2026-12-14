@@ -267,8 +267,8 @@ class Duration(Output):
             quantity = NUMERIC_DATE.sub("", quantity, count=1)
             for part in (start.year, start.day):
                 quantity = re.sub(rf"(?<!\d)0?{part}(?!\d)", "", quantity, count=1)
-        elif start_quote and source.count(start_quote) == 1:
-            quantity = quantity.replace(start_quote, "", 1)
+        elif start_quote and start_quote in quantity and source.count(start_quote) == 1:
+            quantity = quantity.replace(with_trailing_year(start_quote, quantity), "", 1)
         # A citation of just the unit can omit its attached number.
         if self.quote.isalpha() and source.count(self.quote) == 1:
             before = source.partition(self.quote)[0]
@@ -339,9 +339,16 @@ class Effort(Output):
         numbers = _quantities(self.quote)
         if not numbers or numbers == [amount]:
             return True
-        if len(numbers) == 1 and self.unit in ("days_per_week", "hours_per_week", "hours"):
+        if len(numbers) == 1 and self.unit in (
+            "days_per_week",
+            "hours_per_week",
+            "hours",
+            "minutes",
+        ):
             # Words can supply a fractional remainder or a count of half days.
             value = numbers[0]
+            if self.unit == "minutes":
+                amount /= 60
             return value == int(value) and (
                 value < amount < value + 1 or self.unit == "days_per_week" and 2 * amount == value
             )

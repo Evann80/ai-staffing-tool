@@ -249,6 +249,8 @@ def _draft(
                     "The exact end date was unclear. Check the date calculated "
                     "from the stated duration."
                 )
+            elif end and calculated < end:
+                mismatch = "Only the week was specified. Check which days were intended."
             end = calculated
         elif end != calculated:
             mismatch = (
