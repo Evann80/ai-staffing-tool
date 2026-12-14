@@ -201,44 +201,44 @@ def _draft(
         )
 
     source = with_trailing_year(need.source_quote, raw_text)
-    end_date = need.end_date
-    first, last = _date_mentions(need.start_date, end_date, source, dates.today)
-    if first and need.duration and source.count(need.duration.quote) == 1:
-        # A duration repeated as the end cannot supply a year for the start.
-        if (
-            isinstance(end_date, AfterToday)
-            and end_date.after_today == need.duration
-            or isinstance(end_date, DateMention)
-            and not last
-            and need.duration.quote in end_date.quote
-        ):
-            end_date = last = None
+    start_date, end_date, duration = need.start_date, need.end_date, need.duration
+    first, last = _date_mentions(start_date, end_date, source, dates.today)
+    if duration and source.count(duration.quote) == 1:
+        # A single count cannot be both the wait until the start and the length of work.
+        if isinstance(start_date, AfterToday) and start_date.after_today == duration:
+            duration = None
+            if end_date == start_date:
+                last = end_date = None
+        elif first and isinstance(end_date, AfterToday) and end_date.after_today == duration:
+            last = None
     # A one-hour event sometime next week must not consume one hour on all five days.
     whole_week = any(
         isinstance(bound, RelativeDay) and bound.anchor == "next_workweek"
-        for bound in (need.start_date, end_date)
+        for bound in (start_date, end_date)
     )
     single_session = need.effort is not None and need.effort.single_session
     if whole_week and single_session:
         first = last = None
     start, end = dates.resolve(first, last)
-    start_quote = (
-        need.start_date.quote if start and isinstance(need.start_date, DateMention) else None
-    )
-    count = need.duration.whole_units(source, start_quote=start_quote) if need.duration else None
+    start_quote = None
+    if start and start_date:
+        start_quote = (
+            start_date.after_today.quote if isinstance(start_date, AfterToday) else start_date.quote
+        )
+    count = duration.whole_units(source, start_quote=start_quote) if duration else None
     mismatch = None
-    if start and need.duration and count:
-        calculated = duration_end(start, count, need.duration.unit)
+    if start and duration and count:
+        calculated = duration_end(start, count, duration.unit)
         # A single cited day cannot override a stated length by being returned twice.
         repeated_start = start == end and start_quote and source.count(start_quote) == 1
-        if end_date is None or repeated_start:
+        if end is None or repeated_start:
             end = calculated
-        elif end and end != calculated:
+        elif end != calculated:
             mismatch = (
-                f"The stated duration “{need.duration.quote}” does not match these dates. "
-                "Check the end date."
+                f"Check the end date. The stated duration “{duration.quote}” "
+                f"would end on {calculated} using the staffing calendar."
             )
-    elif single_session and end_date is None and need.duration is None:
+    elif single_session and end_date is None and duration is None:
         end = start
     region = need.region_code if quoted(need.location_quote, raw_text) else None
     line = s.LineIn(
@@ -254,8 +254,8 @@ def _draft(
     _check_line(line, regions)
     missing = missing_fields(line)
     question = _question(line.label, missing, first, last)
-    if question and start is None and end is None and need.duration and count:
-        unit = need.duration.unit.removesuffix("s") if count == 1 else need.duration.unit
+    if question and start is None and end is None and duration and count:
+        unit = duration.unit.removesuffix("s") if count == 1 else duration.unit
         question += f" The requested duration is {count} {unit}."
     return s.DraftLine(
         **line.model_dump(exclude={"skills"}),
@@ -414,8 +414,7 @@ def _diff(
     source = edit.source_quote
     if not quoted(source, text):
         raise ValueError("Invalid change quote")
-    if not edit.model_dump(exclude={"source_quote", "line_id"}, exclude_none=True):
-        raise HTTPException(422, "Specify a change for each affected line.")
+    # A preserved phase may be present with all fields null. It contributes no changes.
     start, end = _changed_period(line, edit, dates, with_trailing_year(source, text))
 
     count = edit.headcount if edit.headcount is not None else line.headcount

@@ -4,7 +4,7 @@ Run `uv run --locked pytest -v -s evals/orvane.py` from backend with a configure
 Five billable calls write only audit metadata. To compare models on changes alone,
 set MISTRAL_PLAN_MODEL to a dated model ID and select `-k change` (three calls).
 
-Run 23 additional date cases or six allocation cases separately (one call per case):
+Run 28 additional date cases or six allocation cases separately (one call per case):
     ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k test_date
     ORVANE_ALLOCATIONS=1 uv run --locked pytest -v evals/orvane.py -k test_allocation
 """
@@ -200,6 +200,7 @@ def test_date_intake(period: str, start: str, end: str) -> None:
         ("Une personne en France à mi-temps pour le cadrage la semaine prochaine.", 18, 22),
         ("One engineer in France for two weeks of Python development from next Monday.", 18, 29),
         ("One expert in Paris for a one-hour workshop sometime next week. Day TBD.", None, None),
+        ("Un profil en France à 20 % sur le cadrage dès demain pour quelques mois.", 16, None),
     ],
 )
 def test_date_relative_intake(message: str, start: int | None, end: int | None) -> None:
@@ -236,8 +237,14 @@ def test_date_relative_intake(message: str, start: int | None, end: int | None) 
             "2027-03-04",
             0.4,
         ),
+        (
+            "One data engineer in Paris at 60% starting in two weeks, for nine days in total.",
+            "2027-01-29",
+            "2027-02-06",
+            0.6,
+        ),
     ],
-    ids=["workshop-hours", "workshop-minutes", "wait-length-and-weekly-rate"],
+    ids=["workshop-hours", "workshop-minutes", "wait-length-and-weekly-rate", "wait-and-days"],
 )
 def test_date_and_rate(message: str, start: str, end: str, fte: float) -> None:
     """Keep the per-person workload distinct from a delay and a calendar duration."""
@@ -361,6 +368,44 @@ def test_date_changes(
         changes, meta = ai.plan_change(conn, english_plan, message, TODAY, CONTRACT)
     print(meta, changes)
     assert [(c.line_id, c.field, c.before, c.after) for c in changes] == expected
+
+
+@extra_dates
+@pytest.mark.parametrize(
+    "message",
+    [
+        (
+            "Décale la prévision de plusieurs semaines et passe l’équipe de prévision "
+            "à quatre personnes."
+        ),
+        (
+            "Make delivery either two weeks or three weeks long and use two thirds of "
+            "each engineer’s time."
+        ),
+    ],
+)
+def test_date_undecided_change(english_plan: RequestDetail, message: str) -> None:
+    """Keep ambiguous lengths out of a proposal even when a staffing change is clear."""
+    with db.connect() as conn, pytest.raises(HTTPException) as error:
+        ai.plan_change(conn, english_plan, message, TODAY, CONTRACT)
+    assert error.value.status_code == 422
+
+
+@extra_dates
+def test_date_keep_preparation(english_plan: RequestDetail) -> None:
+    """Read the exclusion even when stored labels differ from the language of the edit."""
+    delivery, preparation = english_plan.lines
+    delivery.label = "Forecast demand for returns"
+    preparation.label = "Frame use cases"
+    message = (
+        "Sur la prévision, il faut ramener le travail à cinq jours calendaires en tout. "
+        "Le cadrage reste identique."
+    )
+    with db.connect() as conn:
+        changes, _ = ai.plan_change(conn, english_plan, message, TODAY, CONTRACT)
+    assert [(c.line_id, c.field, c.before, c.after) for c in changes] == [
+        (10, "end_date", "2027-04-30", "2027-03-05")
+    ]
 
 
 @extra_dates

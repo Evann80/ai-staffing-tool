@@ -24,13 +24,16 @@ def quoted(quote: str | None, source: str) -> bool:
     return bool(quote and quote.strip() and quote in source)
 
 
-def quoted_value(quote: str, source: str) -> bool:
+def quoted_value(quote: str, source: str, *, calendar: bool = False) -> bool:
     """Keep the original numeric boundaries, e.g. no '5%' cut out of '35%'."""
     if not quoted(quote, source):
         return False
     left = right = ""
     if quote[0].isdecimal():
-        left = r"(?<!\d)(?<!\d[.,٫/–—-])"
+        # A dash can join two calendar dates. It must not split a range of quantities.
+        left = r"(?<!\d)(?<!\d[.,٫/])"
+        if not calendar:
+            left += r"(?<!\d[–—-])"
     elif re.match(r"[.,٫]\d", quote):
         left = r"(?<!\d)"
     if quote[-1].isdecimal():
@@ -125,7 +128,7 @@ class DateMention(Output):
 
     def excerpt(self, source: str) -> str:
         """Allow the model to repeat a shared year on the first boundary of a range."""
-        if quoted_value(self.quote, source):
+        if quoted_value(self.quote, source, calendar=True):
             return self.quote
         return re.sub(r",?\s+\d{4}$", "", self.quote)
 
@@ -146,7 +149,7 @@ class DateMention(Output):
         if not 1 <= self.month <= 12:
             return None
         quote = self.excerpt(source)
-        if not quoted_value(quote, source):
+        if not quoted_value(quote, source, calendar=True):
             return None
         numbers = NUMBERS.findall(with_trailing_year(quote, source, last=last))
         if not self._consistent(numbers, shared_month):
@@ -258,20 +261,13 @@ class Duration(Output):
         quantity = self.quote
         if start_quote and source.count(start_quote) == 1:
             quantity = quantity.replace(start_quote, "", 1)
+        # A citation of just the unit can omit its attached number.
+        if self.quote.isalpha() and source.count(self.quote) == 1:
+            before = source.partition(self.quote)[0]
+            if count := re.search(r"(\d+(?:[.,٫]\d+)?)\s*$", before):
+                quantity = count[1] + " " + quantity
         if not any(c.isalpha() for c in quantity) or not agrees_with_amount(quantity, self.amount):
             return None
-        # Reject explicit contradictions in the two demo languages. These checks never
-        # supply a value. Interpretation in other languages relies on the model.
-        if re.search(
-            r"\b(few|several|quelques|plusieurs|or|ou|minutes?|hours?|heures?)\b",
-            quantity,
-            re.IGNORECASE,
-        ):
-            return None
-        markers = {"days": r"days?|jours?", "weeks": r"weeks?|semaines?", "months": r"months?|mois"}
-        for unit, words in markers.items():
-            if unit != self.unit and re.search(rf"\b(?:{words})\b", quantity, re.IGNORECASE):
-                return None
         return int(self.amount)
 
 
@@ -296,10 +292,9 @@ class Offset(Duration):
     direction: Literal["earlier", "later"]
 
     def signed_units(self, source: str) -> int | None:
-        """Apply direction once, rejecting an explicitly opposite direction."""
-        opposite = r"earlier|plus tôt" if self.direction == "later" else r"later|plus tard"
+        """Apply the model's direction once, after checking the magnitude."""
         count = self.whole_units(source)
-        if count is None or re.search(rf"\b(?:{opposite})\b", self.quote, re.IGNORECASE):
+        if count is None:
             return None
         return count if self.direction == "later" else -count
 

@@ -78,7 +78,7 @@ Review the new dates, 15 to 26 March. Staffstral accepts multilingual briefs and
 
 - Each action uses one structured Mistral call. The model interprets the original text directly, including mixed languages, and maps phrases to [typed fields](backend/app/ai/intents.py) and catalog IDs. A translation step would add latency and make it harder to trace each field back to the original message.
 - The backend checks that evidence belongs to the source, restricts IDs to the supplied catalog or request and checks numeric consistency. For skills, the model cites both the term and its surrounding clause. If the model changes an inflection, the reviewer sees the longer verbatim excerpt from the same phase. Each date has its own citation and an optional year. [Calendar rules](backend/app/request_dates.py) resolve missing years, including ranges across New Year. Python computes allocations and shifts from the stated units. Unquantified part time stays open.
-- An exact quote shows where the text came from. Python checks numeric literals in any language. A small additional check rejects conflicting calendar units, vague counts and opposite direction words in English and French. It never supplies a value. Meaning still depends on the model, especially for numbers in words, implied constraints and other languages. Review the draft before submission.
+- An exact quote shows where the text came from. Python checks numeric literals and computes dates and rates. The model interprets words, units, shift direction and which lines to change. Check those choices in the draft or in the before-and-after view. No proposal changes the plan until someone accepts it.
 - [Shared instructions and examples](backend/app/ai/draft_prompts.py) distinguish a rate, a wait until the start and the length of the work. For a fraction in words or digits, Mistral extracts both numbers and the words for the time commitment. Python checks the evidence and divides. “Three eighths of her time” and “3/8 FTE” both give 0.375 FTE per person. A date like “1/5” alone supplies no allocation.
 
 ### How dates are calculated
@@ -132,7 +132,7 @@ The tests compare staffing facts and check that citations appear verbatim in the
 (cd backend && uv run --locked --group eval pytest -v -s evals/orvane.py evals/multilingual.py)
 ```
 
-Two opt-in sets exercise the same functions on inputs kept separate from the prompt examples. The allocation set makes **6 additional billable calls** for shares and an ambiguous date. The date set makes **23 additional billable calls** for calendar units, delays, workshops, shift direction, deadlines, replacement durations and mixed edits. Each change is checked against the entire expected diff.
+Two opt-in sets exercise the same functions on inputs kept separate from the prompt examples. The allocation set makes **6 additional billable calls** for shares and an ambiguous date. The date set makes **28 additional billable calls** for calendar units, delays, workshops, shift direction, deadlines, ambiguous instructions and mixed edits. Each change is checked against the entire expected diff.
 
 ```bash
 (cd backend && ORVANE_ALLOCATIONS=1 uv run --locked pytest -v evals/orvane.py -k test_allocation)

@@ -422,6 +422,32 @@ def test_duration_cannot_also_anchor_the_end_to_today(conn, post):
     assert (draft.start_date, draft.end_date) == (date(2027, 3, 1), date(2027, 3, 12))
 
 
+@pytest.mark.parametrize(
+    ("reference", "length", "start", "end"),
+    [
+        ({"anchor": "next_monday", "quote": "next Monday"}, TWO_WEEKS, "2026-12-14", "2026-12-25"),
+        ({"after_today": TWO_WEEKS}, TWO_WEEKS, "2026-12-26", None),
+        (
+            {"after_today": {"quote": "two weeks", "amount": 14, "unit": "days"}},
+            {"quote": "nine days", "amount": 9, "unit": "days"},
+            "2026-12-26",
+            "2027-01-03",
+        ),
+    ],
+)
+def test_wait_and_length_are_independent(conn, post, reference, length, start, end):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    phrase = "two weeks from next Monday" if "anchor" in reference else "starting in two weeks"
+    if length != TWO_WEEKS:
+        phrase += " for nine days"
+    text = DELIVERY.replace("from 1 March to 30 April", phrase)
+    line = need(source_quote=text, start_date=reference, end_date=reference, duration=length)
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    data = draft.model_dump(mode="json")
+    assert (data["start_date"], data["end_date"]) == (start, end)
+
+
 def test_leading_task_and_shared_location_are_recovered_from_the_request(conn, post):
     conn.execute.side_effect = [REGIONS, SKILLS]
     clause = "one consultant at 20%"
@@ -536,13 +562,8 @@ def test_months_run_until_the_next_period_or_month_end(conn, post, start, months
         ("March 1 for 1.2 weeks", "March 1", "2 weeks", None),
         ("March 1 for 1-2 weeks", "March 1", "2 weeks", None),
         ("March 1 for 2 months", "March 1", "2", None),
-        ("March 1 for 2 months", "March 1", "2 months", None),
-        ("March 1 for deux mois", "March 1", "deux mois", None),
-        ("March 1 for two days", "March 1", "two days", None),
-        ("March 1 for two hours", "March 1", "two hours", None),
-        ("March 1 for two minutes", "March 1", "two minutes", None),
-        ("March 1 for a few weeks", "March 1", "a few weeks", None),
-        ("March 1 for several weeks", "March 1", "several weeks", None),
+        ("March 1 for 12 weeks", "March 1", "weeks", None),
+        ("March 1 for 2 weeks", "March 1", "weeks", date(2027, 3, 12)),
         ("March 1 for two weeks", "March 1", "two weeks", date(2027, 3, 12)),
         ("March 1 から２週間", "March 1", "２週間", date(2027, 3, 12)),
         ("2027-03-01 for 2 weeks", "2027-03-01", "2 weeks", date(2027, 3, 12)),
@@ -748,7 +769,10 @@ def test_plan_uses_the_right_anchor_and_total_length(conn, post, detail, text, d
     "dates",
     [
         {"start_date": None, "total_duration": TWO_WEEKS},
-        {"start_date": None, "total_duration": {**TWO_WEEKS, "quote": "two months"}},
+        {
+            "start_date": None,
+            "total_duration": {"quote": "two months", "amount": None, "unit": "months"},
+        },
         move({"after_today": TWO_WEEKS}),
     ],
 )
@@ -892,13 +916,12 @@ def test_relative_shift_preserves_elapsed_days(
 @pytest.mark.parametrize(
     ("phrase", "amount", "unit", "direction"),
     [
-        ("one week later", 1, "weeks", "earlier"),
-        ("une semaine plus tôt", 1, "weeks", "later"),
-        ("two months later", 2, "weeks", "later"),
+        ("1 week later", 2, "weeks", "later"),
+        ("2 mois plus tôt", 1, "months", "earlier"),
         ("one week later", -7, "days", "later"),
         ("one week earlier", 0, "weeks", "earlier"),
-        ("quelques semaines", 2, "weeks", "later"),
-        ("une ou deux semaines", 1, "weeks", "later"),
+        ("quelques semaines", None, "weeks", "later"),
+        ("une ou deux semaines", None, "weeks", "later"),
     ],
 )
 def test_inconsistent_offset_blocks_mixed_changes(
@@ -1061,12 +1084,27 @@ def test_volume_and_location_changes_use_only_current_values(conn, post, detail)
     }
 
 
+def test_all_null_preserved_line_does_not_cancel_other_edits(conn, post, detail):
+    text = "One more engineer for delivery at 37.5% each. Keep scoping as planned."
+    change = edit(
+        source_quote=text,
+        headcount_delta=1,
+        effort={"quote": "37.5%", "unit": "percent", "amount": 37.5},
+    )
+    post.return_value = reply({"edits": [change, edit(line_id=11, source_quote=text)]})
+    changes, _ = ai.plan_change(conn, detail, text, TODAY)
+    assert [(c.line_id, c.field, c.after) for c in changes] == [
+        (10, "fte", "0.375"),
+        (10, "headcount", "3"),
+    ]
+
+
 @pytest.mark.parametrize(
     "edits",
     [
         [],
         [edit(line_id=45)],
-        [edit(headcount=3), edit(line_id=11)],
+        [edit(line_id=11)],
         [edit(remote_ok=False)],
         [edit(headcount_delta=-2)],
         [edit(dates={**move(DELAY), "end_date": DELAY})],
@@ -1417,6 +1455,13 @@ def test_analysis_resolves_omitted_year_in_python(conn, post, model_year):
             mention("27 de agosto de 2027", 8, 27),
             "2027-08-09",
             "2027-08-27",
+        ),
+        (
+            "8–19 February 2027",
+            mention("8", 2, 8),
+            mention("19 February 2027", 2, 19, 2027, "2027"),
+            "2027-02-08",
+            "2027-02-19",
         ),
         (
             "March 22–26, 2027",

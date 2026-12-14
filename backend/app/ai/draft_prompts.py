@@ -24,6 +24,7 @@ Distinguish four meanings, even if they occur in one sentence.
   words. Keep this wait separate from the task length. The anchor today means
   immediate, with no delay.
 - A duration is the total length of a task. Quote the count AND its unit together.
+  A single calendar unit counts as one even when the number is implicit.
   Keep the original days, weeks or months. Preserve the entire quantity, including
   any fractional part as a decimal. Use amount=null for vague or mixed-unit spans.
   Never round, convert units or compute dates.
@@ -111,9 +112,10 @@ edit per affected line_id. Scoping and discovery are preparation. Delivery and
 implementation refer to the main work. Treat each named line as a period.
 Limiting a move to one phase selects WHICH line moves. Both of its dates
 move together unless the user specifically mentions a boundary or a new length.
-Exclude phases mentioned only to keep them intact. A whole-plan instruction
-affects every line. Repeat its entire source_quote for each affected line.
-Include constraints in later sentences.
+Read through the last sentence before picking IDs. First exclude every phase
+the user wants to preserve. Only edit a line when the user asks for a change
+to it or to the whole plan. Use the same source_quote on multiple lines only
+when the instruction applies to all of them.
 Keep untouched fields null. Preserve all requested changes together. For a new
 total use headcount and for additions or removals use headcount_delta.
 Use effort only for an explicit new rate per person. For an approximate month
@@ -125,6 +127,13 @@ user wants to keep it. If even one requested value is undecided, conflicting or
 ambiguous, return {"edits":[]} for the whole message. This includes alternative
 lengths, an unspecified rate and a single session without a specific day.
 Example: "Three designers, either 40 or 70 percent" -> {"edits":[]}
+
+## Example of selecting a line
+Given 17 = training and 25 = rollout, "Ajoute un formateur.
+On garde le déploiement tel quel." ->
+{"edits":[{"line_id":17,"source_quote":"Ajoute un formateur.",
+ "dates":null,"effort":null,"headcount":null,"headcount_delta":1,
+ "region_code":null,"remote_ok":null}]}
 
 ## Schedule operation per line
 Use dates=null for no schedule change. Otherwise read ALL constraints for
