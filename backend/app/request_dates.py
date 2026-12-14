@@ -9,13 +9,14 @@ type ContractPeriod = tuple[date, date]
 type CalendarUnit = Literal["days", "weeks", "months"]
 
 
-def move_date(day: date, amount: int, unit: CalendarUnit) -> date:
+def move_date(day: date, amount: int, unit: CalendarUnit, *, inclusive_end: bool = False) -> date:
     """Move a boundary by whole calendar units, clipping to the last available day.
 
     Args:
         day: Anchor date before the change.
         amount: Signed count in the original unit.
         unit: Calendar unit, keeping variable-length months distinct from weeks.
+        inclusive_end: A change measured from a month-end deadline keeps it at month end.
 
     Returns:
         The shifted date. January 31 plus one month lands on the last day of February.
@@ -23,6 +24,8 @@ def move_date(day: date, amount: int, unit: CalendarUnit) -> date:
     if unit == "months":
         year, month = divmod(day.year * 12 + day.month - 1 + amount, 12)
         last_day = monthrange(year, month + 1)[1]
+        if inclusive_end and day.day == monthrange(day.year, day.month)[1]:
+            return date(year, month + 1, last_day)
         return date(year, month + 1, min(day.day, last_day))
     return day + timedelta(days=amount * (7 if unit == "weeks" else 1))
 

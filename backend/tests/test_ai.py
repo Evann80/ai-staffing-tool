@@ -396,6 +396,92 @@ def test_wait_project_length_and_weekly_rate_use_separate_units(conn, post):
     post.assert_awaited_once()
 
 
+def test_duration_can_contain_the_verified_start_but_not_an_unrelated_count(conn, post):
+    conn.execute.side_effect = [REGIONS, SKILLS, REGIONS, SKILLS]
+    for words, end in (("the month after", date(2027, 3, 31)), ("2 months from", None)):
+        quote = f"{words} March 1, 2027"
+        text = DELIVERY.replace("1 March to 30 April", quote)
+        line = need(
+            source_quote=text,
+            start_date=mention("March 1, 2027", 3, 1, 2027, "2027"),
+            duration={"quote": quote, "unit": "months", "amount": 1},
+            end_date=None,
+        )
+        post.return_value = reply({"title": "Forecast", "lines": [line]})
+        [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+        assert draft.start_date == date(2027, 3, 1)
+        assert draft.end_date == end
+
+
+def test_duration_cannot_also_anchor_the_end_to_today(conn, post):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    text = DELIVERY.replace("1 March to 30 April", "1 March for two weeks")
+    line = need(source_quote=text, duration=TWO_WEEKS, end_date={"after_today": TWO_WEEKS})
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert (draft.start_date, draft.end_date) == (date(2027, 3, 1), date(2027, 3, 12))
+
+
+def test_leading_task_and_shared_location_are_recovered_from_the_request(conn, post):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    clause = "one consultant at 20%"
+    text = f"{DELIVERY} For scoping, {clause}."
+    scope = need(
+        label="Scoping",
+        source_quote=clause,
+        location_quote=None,
+        headcount=1,
+        skills=[skill(45, "scoping")],
+        start_date=None,
+        end_date=None,
+        effort={"quote": "20%", "unit": "percent", "amount": 20},
+    )
+    post.return_value = reply({"title": "Forecast", "lines": [need(), scope]})
+    _, draft = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert (draft.fte, draft.region_code) == (0.2, "FR")
+    assert [(s.skill_id, s.matched_from) for s in draft.skills] == [(45, "scoping")]
+    assert draft.source_quote == f"scoping, {clause}"
+    assert draft.start_date is draft.end_date is None
+
+
+@pytest.mark.parametrize(("weeks", "expected"), [(2, date(2027, 3, 12)), (3, None)])
+def test_explicit_range_must_agree_with_the_duration(conn, post, weeks, expected):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    text = DELIVERY.replace("30 April", f"12 March for {weeks} weeks")
+    line = need(
+        source_quote=text,
+        end_date=mention("12 March", 3, 12),
+        duration={"quote": f"{weeks} weeks", "amount": weeks, "unit": "weeks"},
+    )
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert draft.start_date == date(2027, 3, 1)
+    assert draft.end_date == expected
+    assert ("End date" in draft.missing_fields) == (expected is None)
+
+
+@pytest.mark.parametrize(
+    ("quantity", "amount"), [("un mois et demi", 1.5), ("quelques mois", None)]
+)
+def test_non_whole_calendar_units_never_round_down(conn, post, detail, quantity, amount):
+    conn.execute.side_effect = [REGIONS, SKILLS, REGIONS]
+    text = DELIVERY.replace("to 30 April", f"for {quantity}")
+    duration = {"quote": quantity, "amount": amount, "unit": "months"}
+    line = need(source_quote=text, end_date=None, duration=duration)
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert draft.start_date == date(2027, 3, 1)
+    assert draft.end_date is None
+    assert "End date" in draft.missing_fields
+
+    text = f"Réalisation sur {quantity}, à trois personnes."
+    dates = {"start_date": None, "total_duration": duration}
+    post.return_value = reply({"edits": [edit(source_quote=text, dates=dates, headcount=3)]})
+    with pytest.raises(HTTPException) as error:
+        ai.plan_change(conn, detail, text, TODAY)
+    assert error.value.status_code == 422
+
+
 @pytest.mark.parametrize(
     ("start", "months", "expected"),
     [
@@ -431,6 +517,7 @@ def test_months_run_until_the_next_period_or_month_end(conn, post, start, months
         ("March 1 for three weeks", "March 1", "two weeks", None),
         ("March 1 for 3 weeks", "March 1", "3 weeks", None),
         ("March 1 for 12 weeks", "March 1", "2 weeks", None),
+        ("March 1 for 1.2 weeks", "March 1", "2 weeks", None),
         ("March 1 for 2 months", "March 1", "2", None),
         ("March 1 for 2 months", "March 1", "2 months", None),
         ("March 1 for deux mois", "March 1", "deux mois", None),
@@ -468,6 +555,11 @@ def fraction(numerator: int, denominator: int, basis: str) -> dict:
     ("phrase", "amount", "unit", "fte"),
     [
         ("one-hour", 1, "hours", 0.125),
+        ("12 hours", 12, "hours", None),
+        ("0.001 minutes", 0.001, "minutes", None),
+        ("120%", 120, "percent", None),
+        ("une demi-journée", None, "half_day", 0.5),
+        ("full day", None, "full_day", 1.0),
         ("part-time at 60%", 60, "percent", 0.6),
         ("half time", None, "half_time", 0.5),
         ("three days a week", 3, "days_per_week", 0.6),
@@ -494,7 +586,13 @@ def fraction(numerator: int, denominator: int, basis: str) -> dict:
         ("1/5e temps", fraction(1, 5, "ETP"), "fte", None),
         ("one third time", fraction(1, 3, "one third time"), "fte", None),
         ("one third time", fraction(1, 3, "time"), "percent", None),
-        ("1/5 FTE", 0.2, "fte", None),
+        ("1/5 FTE", 0.2, "fte", 0.2),
+        ("1/5e temps", None, "fte", 0.2),
+        ("3/8 de sa capacité", None, "fte", 0.375),
+        ("2/5 FTE", 0.2, "fte", None),
+        ("1/5", None, "fte", None),
+        ("1/5e", None, "fte", None),
+        ("1/5/2027", None, "fte", None),
         ("1/5 FTE", 20, "percent", None),
         ("1/5", fraction(1, 5, ""), "fte", None),
         ("du 1/5 au", fraction(1, 5, "1/5"), "fte", None),
@@ -531,8 +629,6 @@ def test_explicit_effort_and_language_are_kept(conn, post, phrase, amount, unit,
         {"skills": [skill(99, "time series")]},
         {"skills": [skill(19, "made up")]},
         {"region_code": "XX"},
-        {"effort": {"amount": 120, "unit": "percent", "quote": "full time"}},
-        {"effort": {"amount": 0.001, "unit": "minutes", "quote": "full time"}},
     ],
 )
 @pytest.mark.usefixtures("missing_fields")
@@ -641,6 +737,63 @@ def test_bad_duration_or_wait_cannot_apply_a_partial_change(conn, post, detail, 
     post.assert_awaited_once()
 
 
+@pytest.mark.parametrize(
+    ("text", "quantity"),
+    [
+        ("Delivery for three people at 2,5 days a week.", ("5 days a week", 5, "days_per_week")),
+        ("Delivery for three people at 12 hours.", ("12 hours", 12, "hours")),
+        ("Delivery for three people at 11/50 FTE.", ("1/50 FTE", fraction(1, 50, "FTE"), "fte")),
+    ],
+)
+def test_bad_workload_blocks_a_simultaneous_headcount_edit(conn, post, detail, text, quantity):
+    quote, amount, unit = quantity
+    effort = {"quote": quote, "amount": amount, "unit": unit}
+    post.return_value = reply({"edits": [edit(source_quote=text, headcount=3, effort=effort)]})
+    with pytest.raises(HTTPException) as error:
+        ai.plan_change(conn, detail, text, TODAY)
+    assert error.value.status_code == 422
+    post.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("text", "dates", "expected"),
+    [
+        (
+            "Extend delivery by one month.",
+            {
+                "action": "end_only",
+                "target": {
+                    "quote": "one month",
+                    "amount": 1,
+                    "unit": "months",
+                    "direction": "later",
+                },
+            },
+            {"end_date": "2027-05-31"},
+        ),
+        (
+            "Set delivery to three months in total.",
+            {
+                "start_date": None,
+                "total_duration": {"quote": "three months", "amount": 3, "unit": "months"},
+            },
+            {"end_date": "2027-05-31"},
+        ),
+        (
+            "Delivery now finishes on May 11, same duration.",
+            {"action": "finish_keep_duration", "target": mention("May 11", 5, 11)},
+            {"start_date": "2027-03-12", "end_date": "2027-05-11"},
+        ),
+    ],
+)
+def test_revised_end_can_extend_or_move_a_period(conn, post, detail, text, dates, expected):
+    post.return_value = reply({"edits": [edit(source_quote=text, dates=dates)]})
+    changes, _ = ai.plan_change(conn, detail, text, TODAY)
+    assert [(c.line_id, c.field, c.after) for c in changes] == [
+        (10, key, value) for key, value in expected.items()
+    ]
+
+
 def test_shift_moves_both_boundaries_and_leaves_scoping_alone(conn, post, detail, audit):
     post.return_value = reply({"edits": [edit(dates=move(DELAY), source_quote="two weeks")]})
     text = "Push delivery back two weeks. Keep scoping as planned."
@@ -655,7 +808,12 @@ def test_shift_moves_both_boundaries_and_leaves_scoping_alone(conn, post, detail
     assert schema["name"] == "plan_change" and schema["strict"]
     assert "edits" in schema["schema"]["properties"]
     actions = schema["schema"]["$defs"]["DateChange"]["properties"]["action"]["enum"]
-    assert set(actions) == {"move_keep_duration", "start_keep_end", "end_only"}
+    assert set(actions) == {
+        "move_keep_duration",
+        "finish_keep_duration",
+        "start_keep_end",
+        "end_only",
+    }
     assert all(action in system["content"] for action in actions)
     assert json.loads(user["content"])["change"] == text
     assert detail.lines[0].start_date == date(2027, 3, 1)
@@ -870,6 +1028,7 @@ def test_volume_and_location_changes_use_only_current_values(conn, post, detail)
     [
         [],
         [edit(line_id=45)],
+        [edit(headcount=3), edit(line_id=11)],
         [edit(remote_ok=False)],
         [edit(headcount_delta=-2)],
         [edit(dates={**move(DELAY), "end_date": DELAY})],
@@ -1229,6 +1388,13 @@ def test_analysis_resolves_omitted_year_in_python(conn, post, model_year):
             "2028-02-29",
         ),
         ("March 1", mention("March 1", 3, 1), None, "2027-03-01", None),
+        (
+            "du onze au vingt mai 2027",
+            mention("onze", 5, 11, day_quote="onze"),
+            mention("vingt mai 2027", 5, 20, 2027, "2027", day_quote="vingt"),
+            "2027-05-11",
+            "2027-05-20",
+        ),
         ("15/03/2027", mention("15/03/2027", 3, 15), None, "2027-03-15", None),
         ("15.03.28", mention("15.03.28", 3, 15), None, None, None),
         (
@@ -1578,3 +1744,19 @@ def test_approximate_month_asks_for_day_and_blocks_partial_change(
     assert "March 2028" in error.value.detail
     assert audit.call_args.args[1][-1] is False
     assert post.await_count == 2
+
+
+def test_missing_day_keeps_the_stated_length_in_the_question(conn, post):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    text = DELIVERY.replace("1 March to 30 April", "early March 2027 for two months")
+    line = need(
+        source_quote=text,
+        start_date=mention("early March 2027", 3, None, 2027, "2027"),
+        end_date=None,
+        duration={"quote": "two months", "amount": 2, "unit": "months"},
+    )
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert draft.start_date is draft.end_date is None
+    assert "exact start day in March 2027" in draft.question
+    assert "2 months" in draft.question

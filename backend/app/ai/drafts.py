@@ -10,6 +10,7 @@ from psycopg import Connection, Error
 from app.ai.client import completion
 from app.ai.draft_prompts import ANALYZE, CHANGE
 from app.ai.intents import (
+    AfterToday,
     ChangeTarget,
     DateChange,
     DateMention,
@@ -77,6 +78,13 @@ def _question(
     return f"Could you confirm the {subject} for {label}?"
 
 
+def _day_pattern(mention: DateMention) -> str:
+    """Match the literal word for a day or its numeric form inside a compact range."""
+    if mention.day_quote and not any(c.isdecimal() for c in mention.day_quote):
+        return re.escape(mention.day_quote)
+    return rf"0?{mention.day}(?:er|st|nd|rd|th)?"
+
+
 def _date_mentions(
     first: ChangeTarget | None, last: ChangeTarget | None, source: str, today: date
 ) -> tuple[CalendarDay | None, CalendarDay | None]:
@@ -90,18 +98,50 @@ def _date_mentions(
     if first.month != last.month or not first.day or not last.day or bool(start) == bool(end):
         return start, end
     days = re.search(
-        rf"(?<![\d/.-])(0?{first.day}(?:er|st|nd|rd|th)?)\s*(?:au|to|through|[-–—])\s*"
-        rf"(0?{last.day})(?![\d/-])",
+        rf"(?<![\w/.-])({_day_pattern(first)})\s*(?:au|to|through|[-–—])\s*"
+        rf"({_day_pattern(last)})(?![\w/-])",
         source,
         re.IGNORECASE,
     )
     if days:
         # Drop only the other day and separator, so "2 to 4 people" cannot supply a month.
         if not start:
-            start = first.read(source[: days.end(1)] + source[days.end() :], today)
+            start = first.read(
+                source[: days.end(1)] + source[days.end() :], today, shared_month=True
+            )
         else:
-            end = last.read(source[: days.start()] + source[days.start(2) :], today, last=True)
+            end = last.read(
+                source[: days.start()] + source[days.start(2) :],
+                today,
+                last=True,
+                shared_month=True,
+            )
     return start, end
+
+
+def _line_evidence(need: Need, lines: list[Need], raw_text: str) -> Need:
+    """Recover verbatim evidence omitted from a line without changing the model's choices."""
+    if need.region_code and need.location_quote is None:
+        # A shared project location may only be quoted on the first line.
+        locations = {
+            line.region_code: line.location_quote
+            for line in lines
+            if quoted(line.location_quote, raw_text)
+        }
+        if locations.keys() == {need.region_code}:
+            need = need.model_copy(update={"location_quote": locations[need.region_code]})
+
+    # A leading task immediately before the staffing clause can only belong to one line.
+    for skill in need.skills:
+        phrase = skill.matched_from
+        if not phrase.strip() or any(phrase in line.source_quote for line in lines):
+            continue
+        match = re.search(
+            re.escape(phrase) + r"\s*[,，、:–—]\s*" + re.escape(need.source_quote), raw_text
+        )
+        if match:
+            return need.model_copy(update={"source_quote": match[0]})
+    return need
 
 
 def _draft(
@@ -161,21 +201,40 @@ def _draft(
         )
 
     source = with_trailing_year(need.source_quote, raw_text)
-    first, last = _date_mentions(need.start_date, need.end_date, source, dates.today)
+    end_date = need.end_date
+    # One duration after a stated start cannot also be a second offset from today.
+    if (
+        isinstance(end_date, AfterToday)
+        and need.start_date
+        and need.duration == end_date.after_today
+        and source.count(end_date.after_today.quote) == 1
+    ):
+        end_date = None
+    first, last = _date_mentions(need.start_date, end_date, source, dates.today)
     # A one-hour event sometime next week must not consume one hour on all five days.
     whole_week = any(
         isinstance(bound, RelativeDay) and bound.anchor == "next_workweek"
-        for bound in (need.start_date, need.end_date)
+        for bound in (need.start_date, end_date)
     )
-    single_session = need.effort is not None and need.effort.unit in ("hours", "minutes")
+    single_session = need.effort is not None and need.effort.unit in (
+        "hours",
+        "minutes",
+        "half_day",
+        "full_day",
+    )
     if whole_week and single_session:
         first = last = None
     start, end = dates.resolve(first, last)
-    if start and need.end_date is None:
-        if need.duration and need.duration.supported(source):
-            end = duration_end(start, need.duration.amount, need.duration.unit)
-        elif single_session and need.duration is None:
-            end = start
+    start_quote = (
+        need.start_date.quote if start and isinstance(need.start_date, DateMention) else None
+    )
+    count = need.duration.whole_units(source, start_quote=start_quote) if need.duration else None
+    if start and need.duration and count:
+        calculated = duration_end(start, count, need.duration.unit)
+        # If both facts were given they must agree. Ask for clarification on a conflict.
+        end = calculated if end_date is None or end == calculated else None
+    elif single_session and end_date is None and need.duration is None:
+        end = start
     region = need.region_code if quoted(need.location_quote, raw_text) else None
     line = s.LineIn(
         label=need.label.strip(),
@@ -189,12 +248,16 @@ def _draft(
     )
     _check_line(line, regions)
     missing = missing_fields(line)
+    question = _question(line.label, missing, first, last)
+    if question and start is None and end is None and need.duration and count:
+        unit = need.duration.unit.removesuffix("s") if count == 1 else need.duration.unit
+        question += f" The requested duration is {count} {unit}."
     return s.DraftLine(
         **line.model_dump(exclude={"skills"}),
         skills=matches,
         source_quote=source,
         missing_fields=missing,
-        question=_question(line.label, missing, first, last),
+        question=question,
         warning=dates.warning(start, end),
     )
 
@@ -242,14 +305,20 @@ def analyze(
         if not draft.lines or not draft.title.strip():
             raise HTTPException(422, "Describe the staffing need and try again.")
         dates = RequestDates(today, contract)
-        lines = [_draft(need, body.raw_text, skills, regions, dates) for need in draft.lines]
+        needs = [_line_evidence(need, draft.lines, body.raw_text) for need in draft.lines]
+        lines = [_draft(need, body.raw_text, skills, regions, dates) for need in needs]
         # Keep the writer's order even if the model sorts the phases chronologically.
         lines.sort(key=lambda line: body.raw_text.index(line.source_quote))
         return s.Analysis(title=draft.title.strip(), lines=lines, ai=ai)
 
 
 def _move(
-    current: date | None, change: ChangeTarget | None, absolute: date | None, source: str
+    current: date | None,
+    change: ChangeTarget | None,
+    absolute: date | None,
+    source: str,
+    *,
+    inclusive_end: bool = False,
 ) -> date | None:
     """Apply one verified boundary edit. An unsupported change blocks the whole proposal."""
     if change is None:
@@ -258,12 +327,12 @@ def _move(
         if absolute is None:
             raise HTTPException(422, "Give the exact dates for the change or enter them manually.")
         return absolute
-    if not change.supported(source):
+    amount = change.signed_units(source)
+    if amount is None:
         raise HTTPException(422, "Specify how much earlier or later, in days, weeks or months.")
     if current is None:
         raise HTTPException(422, "Give an explicit date for a missing boundary.")
-    amount = change.amount if change.direction == "later" else -change.amount
-    return move_date(current, amount, change.unit)
+    return move_date(current, amount, change.unit, inclusive_end=inclusive_end)
 
 
 def _changed_period(
@@ -277,7 +346,7 @@ def _changed_period(
         first, last = change.start_date, change.end_date
     elif isinstance(change, NewDuration):
         first, last = change.start_date, None
-    elif change.action == "end_only":
+    elif change.action in {"end_only", "finish_keep_duration"}:
         first, last = None, change.target
     else:
         first, last = change.target, None
@@ -289,16 +358,25 @@ def _changed_period(
     start = _move(line.start_date, first, start, source)
     if isinstance(change, NewDuration):
         length = change.total_duration
-        if not start or not length.supported(source):
+        start_quote = first.quote if start and isinstance(first, DateMention) else None
+        count = length.whole_units(source, start_quote=start_quote)
+        if not start or count is None:
             raise HTTPException(
                 422, "Specify a start and the total duration in days, weeks or months."
             )
-        return start, duration_end(start, length.amount, length.unit)
-    if isinstance(change, DateChange) and change.action == "move_keep_duration":
-        if start is None or line.start_date is None or line.end_date is None:
+        return start, duration_end(start, count, length.unit)
+    end = _move(line.end_date, last, end, source, inclusive_end=True)
+    if isinstance(change, DateChange) and change.action in {
+        "move_keep_duration",
+        "finish_keep_duration",
+    }:
+        if start is None or end is None or line.start_date is None or line.end_date is None:
             raise HTTPException(422, "Set both dates before shifting a period.")
-        return start, start + (line.end_date - line.start_date)
-    return start, _move(line.end_date, last, end, source)
+        length = line.end_date - line.start_date
+        if change.action == "finish_keep_duration":
+            return end - length, end
+        return start, start + length
+    return start, end
 
 
 def _diff(
@@ -322,6 +400,8 @@ def _diff(
     source = edit.source_quote
     if not quoted(source, text):
         raise ValueError("Invalid change quote")
+    if not edit.model_dump(exclude={"source_quote", "line_id"}, exclude_none=True):
+        raise HTTPException(422, "Specify a change for each affected line.")
     start, end = _changed_period(line, edit, dates, with_trailing_year(source, text))
 
     count = edit.headcount if edit.headcount is not None else line.headcount

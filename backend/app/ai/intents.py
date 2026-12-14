@@ -13,6 +13,7 @@ from app.request_dates import CalendarDay, CalendarUnit, move_date
 
 # Match Unicode decimal digits. The model interprets quantities written in words.
 NUMBERS = re.compile(r"\d+")
+RATIO = re.compile(r"(\d+)\s*/\s*(\d+)")
 QUANTITY = re.compile(r"\d+(?:[.,٫]\d+)?|[.,٫]\d+")
 NUMERIC_DATE = re.compile(r"(?<!\d)(\d{1,4})\s*[-./]\s*(\d{1,2})(?:\s*[-./]\s*(\d{1,4}))?(?!\d)")
 YEAR_OFFSETS = {"previous": -1, "current": 0, "next": 1}
@@ -27,8 +28,8 @@ def quoted_value(quote: str, source: str) -> bool:
     """Keep the original numeric boundaries, e.g. no '5%' cut out of '35%'."""
     if not quoted(quote, source):
         return False
-    left = r"(?<!\d)" if quote[0].isdecimal() else ""
-    right = r"(?!\d)" if quote[-1].isdecimal() else ""
+    left = r"(?<!\d)(?<!\d[.,٫])" if quote[0].isdecimal() else ""
+    right = r"(?!\d|[.,٫]\d)" if quote[-1].isdecimal() else ""
     return re.search(left + re.escape(quote) + right, source) is not None
 
 
@@ -67,6 +68,14 @@ def with_trailing_year(quote: str, source: str, *, last: bool = False) -> str:
     return quote + suffix[0] if suffix else quote
 
 
+def _share(amount: Decimal, capacity: int) -> float | None:
+    """Keep the other draft fields if the stated rate cannot fit one person."""
+    if not 0 < amount <= capacity:
+        return None
+    rounded = (amount / capacity).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    return float(rounded) if rounded else None
+
+
 class WorkFraction(Output):
     """The stated parts of a full-time commitment, in digits or words."""
 
@@ -90,16 +99,14 @@ class WorkFraction(Output):
             return None
         # A slash pair alone may be a date. Check both digits and the separate unit.
         if NUMBERS.search(quote):
-            pair = re.search(r"(\d+)\s*/\s*(\d+)", quote)
+            pair = RATIO.search(quote)
             if not pair or len(NUMBERS.findall(quote)) != 2:
                 return None
             if (int(pair[1]), int(pair[2])) != (self.numerator, self.denominator):
                 return None
         elif not any(c.isalpha() for c in quote.replace(basis, "", 1)):
             return None
-        share = Decimal(self.numerator) / self.denominator
-        rounded = share.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
-        return float(rounded) if rounded else None
+        return _share(Decimal(self.numerator), self.denominator)
 
 
 class DateMention(Output):
@@ -112,13 +119,16 @@ class DateMention(Output):
     year: int | Literal["previous", "current", "next"] | None
     year_quote: str | None
 
-    def read(self, source: str, today: date, *, last: bool = False) -> CalendarDay | None:
+    def read(
+        self, source: str, today: date, *, last: bool = False, shared_month: bool = False
+    ) -> CalendarDay | None:
         """Check the cited span and anchor a relative year to the application clock.
 
         Args:
             source: The staffing phase or edit containing this mention.
             today: Reference date, independent of the contract and server clock.
             last: Whether this is the end of the range.
+            shared_month: The other verified boundary supplies the same month.
 
         Returns:
             A supported calendar mention, or None for invalid evidence.
@@ -132,7 +142,7 @@ class DateMention(Output):
             if not quote.strip() or not re.search(rf"(?<!\d){re.escape(quote)}(?!\d)", source):
                 return None
         numbers = NUMBERS.findall(with_trailing_year(quote, source, last=last))
-        if not self._consistent(numbers):
+        if not self._consistent(numbers, shared_month):
             return None
 
         years = [int(n) for n in numbers if len(n) == 4]
@@ -149,7 +159,7 @@ class DateMention(Output):
             year = None
         return CalendarDay(self.month, self.day, year)
 
-    def _consistent(self, numbers: list[str]) -> bool:
+    def _consistent(self, numbers: list[str], shared_month: bool) -> bool:
         """Check numeric components without assuming a regional day/month order."""
         numeric = NUMERIC_DATE.search(self.quote)
         if numeric:
@@ -170,7 +180,7 @@ class DateMention(Output):
         parts = [int(n) for n in numbers if len(n) <= 2]
         if parts:
             return self.day in parts
-        return quoted(self.day_quote, self.quote) and self.day_quote != self.quote
+        return quoted(self.day_quote, self.quote) and (shared_month or self.day_quote != self.quote)
 
 
 class RelativeDay(Output):
@@ -217,34 +227,41 @@ class RelativeDay(Output):
 
 
 class Duration(Output):
-    """A positive count in the original unit, never converted by the model."""
+    """A stated count in the original unit, never rounded by the model."""
 
     quote: str = Field(
         description="Exact count and calendar unit together, in the user's language."
     )
-    amount: int = Field(description="Positive count in the unit used in the quote.")
+    amount: float | None = Field(
+        description="Exact positive count including any fractional part. Null for an estimate."
+    )
     unit: CalendarUnit = Field(description="Unit stated by the user, including calendar months.")
 
-    def supported(self, source: str) -> bool:
-        """Check evidence, including explicit unit contradictions in English and French."""
-        if self.amount <= 0 or not quoted_value(self.quote, source):
-            return False
-        if not any(c.isalpha() for c in self.quote) or not agrees_with_amount(
-            self.quote, self.amount
-        ):
-            return False
+    def whole_units(self, source: str, *, start_quote: str | None = None) -> int | None:
+        """Only whole, supported units can be applied to a calendar date."""
+        if not self.amount or self.amount <= 0 or not self.amount.is_integer():
+            return None
+        if not quoted_value(self.quote, source):
+            return None
+        # A longer citation can include the verified start. Its digits are not the count.
+        quantity = self.quote
+        if start_quote and source.count(start_quote) == 1:
+            quantity = quantity.replace(start_quote, "", 1)
+        if not any(c.isalpha() for c in quantity) or not agrees_with_amount(quantity, self.amount):
+            return None
+        # Reject explicit contradictions in the two demo languages. These checks never
+        # supply a value. Interpretation in other languages relies on the model.
         if re.search(
             r"\b(few|several|quelques|plusieurs|or|ou|minutes?|hours?|heures?)\b",
-            self.quote,
+            quantity,
             re.IGNORECASE,
         ):
-            return False
-        # Other languages still use the model's interpretation of the original quote.
+            return None
         markers = {"days": r"days?|jours?", "weeks": r"weeks?|semaines?", "months": r"months?|mois"}
-        return all(
-            unit == self.unit or not re.search(rf"\b(?:{words})\b", self.quote, re.IGNORECASE)
-            for unit, words in markers.items()
-        )
+        for unit, words in markers.items():
+            if unit != self.unit and re.search(rf"\b(?:{words})\b", quantity, re.IGNORECASE):
+                return None
+        return int(self.amount)
 
 
 class AfterToday(Output):
@@ -255,9 +272,10 @@ class AfterToday(Output):
     def read(self, source: str, today: date, *, last: bool = False) -> CalendarDay | None:
         """Resolve the wait from the application clock for either boundary."""
         wait = self.after_today
-        if not wait.supported(source):
+        count = wait.whole_units(source)
+        if count is None:
             return None
-        day = move_date(today, wait.amount, wait.unit)
+        day = move_date(today, count, wait.unit)
         return CalendarDay(day.month, day.day, day.year)
 
 
@@ -266,12 +284,13 @@ class Offset(Duration):
 
     direction: Literal["earlier", "later"]
 
-    def supported(self, source: str) -> bool:
-        """Reject a direction opposite to the one explicitly quoted."""
+    def signed_units(self, source: str) -> int | None:
+        """Apply direction once, rejecting an explicitly opposite direction."""
         opposite = r"earlier|plus tôt" if self.direction == "later" else r"later|plus tard"
-        return super().supported(source) and not re.search(
-            rf"\b(?:{opposite})\b", self.quote, re.IGNORECASE
-        )
+        count = self.whole_units(source)
+        if count is None or re.search(rf"\b(?:{opposite})\b", self.quote, re.IGNORECASE):
+            return None
+        return count if self.direction == "later" else -count
 
 
 class Effort(Output):
@@ -282,6 +301,8 @@ class Effort(Output):
         "full_time",
         "half_time",
         "part_time",
+        "full_day",
+        "half_day",
         "fte",
         "percent",
         "days_per_week",
@@ -302,11 +323,19 @@ class Effort(Output):
             return None
         if isinstance(self.amount, WorkFraction):
             return self.amount.fte(self.quote) if self.unit == "fte" else None
+        if self.unit == "fte" and (pair := RATIO.match(self.quote)):
+            # The model can cite the fraction without returning both components. A bare
+            # pair could be a date, so require a separate unit after any ordinal suffix.
+            basis = re.fullmatch(r"[^\W\d_]*\s+([^\d]+)", self.quote[pair.end() :])
+            if not basis or not any(c.isalpha() for c in basis[1]):
+                return None
+            value = _share(Decimal(pair[1]), int(pair[2]))
+            return value if self.amount is None or self.amount == value else None
         if not agrees_with_amount(self.quote, self.amount):
             return None
-        if self.unit == "full_time":
+        if self.unit in ("full_time", "full_day"):
             return 1.0
-        if self.unit == "half_time":
+        if self.unit in ("half_time", "half_day"):
             return 0.5
         if self.amount is None:
             return None
@@ -318,13 +347,7 @@ class Effort(Output):
             "hours": 8,
             "minutes": 480,
         }
-        fraction = Decimal(str(self.amount)) / full_time[self.unit]
-        if not 0 < fraction <= 1:
-            raise ValueError("Invalid allocation")
-        rounded = fraction.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
-        if not rounded:
-            raise ValueError("Allocation too small")
-        return float(rounded)
+        return _share(Decimal(str(self.amount)), full_time[self.unit])
 
 
 class SkillMatch(Output):
@@ -387,8 +410,11 @@ class Extraction(Output):
 class DateChange(Output):
     """What to change and by how much, or on which date."""
 
-    action: Literal["move_keep_duration", "start_keep_end", "end_only"] = Field(
-        description="Keep the old length on a move. Keep the end only for a fixed deadline."
+    action: Literal["move_keep_duration", "finish_keep_duration", "start_keep_end", "end_only"] = (
+        Field(
+            description="Moving a phase keeps its length. End only requires an explicit finish "
+            "change."
+        )
     )
     target: ChangeTarget
 
