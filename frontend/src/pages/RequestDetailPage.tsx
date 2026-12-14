@@ -37,7 +37,7 @@ function LifecycleStepper({ request }: { request: RequestDetail }) {
     },
     {
       label: request.status === "proposed" ? "Staffing review" : "Staffing match",
-      sub: request.conflicts.length ? "Resolving conflict" : inReview ? "With Sofia" : booked ? "Reviewed" : "Next",
+      sub: request.conflicts.length ? "Resolving conflict" : inReview ? "With staffing" : booked ? "Reviewed" : "Next",
       done: booked,
       current: inReview,
     },
@@ -84,13 +84,8 @@ function StaffingNote({ request }: { request: RequestDetail }) {
   }
   if (status === "confirmed") next = "Some work is still open. See the uncovered dates below.";
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-xs text-ink-soft sm:text-sm">
+    <div className="rounded-xl border border-line bg-surface px-4 py-3 text-xs text-ink-soft sm:text-sm">
       <p>{next}</p>
-      {(status === "ready_to_staff" || status === "proposed") && (
-        <Link to={`/queue/${request.request_id}`} className="text-action-link text-xs whitespace-nowrap">
-          Continue as Sofia · Staffing Manager →
-        </Link>
-      )}
     </div>
   );
 }
@@ -200,15 +195,6 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
         retryRegions={regions.retry}
         saving={saving}
         onSend={(body) => save("answers", body)}
-        sidebarExtra={active && (
-          <div className="rounded-xl border border-[#f4ccb4] bg-action-tint p-4 text-xs">
-            <div className="font-semibold text-action">Demo handoff</div>
-            <p className="mt-1 text-ink-soft">Open request #{request.request_id} directly in Sofia’s Staffing workspace.</p>
-            <Link to={`/queue/${request.request_id}`} className="btn btn-secondary mt-2.5 w-full text-xs text-action">
-              Open as Sofia · Staffing Manager →
-            </Link>
-          </div>
-        )}
       >
         {planning && <ChangePlan userId={userId} request={request} onDone={reload} onClose={closePlan} />}
         <RequestCoverage userId={userId} request={request} regions={regions.data ?? []} />

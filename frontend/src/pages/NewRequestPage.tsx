@@ -153,16 +153,7 @@ function NewRequest({ userId }: { userId: number }) {
 
           <section className="surface-elevated flex flex-col gap-5 p-5 sm:p-6">
             <div>
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <label htmlFor="description" className="text-sm font-semibold">Your request</label>
-                {!text && !lines.length && (
-                  <button type="button" className={textButton + " text-xs"} onClick={() => {
-                    setText("Two full-time people in France for time series analysis from March 1 to April 30, plus one person part time in France for scoping before delivery.");
-                    const example = customers.data?.find((item) => item.name === "Orvane Energy");
-                    if (!customerId && example) selectCustomer(String(example.customer_id));
-                  }}>Try an example ↗</button>
-                )}
-              </div>
+              <label htmlFor="description" className="mb-2 block text-sm font-semibold">Your request</label>
               <textarea
                 dir="auto"
                 id="description"

@@ -17,7 +17,6 @@ import {
 type Props = { userId: number; request: RequestDetail };
 type BodyProps = Props & {
   children: ReactNode;
-  sidebarExtra?: ReactNode;
   regions?: Region[];
   regionError?: string;
   retryRegions: () => void;
@@ -40,7 +39,7 @@ function changesBookings(lines: RequestLine[], diff: PlanChangeDraft["diff"]) {
   return lines.some((line) => touched.has(line.line_id) && line.assignments.some((a) => a.status === "confirmed"));
 }
 
-export function RequestBody({ userId, request, regions, regionError, retryRegions, saving, onSend, children, sidebarExtra }: BodyProps) {
+export function RequestBody({ userId, request, regions, regionError, retryRegions, saving, onSend, children }: BodyProps) {
   const canReply = request.status === "needs_info";
   const [editing, setEditing] = useState(false);
   const skills = useApi<Skill[]>(userId, editing ? "/skills" : null);
@@ -139,7 +138,6 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
         <Discussion request={request} viewer="account_lead">
           {canReply && !editing && composer}
         </Discussion>
-        {sidebarExtra}
       </div>
       <div className="flex min-w-0 flex-col gap-4">
         {editing ? composer : (
