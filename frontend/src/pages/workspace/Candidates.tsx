@@ -80,12 +80,14 @@ type Props = {
   readOnly?: boolean;
   pickPersonId?: number;
   pickQuote?: string;
-  selectedPersonIds?: Set<number>;
+  draftPersonIds?: Set<number>;
+  confirmedPersonIds?: Set<number>;
+  onUnstage?: () => void;
   query?: string;
 };
 
 export function Candidates({
-  userId, line, remote, conflict, clearPeriod, check, directSelect, readOnly, pickPersonId, pickQuote, selectedPersonIds, query = "",
+  userId, line, remote, conflict, clearPeriod, check, directSelect, readOnly, pickPersonId, pickQuote, draftPersonIds, confirmedPersonIds, onUnstage, query = "",
 }: Props) {
   const dates = conflict ? `&start=${conflict.start_date}&end=${conflict.end_date}` : "";
   const path = `/lines/${line.line_id}/candidates?include_remote=${remote}${dates}`;
@@ -171,7 +173,9 @@ export function Candidates({
             {ordered.slice(0, limit).map((candidate) => {
               const p = candidate.person;
               const isPick = p.person_id === pickPersonId;
-              const isSelected = !!selectedPersonIds?.has(p.person_id);
+              const isDraft = !!draftPersonIds?.has(p.person_id);
+              const isConfirmed = !isDraft && !!confirmedPersonIds?.has(p.person_id);
+              const isSelected = isDraft || isConfirmed;
               const fullCover = candidate.free_days >= candidate.total_days && candidate.total_days > 0;
               const canOneClick = !!directSelect && !readOnly && line.headcount === 1 && fullCover;
               return (
@@ -215,15 +219,30 @@ export function Candidates({
                       <AvailabilityBar candidate={candidate} />
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 sm:flex-col sm:items-end">
-                      {canOneClick ? (
+                    <div className="flex items-center justify-end gap-2">
+                      {isDraft && onUnstage && !readOnly ? (
+                        <button
+                          type="button"
+                          disabled={pickingId !== null}
+                          onClick={() => { setPickError(""); onUnstage(); }}
+                          title="Click to remove from draft"
+                          className="group btn btn-dark anim-pop min-h-0 min-w-[98px] px-3.5 py-1.5 text-xs whitespace-nowrap hover:bg-conflict hover:text-white"
+                        >
+                          <span className="group-hover:hidden">✓ Selected</span>
+                          <span className="hidden group-hover:inline">✕ Remove</span>
+                        </button>
+                      ) : isConfirmed ? (
+                        <span className="rounded-lg bg-confirmed-bg px-3 py-1.5 text-xs font-semibold text-confirmed whitespace-nowrap">
+                          ✓ Booked
+                        </span>
+                      ) : canOneClick ? (
                         <button
                           type="button"
                           disabled={pickingId !== null}
                           onClick={() => void selectDirectly(candidate)}
-                          className={`${isSelected ? "btn btn-dark anim-pop" : "btn btn-secondary"} min-h-0 px-3.5 py-1.5 text-xs whitespace-nowrap`}
+                          className="btn btn-secondary min-h-0 px-3.5 py-1.5 text-xs whitespace-nowrap"
                         >
-                          {pickingId === p.person_id ? "Selecting…" : isSelected ? "✓ Selected" : "Select"}
+                          {pickingId === p.person_id ? "Selecting…" : "Select"}
                         </button>
                       ) : check ? (
                         <button
@@ -231,12 +250,11 @@ export function Candidates({
                           className="btn btn-secondary min-h-0 px-3 py-1.5 text-xs whitespace-nowrap text-action"
                           onClick={() => check(p.person_id)}
                         >
-                          {fullCover ? "Check teams →" : "Partial only"}
+                          See teams →
                         </button>
                       ) : (
                         <span className="rounded-md bg-subtle px-2 py-1 text-[11px] text-muted">Partial only</span>
                       )}
-                      <Person userId={userId} person={p} range={data} className="text-[11px] font-semibold text-action hover:underline" />
                     </div>
                   </div>
                   {isPick && pickQuote && (

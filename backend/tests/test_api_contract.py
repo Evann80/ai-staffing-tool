@@ -953,3 +953,77 @@ def test_manual_conflict_replacement_and_contract_warnings(database):
         for a in after["lines"][0]["assignments"]
     )
     assert confirm(after).json()["status"] == "confirmed"
+
+
+def test_unstage_line_and_question_from_unconfirmed_draft(database):
+    body = new_request()
+    body["lines"] = [
+        {**body["lines"][1], "fte": 0.4, "start_date": "2027-02-01", "end_date": "2027-02-26"}
+    ]
+    created = post(lead, "/requests", body)
+    rid = created["request_id"]
+    path = f"/requests/{rid}"
+    line = manager.get("/api" + path).json()["lines"][0]
+    line_id = line["line_id"]
+    cand = next(
+        c
+        for c in manager.get(f"/api/lines/{line_id}/candidates").json()["candidates"]
+        if c["free_days"] == c["total_days"]
+    )
+    person_id = cand["person"]["person_id"]
+    fit = manager.get(f"/api/lines/{line_id}/people/{person_id}").json()
+
+    # Stage a candidate, then unstage back to ready_to_staff.
+    assert post(
+        manager,
+        f"/lines/{line_id}/people/{person_id}/propose",
+        {"event_id": fit["event_id"], "include_remote": False},
+    )["status"] == "proposed"
+    assert lead.post(f"/api/lines/{line_id}/unstage").status_code == 403
+    unstaged = post(manager, f"/lines/{line_id}/unstage")
+    assert unstaged["status"] == "ready_to_staff"
+    assert manager.get("/api" + path).json()["lines"][0]["assignments"] == []
+    assert manager.post(f"/api/lines/{line_id}/unstage").status_code == 409
+
+    # Stage again, then ask the account lead a question: draft clears and moves to needs_info.
+    fit = manager.get(f"/api/lines/{line_id}/people/{person_id}").json()
+    post(
+        manager,
+        f"/lines/{line_id}/people/{person_id}/propose",
+        {"event_id": fit["event_id"], "include_remote": False},
+    )
+    asked = post(manager, path + "/questions", {"text": "Can we start one week later?"})
+    assert asked["status"] == "needs_info"
+    detail = manager.get("/api" + path).json()
+    assert detail["pending_question"]["text"] == "Can we start one week later?"
+    assert detail["lines"][0]["assignments"] == []
+
+    # Reply, confirm bookings, then stage a replacement: question stays blocked, unstage restores.
+    post(lead, path + "/answers", {"lines": [], "note": "Keep original dates."})
+    fit = manager.get(f"/api/lines/{line_id}/people/{person_id}").json()
+    post(
+        manager,
+        f"/lines/{line_id}/people/{person_id}/propose",
+        {"event_id": fit["event_id"], "include_remote": False},
+    )
+    assert confirm(manager.get("/api" + path).json()).json()["status"] == "confirmed"
+    other = next(
+        c
+        for c in manager.get(f"/api/lines/{line_id}/candidates").json()["candidates"]
+        if c["person"]["person_id"] != person_id and c["free_days"] == c["total_days"]
+    )
+    fit2 = manager.get(f"/api/lines/{line_id}/people/{other['person']['person_id']}").json()
+    post(
+        manager,
+        f"/lines/{line_id}/people/{other['person']['person_id']}/propose",
+        {"event_id": fit2["event_id"], "include_remote": False},
+    )
+    assert (
+        manager.post(f"/api{path}/questions", json={"text": "Too late?"}).status_code == 409
+    )
+    restored = post(manager, f"/lines/{line_id}/unstage")
+    assert restored["status"] == "confirmed"
+    final_assignments = manager.get("/api" + path).json()["lines"][0]["assignments"]
+    assert len(final_assignments) == 1
+    assert final_assignments[0]["status"] == "confirmed"
+    assert final_assignments[0]["person"]["person_id"] == person_id

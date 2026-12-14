@@ -27,6 +27,7 @@ type Props = {
   busy: boolean;
   remote: boolean;
   save?: Actions["save"];
+  onUnstage?: () => void;
 };
 
 function initialsOf(name: string) {
@@ -54,7 +55,7 @@ function teamDiffChip(team: StaffingOption, all: StaffingOption[]) {
 }
 
 export function TeamOptions(props: Props) {
-  const { data, line, lookup, userId, busy, remote, save } = props;
+  const { data, line, lookup, userId, busy, remote, save, onUnstage } = props;
   const [expandedKey, setExpandedKey] = useState<string | null>(data.options[0]?.key ?? null);
   const current = selectedTeam(
     data.options.find((o) => o.key === expandedKey) ?? data.options[0],
@@ -103,18 +104,31 @@ export function TeamOptions(props: Props) {
                       ))}
                     </div>
                     {save && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        className={`${isStaged ? "btn btn-dark" : "btn btn-secondary"} min-h-0 px-3 py-1.5 text-xs`}
-                        onClick={() => save(
-                          `/proposals/${data.proposal_id}/apply`,
-                          { option_key: team.key },
-                          `Team ${team.key} selected for ${line.label}.`,
-                        )}
-                      >
-                        {isStaged ? "✓ Selected" : "Select"}
-                      </button>
+                      isStaged && onUnstage ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          title="Click to remove from draft"
+                          className="group btn btn-dark min-h-0 min-w-[94px] px-3 py-1.5 text-xs hover:bg-conflict hover:text-white"
+                          onClick={onUnstage}
+                        >
+                          <span className="group-hover:hidden">✓ Selected</span>
+                          <span className="hidden group-hover:inline">✕ Remove</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className="btn btn-secondary min-h-0 px-3 py-1.5 text-xs"
+                          onClick={() => save(
+                            `/proposals/${data.proposal_id}/apply`,
+                            { option_key: team.key },
+                            `Team ${team.key} selected for ${line.label}.`,
+                          )}
+                        >
+                          Select
+                        </button>
+                      )
                     )}
                   </div>
                 );
@@ -190,22 +204,38 @@ export function TeamOptions(props: Props) {
                 </div>
 
                 {save && (
-                  <button
-                    type="button"
-                    disabled={busy || !team.assignments.length}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setExpandedKey(team.key);
-                      save(
-                        `/proposals/${data.proposal_id}/apply`,
-                        { option_key: team.key },
-                        `${titleName} selected for ${line.label}.`,
-                      );
-                    }}
-                    className={`${isStaged ? "btn btn-dark anim-pop" : "btn btn-secondary"} min-h-0 px-3.5 py-1.5 text-xs`}
-                  >
-                    {isStaged ? "✓ Selected" : "Select"}
-                  </button>
+                  isStaged && onUnstage ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      title="Click to remove from draft"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onUnstage();
+                      }}
+                      className="group btn btn-dark anim-pop min-h-0 min-w-[98px] px-3.5 py-1.5 text-xs hover:bg-conflict hover:text-white"
+                    >
+                      <span className="group-hover:hidden">✓ Selected</span>
+                      <span className="hidden group-hover:inline">✕ Remove</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy || !team.assignments.length}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setExpandedKey(team.key);
+                        save(
+                          `/proposals/${data.proposal_id}/apply`,
+                          { option_key: team.key },
+                          `${titleName} selected for ${line.label}.`,
+                        );
+                      }}
+                      className="btn btn-secondary min-h-0 px-3.5 py-1.5 text-xs"
+                    >
+                      Select
+                    </button>
+                  )
                 )}
               </div>
 

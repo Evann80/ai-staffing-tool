@@ -1279,6 +1279,65 @@
         }
       }
     },
+    "/api/lines/{line_id}/unstage": {
+      "post": {
+        "tags": [
+          "staffing"
+        ],
+        "summary": "Unstage Line",
+        "description": "Clear unconfirmed draft assignments on one need without touching confirmed bookings.\n\nArgs:\n    tasks: Refresh previews for newly open needs after clearing the draft.\n    line_id: Need whose draft selection should be removed.\n    user_id: Staffing manager discarding the draft.\n\nReturns:\n    The request id and its updated status (proposed, confirmed, ready_to_staff or needs_info).\n\nRaises:\n    HTTPException: If access is denied, the line is missing or no draft exists on that line.",
+        "operationId": "unstage_line_api_lines__line_id__unstage_post",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Line Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestStatusChange"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/requests/{request_id}/question-draft": {
       "post": {
         "tags": [

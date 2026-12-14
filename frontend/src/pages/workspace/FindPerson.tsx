@@ -19,11 +19,13 @@ type PickerProps = Props & {
   readOnly?: boolean;
   pickPersonId?: number;
   pickQuote?: string;
-  selectedPersonIds?: Set<number>;
+  draftPersonIds?: Set<number>;
+  confirmedPersonIds?: Set<number>;
+  onUnstage?: () => void;
 };
 
 export function FindPerson({
-  visible, conflict, clearPeriod, showTeams, selected, setSelected, readOnly, pickPersonId, pickQuote, selectedPersonIds, ...props
+  visible, conflict, clearPeriod, showTeams, selected, setSelected, readOnly, pickPersonId, pickQuote, draftPersonIds, confirmedPersonIds, onUnstage, ...props
 }: PickerProps) {
   const [name, setName] = useState("");
   const searching = !!name.trim();
@@ -69,8 +71,8 @@ export function FindPerson({
             ) : (
               <p className="text-xs text-muted">
                 {multiple
-                  ? "Search by name across all regions to see teams including them."
-                  : "Click Select on any available candidate to add them to your draft."}
+                  ? "Search by name across all regions or inspect any candidate to see teams including them."
+                  : "Select a full-coverage candidate directly, or check teams for partial-availability handovers."}
               </p>
             )}
           </div>
@@ -84,12 +86,14 @@ export function FindPerson({
               {...props}
               conflict={null}
               clearPeriod={clearPeriod}
-              check={multiple ? setSelected : undefined}
+              check={setSelected}
               directSelect={multiple ? undefined : props.save}
               readOnly={readOnly}
               pickPersonId={pickPersonId}
               pickQuote={pickQuote}
-              selectedPersonIds={selectedPersonIds}
+              draftPersonIds={draftPersonIds}
+              confirmedPersonIds={confirmedPersonIds}
+              onUnstage={onUnstage}
             />
           ) : error ? (
             <Failure error={error} retry={retry} />
@@ -185,12 +189,12 @@ function Fit({ userId, line, remote, save, personId, readOnly, showTeams }: Prop
           {blockers.filter((b) => !multiSeat || !b.includes("multiple seats")).map((reason) => (
             <p key={reason} className="text-needs-info">ⓘ {reason}</p>
           ))}
-          {multiSeat && (
-            <p className="text-muted">
-              This need has {line.headcount} seats — pick any feasible team below including {person.full_name}, or{" "}
-              <button type="button" className={link + " text-xs"} onClick={showTeams}>compare all teams</button>.
-            </p>
-          )}
+          <p className="text-muted">
+            {multiSeat
+              ? `This need has ${line.headcount} seats — pick any feasible team below including ${person.full_name}, or `
+              : `Pick any feasible team or handover below including ${person.full_name}, or `}
+            <button type="button" className={link + " text-xs"} onClick={showTeams}>compare all teams</button>.
+          </p>
         </div>
       )}
     </div>

@@ -117,6 +117,11 @@ function Question({ request, userId, save }: PanelProps) {
           className="field mt-1.5 w-full resize-none py-2 text-xs"
         />
       </label>
+      {request.status === "proposed" && (
+        <p className="rounded-lg bg-needs-info-bg px-2.5 py-1.5 text-[11px] text-needs-info">
+          Sending a question clears your unconfirmed draft and returns this request to {request.account_lead.full_name}.
+        </p>
+      )}
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -133,8 +138,9 @@ function Question({ request, userId, save }: PanelProps) {
 }
 
 export function WorkspaceDiscussion(props: PanelProps) {
-  const { status } = props.request;
-  const canAsk = status === "ready_to_staff" || status === "needs_info";
+  const { status, lines } = props.request;
+  const hasConfirmed = lines.some((l) => l.assignments.some((a) => a.status === "confirmed"));
+  const canAsk = status === "ready_to_staff" || status === "needs_info" || (status === "proposed" && !hasConfirmed);
   return (
     <div className={props.embedded ? "[&_.discussion]:static [&_.discussion]:max-h-none [&_.discussion]:border-0 [&_.discussion]:shadow-none" : ""}>
       <Discussion request={props.request} viewer="staffing_manager">

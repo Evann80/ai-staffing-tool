@@ -2,7 +2,7 @@ import { useState } from "react";
 import { SegmentedControl } from "../../layout/Controls";
 import type { RequestDetail } from "../../types";
 import { type Actions, period } from "./common";
-import { needState, plannedAssignments, type WorkspaceStep } from "./plan";
+import { hasDraft, needState, plannedAssignments, type WorkspaceStep } from "./plan";
 import { WorkspaceDiscussion } from "./RequestPanel";
 
 type Props = Actions & {
@@ -80,12 +80,11 @@ export function BookingSummary({ request, step, select, userId, save }: Props) {
                 const st = needState(request, line);
                 const { merged } = plannedAssignments(line);
                 const active = step === line.line_id;
+                const draftOnLine = request.status === "proposed" && hasDraft(line);
                 return (
-                  <button
+                  <div
                     key={line.line_id}
-                    type="button"
-                    onClick={() => select(line.line_id)}
-                    className={`w-full rounded-xl border p-3 text-left transition ${
+                    className={`rounded-xl border transition ${
                       st.key === "conflict"
                         ? "border-conflict-line bg-conflict-bg"
                         : active
@@ -93,25 +92,49 @@ export function BookingSummary({ request, step, select, userId, save }: Props) {
                           : "border-line-soft bg-page hover:border-input"
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="truncate font-semibold text-ink">{idx + 1}. {line.label}</span>
-                      <span className={`shrink-0 text-[11px] font-semibold ${st.tone}`}>{st.label}</span>
-                    </div>
-                    {merged.length > 0 ? (
-                      <div className="mt-1.5 space-y-1 text-xs">
-                        {merged.map((m) => (
-                          <div key={`${m.person.person_id}-${m.start_date}`} className="flex items-center justify-between gap-2">
-                            <span className="truncate text-ink-soft">{m.person.full_name}</span>
-                            <span className="shrink-0 font-mono text-[11px] text-muted">{period(m)}</span>
-                          </div>
-                        ))}
+                    <div className="flex items-start justify-between gap-2 px-3 pt-3">
+                      <button
+                        type="button"
+                        onClick={() => select(line.line_id)}
+                        className="min-w-0 flex-1 text-left text-xs font-semibold text-ink hover:text-action"
+                      >
+                        <span className="block truncate">{idx + 1}. {line.label}</span>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className={`text-[11px] font-semibold ${st.tone}`}>{st.label}</span>
+                        {draftOnLine && (
+                          <button
+                            type="button"
+                            onClick={() => save(`/lines/${line.line_id}/unstage`, {}, `Draft selection removed for ${line.label}.`)}
+                            className="rounded px-1.5 py-0.5 text-[11px] font-medium text-muted transition hover:bg-conflict-bg hover:text-conflict"
+                            title={`Remove draft for ${line.label}`}
+                          >
+                            Remove
+                          </button>
+                        )}
                       </div>
-                    ) : (
-                      <p className="mt-1 text-[11px] text-muted">
-                        {line.missing_fields.length ? `Missing: ${line.missing_fields.join(", ")}` : "Select a team or person on the left."}
-                      </p>
-                    )}
-                  </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => select(line.line_id)}
+                      className="block w-full px-3 pt-1.5 pb-3 text-left"
+                    >
+                      {merged.length > 0 ? (
+                        <div className="space-y-1 text-xs">
+                          {merged.map((m) => (
+                            <div key={`${m.person.person_id}-${m.start_date}`} className="flex items-center justify-between gap-2">
+                              <span className="truncate text-ink-soft">{m.person.full_name}</span>
+                              <span className="shrink-0 font-mono text-[11px] text-muted">{period(m)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-muted">
+                          {line.missing_fields.length ? `Missing: ${line.missing_fields.join(", ")}` : "Select a team or person on the left."}
+                        </p>
+                      )}
+                    </button>
+                  </div>
                 );
               })}
             </div>

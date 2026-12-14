@@ -27,8 +27,7 @@ export function Matching({
   const multiple = line.headcount !== 1;
   const complete = !line.missing_fields.length;
   const [remote, setRemote] = useState(false);
-  // Single-seat defaults directly to the unified 1-click candidate list; multi-seat defaults to Compare teams!
-  const [mode, setMode] = useState<"teams" | "manual">(conflict || !multiple ? "manual" : "teams");
+  const [mode, setMode] = useState<"teams" | "manual">(conflict ? "manual" : "teams");
   const [selectedPerson, setSelectedPerson] = useState<number>();
 
   // Load or trigger team options (also supplies Mistral's pick highlight for single-seat candidates!)
@@ -75,7 +74,7 @@ export function Matching({
     setOptError("");
   }
 
-  const lookup: TeamLookup | undefined = mode === "manual" && multiple && !conflict && selectedPerson !== undefined
+  const lookup: TeamLookup | undefined = mode === "manual" && !conflict && selectedPerson !== undefined
     ? { personId: selectedPerson, showTeams: () => setMode("teams") }
     : undefined;
 
@@ -87,9 +86,15 @@ export function Matching({
     ? topOption?.evidence?.find((e) => e.person_id === singlePickId)?.quote ?? topOption?.rationale
     : undefined;
 
-  const selectedPersonIds = new Set(
-    line.assignments.filter((a) => a.status === "proposed" || a.status === "confirmed").map((a) => a.person.person_id),
+  const draftPersonIds = new Set(
+    line.assignments.filter((a) => a.status === "proposed").map((a) => a.person.person_id),
   );
+  const confirmedPersonIds = new Set(
+    line.assignments.filter((a) => a.status === "confirmed").map((a) => a.person.person_id),
+  );
+  const unstageLine = hasDraft(line)
+    ? () => save(`/lines/${line.line_id}/unstage`, {}, `Draft selection removed for ${line.label}.`)
+    : undefined;
   const nextNeed = hasDraft(line) ? nextOpenLine(request, line.line_id) : undefined;
   const empty = data && !data.issue && !data.generating && !data.options.length;
   const available = !!data?.options.length;
@@ -129,12 +134,9 @@ export function Matching({
               size="sm"
               value={mode}
               onChange={(val) => { setMode(val); if (val === "teams") setSelectedPerson(undefined); }}
-              options={multiple ? [
+              options={[
                 { value: "teams", label: available ? `Compare teams (${data.options.length})` : "Compare teams" },
                 { value: "manual", label: "Pick manually" },
-              ] : [
-                { value: "manual", label: "Pick person" },
-                { value: "teams", label: available ? `Schedules (${data.options.length})` : "Schedules" },
               ]}
             />
           </div>
@@ -168,7 +170,9 @@ export function Matching({
             readOnly={awaitingInfo}
             pickPersonId={singlePickId}
             pickQuote={singlePickQuote}
-            selectedPersonIds={selectedPersonIds}
+            draftPersonIds={draftPersonIds}
+            confirmedPersonIds={confirmedPersonIds}
+            onUnstage={unstageLine}
           />
 
           {/* Team Comparison Gantt (or bridge below a searched person on multi-seat!) */}
@@ -229,6 +233,7 @@ export function Matching({
                     busy={busy}
                     remote={remote}
                     save={awaitingInfo ? undefined : save}
+                    onUnstage={awaitingInfo ? undefined : unstageLine}
                   />
                 </>
               )}

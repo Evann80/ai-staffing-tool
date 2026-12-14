@@ -100,6 +100,30 @@ def draft_staffing_options(
         return s.StaffingOptions(proposal_id=pid, **payload)
 
 
+@router.post("/lines/{line_id}/unstage")
+def unstage_line(
+    tasks: BackgroundTasks, line_id: int, user_id: UserId
+) -> s.RequestStatusChange:
+    """Clear unconfirmed draft assignments on one need without touching confirmed bookings.
+
+    Args:
+        tasks: Refresh previews for newly open needs after clearing the draft.
+        line_id: Need whose draft selection should be removed.
+        user_id: Staffing manager discarding the draft.
+
+    Returns:
+        The request id and its updated status (proposed, confirmed, ready_to_staff or needs_info).
+
+    Raises:
+        HTTPException: If access is denied, the line is missing or no draft exists on that line.
+    """
+    with db.connect() as conn:
+        access.require_role(conn, user_id, "staffing_manager")
+        result = decisions.unstage_line(conn, line_id, user_id)
+        suggestions.schedule(conn, tasks, result)
+        return result
+
+
 @router.post("/requests/{request_id}/question-draft")
 def draft_question(request_id: int, user_id: UserId) -> s.DraftText:
     """Draft a clarification question from the missing fields on each line.
@@ -144,8 +168,25 @@ def ask_question(request_id: int, body: s.TextIn, user_id: UserId) -> s.RequestS
     """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "staffing_manager")
-        if flow.lock_request(conn, request_id) not in {"needs_info", "ready_to_staff", "submitted"}:
-            raise HTTPException(409, "Only unstaffed requests can be sent for clarification.")
+        status = flow.lock_request(conn, request_id)
+        if status not in {"needs_info", "ready_to_staff", "submitted"}:
+            has_confirmed = (
+                conn.execute(
+                    """SELECT 1 FROM assignments a
+                       JOIN request_lines l USING (line_id)
+                       WHERE l.request_id=%s AND a.status='confirmed' LIMIT 1""",
+                    (request_id,),
+                ).fetchone()
+                is not None
+            )
+            if status != "proposed" or has_confirmed:
+                raise HTTPException(409, "Only unstaffed requests can be sent for clarification.")
+            conn.execute(
+                """DELETE FROM assignments
+                   WHERE status='proposed'
+                     AND line_id IN (SELECT line_id FROM request_lines WHERE request_id=%s)""",
+                (request_id,),
+            )
         if not body.text.strip():
             raise HTTPException(422, "Please enter a question.")
         conn.execute(
