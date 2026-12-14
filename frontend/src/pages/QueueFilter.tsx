@@ -23,10 +23,10 @@ function FilterIcon({ lead }: { lead: boolean }) {
 
 export function QueueFilter({ kind, values, options, onToggle }: Props) {
   const lead = kind === "lead";
-  const label = lead ? "Account lead" : "Region";
-  const all = lead ? "All account leads" : "All regions";
+  const label = lead ? "Owner" : "Region";
+  const all = lead ? "All owners" : "All regions";
   const names = options.filter((item) => values.has(item.value)).map((item) => item.label);
-  const selected = values.size > 1 ? `${values.size} ${lead ? "account leads" : "regions"}` : names[0] ?? all;
+  const selected = values.size > 1 ? `${values.size} ${lead ? "owners" : "regions"}` : names[0] ?? all;
   return (
     <SearchMenu label={label} placeholder={all} options={options} value={values} onSelect={onToggle}
       title={values.size > 1 ? `${selected} · ${names.join(", ")}` : selected} avatars={lead}

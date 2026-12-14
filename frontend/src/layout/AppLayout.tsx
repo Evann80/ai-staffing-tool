@@ -7,7 +7,6 @@ type Navigation = {
   today: string;
   setOpenCount: (count: number) => void;
   setRequestLead: (user?: User) => void;
-  switchLead: HeaderProps["onLeadChange"];
 };
 
 export function useNavigation() {
@@ -28,7 +27,7 @@ export default function AppLayout(props: HeaderProps) {
     <div className="min-h-screen">
       <Header {...props} openCount={openCount} requestLead={requestLead} />
       <main className={`mx-auto w-[92%] pb-14 ${onRequest ? "max-w-[1300px] pt-4 sm:pt-6 lg:w-[94%]" : "max-w-[1140px] pt-7 sm:w-[90%] sm:pt-10"}`}>
-        <Outlet context={{ setOpenCount, setRequestLead, switchLead: props.onLeadChange, today: props.meta.today }} />
+        <Outlet context={{ setOpenCount, setRequestLead, today: props.meta.today }} />
       </main>
     </div>
   );

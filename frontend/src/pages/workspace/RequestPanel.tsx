@@ -102,7 +102,7 @@ function Question({ request, userId, save }: PanelProps) {
   if (!editing) {
     return (
       <button className={request.status === "needs_info" && !request.pending_question ? "btn btn-primary w-full" : "btn btn-secondary w-full text-action"} onClick={() => { setEditing(true); setText(undefined); void draft.generate(); }}>
-        {request.pending_question ? "Send a follow-up" : "Ask account lead"}
+        {request.pending_question ? "Send a follow-up" : "Ask a question"}
       </button>
     );
   }
@@ -122,7 +122,7 @@ function Question({ request, userId, save }: PanelProps) {
       <button
         disabled={draft.loading || !question.trim()}
         className={primary + " mr-4"}
-        onClick={() => save(path + "/questions", { text: question.trim() }, "Question sent to the account lead.")}
+        onClick={() => save(path + "/questions", { text: question.trim() }, `Question sent to ${request.account_lead.full_name}.`)}
       >
         Send question
       </button>

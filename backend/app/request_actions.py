@@ -36,7 +36,7 @@ def require_customer(conn: Connection, user_id: int, role: str, customer_id: int
     if not row:
         raise HTTPException(404, "Customer not found.")
     if role == "account_lead" and row[0] != user_id:
-        raise HTTPException(403, "This customer belongs to another account lead.")
+        raise HTTPException(403, "You don’t have access to this customer.")
 
 
 def request_dates(

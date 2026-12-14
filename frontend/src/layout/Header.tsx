@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router";
-import type { DemoRole } from "../roles";
+import { demoDestination, type DemoRequest, type DemoRole } from "../roles";
 import { SearchMenu } from "../pages/SearchMenu";
 import type { Meta, User } from "../types";
 import { formatDate } from "./format";
@@ -17,8 +17,14 @@ export type HeaderProps = {
 const tones = { account_lead: "peach", staffing_manager: "lilac", leadership: "green" } as const;
 
 export default function Header({ meta, roles, current, onLeadChange, openCount, requestLead }: HeaderProps) {
-  const { pathname, search } = useLocation();
+  const { pathname, search, state } = useLocation();
   const requestId = pathname.match(/^\/(?:requests|queue)\/(\d+)\/?$/)?.[1];
+  const request: DemoRequest | undefined = requestId ? {
+    id: requestId,
+    ownerId: current.id === "account_lead" ? current.user?.user_id : requestLead?.user_id,
+    source: current.id,
+    search,
+  } : current.id === "leadership" ? state?.request : undefined;
   const back = pathname === current.home ? current.home : current.home + search;
   return (
     <header className="border-b border-line bg-surface">
@@ -37,14 +43,13 @@ export default function Header({ meta, roles, current, onLeadChange, openCount, 
           DEMO
         </span>
         <nav aria-label="View as" className="grid w-full grid-cols-3 gap-0.5 rounded-xl bg-page p-1 text-[13px] sm:flex lg:w-auto">
-          {roles.map(({ id, label, user, accounts, home }) => {
-            if (!user) return null;
+          {roles.map((role) => {
+            const { id, label, accounts } = role;
+            const { person, to, requestId: targetId } = demoDestination(role, current.id, request);
+            if (!person) return null;
             const selected = id === current.id;
             const lead = id === "account_lead";
-            const person = lead && requestLead ? requestLead : user;
-            const follow = requestId && !selected && (id === "staffing_manager" || (lead && requestLead));
-            const to = follow ? home + "/" + requestId : home;
-            const title = follow ? `View request #${requestId} as ${person.full_name}` : person.full_name;
+            const title = targetId ? `View request #${targetId} as ${person.full_name}` : person.full_name;
             const style = "flex min-h-9 min-w-0 items-center gap-2 px-2 max-sm:text-center";
             const identity = (
               <>
@@ -57,11 +62,11 @@ export default function Header({ meta, roles, current, onLeadChange, openCount, 
             );
             return (
               <div key={id} className={`flex min-w-0 items-center justify-center rounded-lg sm:px-0.5 ${selected ? "bg-surface font-semibold shadow-sm ring-1 ring-line" : "text-muted hover:text-action"}`}>
-                {lead && follow ? (
+                {lead && targetId ? (
                   <button type="button" className={style} title={title} onClick={() => onLeadChange(person.user_id, to)}>{identity}</button>
                 ) : (
                   <Link to={to} title={title} aria-current={selected ? "page" : undefined} className={style}
-                    state={id === "leadership" && requestId ? { fromRequest: pathname + search } : undefined}>{identity}</Link>
+                    state={id === "leadership" && requestId ? { request } : undefined}>{identity}</Link>
                 )}
                 {lead && accounts.length > 1 && (
                   <SearchMenu label="Account lead" placeholder="Switch account lead" value={String(person.user_id)}

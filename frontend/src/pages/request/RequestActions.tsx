@@ -85,7 +85,7 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
           </details>
         ))}
         <label className={label}>
-          Reply to staffing
+          Your reply
           <textarea dir="auto" className={`${input} bg-white py-2 text-sm`} rows={2} placeholder="Add a note (optional)"
             value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
@@ -108,7 +108,7 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
           </>
         ) : (
           <label className="block">
-            <span className="sr-only">Reply to staffing</span>
+            <span className="sr-only">Your reply</span>
             <textarea dir="auto" className="field w-full resize-none rounded-xl px-3 py-2.5" rows={3}
               placeholder="Write a message…" value={note} onChange={(e) => setNote(e.target.value)} />
             {incomplete && <span className="mt-1 block text-xs text-muted">You can reply now and complete the details later.</span>}
@@ -269,7 +269,7 @@ export function ChangePlan({ userId, request, onDone, onClose }: Props & { onDon
                 <>
                   The plan returns to <strong className="font-semibold text-proposed">Proposed</strong> for review.
                   Current bookings stay in place.{" "}
-                  <strong className="font-semibold">You can’t edit the plan again until the staffing manager confirms it.</strong>
+                  <strong className="font-semibold">You can’t edit the plan again until the revised bookings are confirmed.</strong>
                 </>
               ) : "Only unstaffed needs change. You can still edit the plan after confirming."}
             </p>

@@ -12,6 +12,22 @@ type RoleConfig = {
 
 export type DemoRole = RoleConfig & { accounts: User[]; user?: User };
 
+export type DemoRequest = { id: string; ownerId?: number; source: Role; search: string };
+
+/** Only the demo header follows a request across roles, including a visit to reporting. */
+export function demoDestination(role: DemoRole, current: Role, request?: DemoRequest) {
+  const owner = role.id === "account_lead" && request
+    ? role.accounts.find((account) => account.user_id === request.ownerId)
+    : undefined;
+  const follow = request && role.id !== current && (role.id === "staffing_manager" || !!owner);
+  const search = role.id === request?.source ? request.search : "";
+  return {
+    person: owner ?? role.user,
+    to: follow ? `${role.home}/${request.id}${search}` : role.home,
+    requestId: follow ? request.id : undefined,
+  };
+}
+
 export const ROLES: RoleConfig[] = [
   {
     id: "account_lead",

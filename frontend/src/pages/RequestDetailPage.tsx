@@ -21,18 +21,16 @@ export default function RequestDetailPage({ userId }: Props) {
 function StaffingNote({ request }: { request: RequestDetail }) {
   const { status, conflicts, staffing, pending_question } = request;
   if (status === "cancelled" || pending_question || (status === "confirmed" && staffing.state === "fully_staffed")) return null;
-  let next = "The staffing manager can now compare teams.";
-  if (status === "needs_info") next = request.lines.some((line) => !line.missing_fields.length)
-    ? "Staffing can preview teams for complete needs."
-    : "Complete the missing details to start matching.";
+  let next = "Your request is in the staffing queue. No further action is needed.";
+  if (status === "needs_info") next = "Complete the missing details before a team can be proposed.";
   if (status === "proposed") {
     const remaining = request.confirmation_coverage?.remaining_fte_days;
-    next = conflicts.length ? "Staffing needs to resolve conflicts before booking."
-      : remaining === 0 ? "This proposal covers all needs. Staffing still needs to confirm it."
+    next = conflicts.length ? "Scheduling conflicts must be resolved before booking."
+      : remaining === 0 ? "This proposal covers all needs. Bookings are awaiting confirmation."
       : remaining ? `If confirmed, this proposal leaves ${remaining} FTE-days open.`
-      : "Staffing needs to review the proposal before booking.";
+      : "The proposal is awaiting review before booking.";
   }
-  if (status === "confirmed") next = "Staffing can review the remaining gaps.";
+  if (status === "confirmed") next = "Some work is still open. See the uncovered dates below.";
   return <p className="border-t border-line pt-4 text-sm text-ink-soft">{next}</p>;
 }
 

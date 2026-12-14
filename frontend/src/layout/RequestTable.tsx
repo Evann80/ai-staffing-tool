@@ -195,7 +195,7 @@ export default function RequestTable({ requests, manager = false, regions = [], 
         <thead>
           <tr>
             <th scope="col" className={manager ? "w-[23%]" : "w-[32%]"}>{manager ? "Request" : "Project"}</th>
-            {manager && <th scope="col" className="w-[15%]">Account lead</th>}
+            {manager && <th scope="col" className="w-[15%]">Owner</th>}
             {manager && <th scope="col" className="w-[15%]">Region & need</th>}
             <th scope="col" aria-sort={manager ? (latest ? "descending" : "ascending") : undefined}>
               {manager ? (
@@ -229,7 +229,7 @@ export default function RequestTable({ requests, manager = false, regions = [], 
                 </th>
                 {manager && (
                   <td>
-                    <span className="text-muted lg:hidden">Account lead · </span>
+                    <span className="text-muted lg:hidden">Owner · </span>
                     {row.account_lead.full_name}
                   </td>
                 )}

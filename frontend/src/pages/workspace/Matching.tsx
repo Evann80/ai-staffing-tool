@@ -77,7 +77,7 @@ function Options({ userId, save, line, remote, readOnly, browse, lookup, clearPr
               {data?.issue === "failed" && "Automatic matching stopped. "}
               {data?.generating && "Suggestions are taking longer than expected. "}
               {empty && !remote && !line.remote_ok ? "Include remote candidates to widen the search, or check a person’s skills and availability by name."
-                : empty ? "Check individual skills and availability, or review the requirements with the account lead."
+                : empty ? "Check individual skills and availability, or review the requirements."
                 : readOnly ? "You can still check candidates while you wait."
                 : "Compare schedules based on the required skills and availability. You can also look up a person by name."}
             </p>
@@ -172,7 +172,7 @@ export function Matching({ region, awaitingInfo, conflict, clearPeriod, ...optio
         </div>
       )}
       {!complete ? (
-        <p className="surface p-5 text-sm text-muted">Ask the account lead for the missing details to see teams for this need.</p>
+        <p className="surface p-5 text-sm text-muted">Team suggestions will be available once the missing details are provided.</p>
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
@@ -196,7 +196,7 @@ export function Matching({ region, awaitingInfo, conflict, clearPeriod, ...optio
               </button>
             )}
           </div>
-          {awaitingInfo && <p className="text-sm text-needs-info">Preview only. You can propose a team once the account lead clarifies this request.</p>}
+          {awaitingInfo && <p className="text-sm text-needs-info">Preview only. You can propose a team once the missing details are confirmed.</p>}
           {/* Switching methods keeps a reviewed schedule. Changing remote permission invalidates it. */}
           <FindPerson {...options} visible={people} remote={remote} conflict={conflict} clearPeriod={clearPeriod}
             showTeams={showTeams} selected={selected} setSelected={setSelected} />

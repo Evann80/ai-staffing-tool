@@ -44,9 +44,7 @@ function overview(counts: QueueCounts, manager: boolean) {
   if (!counts.all) return "Describe the team you need to get started.";
   if (!counts.open) return "You have no open requests.";
   if (counts.needs_info) return `${counts.needs_info} ${counts.needs_info === 1 ? "request needs" : "requests need"} more information.`;
-  return counts.open === 1
-    ? "One request is with the staffing team. No replies needed."
-    : `${counts.open} requests are with the staffing team. No replies needed.`;
+  return `${counts.open} open ${counts.open === 1 ? "request" : "requests"}. No replies needed.`;
 }
 
 type FiltersProps = {
@@ -162,7 +160,7 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
               <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
                 <circle cx="8" cy="8" r="5.8" /><path d="m12.5 12.5 5.2 5.2" />
               </svg>
-              <input type="search" aria-label="Search this queue by request, customer or lead" placeholder="Name or request #…"
+              <input type="search" aria-label="Search this queue by request, customer or owner" placeholder="Name or request #…"
                 className="min-w-0 flex-1 text-ink focus-visible:outline-none" value={query} onChange={(e) => update("q", e.target.value)} />
             </label>
             <QueueFilter kind="region" values={selectedRegions} onToggle={(value) => update("region", value)}

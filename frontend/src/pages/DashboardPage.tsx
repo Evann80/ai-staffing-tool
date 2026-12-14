@@ -1,4 +1,3 @@
-import { Link, useLocation } from "react-router";
 import type { PeopleStaffed, ValuePerFte, UnfilledDemand, Kpis } from "../types";
 import { countLabel, formatDate } from "../layout/format";
 import LoadError from "../layout/LoadError";
@@ -128,8 +127,6 @@ type Props = {
 };
 
 export default function DashboardPage({ userId, today, period, setPeriod }: Props) {
-  const previous = useLocation().state?.fromRequest;
-  const requestId = previous?.match(/^\/(?:queue|requests)\/(\d+)/)?.[1];
   const currentMonth = today.slice(0, 7) + "-01";
   const { asOf, month } = period ?? { asOf: today, month: currentMonth };
   // The value month is independent. The API derives the demand month from as_of.
@@ -138,9 +135,6 @@ export default function DashboardPage({ userId, today, period, setPeriod }: Prop
 
   return (
     <div className="flex flex-col gap-5">
-      {requestId && (
-        <Link to={previous} className="self-start text-sm text-muted hover:text-action">← Back to request #{requestId}</Link>
-      )}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="page-title">Staffing overview</h1>

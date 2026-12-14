@@ -33,7 +33,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const [saveError, setSaveError] = useState<{ message: string; optionLine?: number }>();
   const [notice, setNotice] = useState("");
 
-  const { setRequestLead, switchLead } = useNavigation();
+  const { setRequestLead } = useNavigation();
   useEffect(() => {
     setRequestLead(request?.account_lead);
     return () => setRequestLead(undefined);
@@ -127,15 +127,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
           {saveError && <Failure error={saveError.message} />}
           {saving && <p role="status">Saving…</p>}
           {notice && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-confirmed-bg px-4 py-3 text-sm text-confirmed">
-              <p role="status">{notice}</p>
-              {(request.pending_question || request.status === "confirmed") && (
-                <button className="font-semibold underline underline-offset-2" onClick={() =>
-                  switchLead(request.account_lead.user_id, `/requests/${requestId}`)}>
-                  {request.pending_question ? "Reply as" : "View as"} {request.account_lead.full_name} →
-                </button>
-              )}
-            </div>
+            <p role="status" className="rounded-xl bg-confirmed-bg px-4 py-3 text-sm text-confirmed">{notice}</p>
           )}
           {step !== "review" && request.status === "proposed" && (
             <button className="text-action-link self-start lg:hidden" onClick={() => select("review")}>Review proposal →</button>
