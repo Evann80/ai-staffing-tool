@@ -251,7 +251,9 @@ class Duration(Output):
     )
     unit: CalendarUnit = Field(description="Unit stated by the user, including calendar months.")
 
-    def whole_units(self, source: str, *, start_quote: str | None = None) -> int | None:
+    def whole_units(
+        self, source: str, *, start_quote: str | None = None, start: date | None = None
+    ) -> int | None:
         """Only whole, supported units can be applied to a calendar date."""
         if not self.amount or self.amount <= 0 or not self.amount.is_integer():
             return None
@@ -259,7 +261,13 @@ class Duration(Output):
             return None
         # A longer citation can include the verified start. Its digits are not the count.
         quantity = self.quote
-        if start_quote and source.count(start_quote) == 1:
+        if start and start_quote == quantity:
+            # A single excerpt can name both a period and its first day. Keep its words
+            # and any count that does not belong to the verified date.
+            quantity = NUMERIC_DATE.sub("", quantity, count=1)
+            for part in (start.year, start.day):
+                quantity = re.sub(rf"(?<!\d)0?{part}(?!\d)", "", quantity, count=1)
+        elif start_quote and source.count(start_quote) == 1:
             quantity = quantity.replace(start_quote, "", 1)
         # A citation of just the unit can omit its attached number.
         if self.quote.isalpha() and source.count(self.quote) == 1:

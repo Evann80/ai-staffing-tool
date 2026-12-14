@@ -225,7 +225,7 @@ def _draft(
         start_quote = (
             start_date.after_today.quote if isinstance(start_date, AfterToday) else start_date.quote
         )
-    count = duration.whole_units(source, start_quote=start_quote) if duration else None
+    count = duration.whole_units(source, start_quote=start_quote, start=start) if duration else None
     mismatch = None
     if start and duration and count:
         calculated = duration_end(start, count, duration.unit)
@@ -373,7 +373,7 @@ def _changed_period(
     if isinstance(change, NewDuration):
         length = change.total_duration
         start_quote = first.quote if start and isinstance(first, DateMention) else None
-        count = length.whole_units(source, start_quote=start_quote)
+        count = length.whole_units(source, start_quote=start_quote, start=start)
         if not start or count is None:
             raise HTTPException(
                 422, "Specify a start and the total duration in days, weeks or months."

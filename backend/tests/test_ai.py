@@ -423,6 +423,24 @@ def test_duration_cannot_also_anchor_the_end_to_today(conn, post):
 
 
 @pytest.mark.parametrize(
+    ("phrase", "expected"),
+    [("the week of February 8, 2027", date(2027, 2, 12)), ("2 weeks from February 8, 2027", None)],
+)
+def test_shared_date_and_duration_evidence_keeps_the_unit(conn, post, phrase, expected):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    text = DELIVERY.replace("from 1 March to 30 April", phrase)
+    line = need(
+        source_quote=text,
+        start_date=mention(phrase, 2, 8),
+        end_date=None,
+        duration={"quote": phrase, "amount": 1, "unit": "weeks"},
+    )
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert (draft.start_date, draft.end_date) == (date(2027, 2, 8), expected)
+
+
+@pytest.mark.parametrize(
     ("reference", "length", "start", "end"),
     [
         ({"anchor": "next_monday", "quote": "next Monday"}, TWO_WEEKS, "2026-12-14", "2026-12-25"),
