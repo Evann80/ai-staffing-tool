@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useNavigation } from "../layout/AppLayout";
 import { Sunrise } from "../layout/icons";
@@ -84,13 +84,57 @@ function ManagerFilters({ counts, queue, onSelect }: FiltersProps) {
 }
 
 function LeadFilters({ counts, queue, onSelect }: FiltersProps) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const itemsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const readyRef = useRef(false);
+  const [bar, setBar] = useState({ left: 0, width: 0, ready: false });
+
+  const measure = useCallback(() => {
+    const active = itemsRef.current.get(queue);
+    if (!active) return;
+    setBar({ left: active.offsetLeft, width: active.offsetWidth, ready: readyRef.current });
+    readyRef.current = true;
+  }, [queue]);
+
+  useLayoutEffect(() => {
+    measure();
+  }, [measure, counts]);
+
+  useEffect(() => {
+    const el = trackRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => measure());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [measure]);
+
   return (
-    <div role="group" aria-label="Filter requests" className="flex flex-wrap gap-x-6 border-b border-line">
+    <div ref={trackRef} role="group" aria-label="Filter requests" className="relative flex flex-wrap gap-x-6 border-b border-line">
       {leadFilters.map(({ id, label }) => (
-        <button key={id} type="button" aria-pressed={id === queue} onClick={() => onSelect(id)} className="filter">
+        <button
+          key={id}
+          ref={(node) => {
+            if (node) itemsRef.current.set(id, node);
+            else itemsRef.current.delete(id);
+          }}
+          type="button"
+          aria-pressed={id === queue}
+          onClick={() => onSelect(id)}
+          className="filter"
+        >
           {label} <span className="font-mono text-xs">{counts[id]}</span>
         </button>
       ))}
+      <span
+        aria-hidden="true"
+        className="st-tab-indicator bg-action"
+        style={{
+          width: bar.width,
+          transform: `translateX(${bar.left}px)`,
+          opacity: bar.width > 0 ? 1 : 0,
+          transition: bar.ready ? undefined : "none",
+        }}
+      />
     </div>
   );
 }
@@ -116,7 +160,7 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
   const { setOpenCount } = useNavigation();
   const query = params.get("q") ?? "";
   const counts = (list.data ?? list.previous)?.counts;
-  const rows = list.loading || list.error ? undefined : list.data?.requests;
+  const rows = list.error ? undefined : (list.data ?? list.previous)?.requests;
   const baseVisible = manager && rows ? visibleRequests(rows, selectedRegions, selectedLeads, latest, query) : rows;
   // Surface conflicts at the top for Staffing Managers so urgent issues never get buried!
   const visible = manager && baseVisible
@@ -197,29 +241,33 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
       )}
 
       {regions.error && <LoadError message={regions.error} retry={regions.retry} />}
-      {list.loading && <p role="status" className="text-sm text-muted">Loading requests…</p>}
+      {list.loading && !visible && <p role="status" className="text-sm text-muted">Loading requests…</p>}
       {list.error && <LoadError message={list.error} retry={list.retry} />}
 
-      {visible && (visible.length === 0 ? (
-        <div role="status" className="surface px-6 py-12 text-center text-sm text-muted">
-          {refined ? (
+      {visible && (
+        <div className={`flex flex-col gap-5 transition-opacity duration-150 ${list.loading ? "opacity-60" : "opacity-100"}`}>
+          {visible.length === 0 ? (
+            <div role="status" className="surface px-6 py-12 text-center text-sm text-muted">
+              {refined ? (
+                <>
+                  <p>No requests match these filters in this queue.</p>
+                  <button type="button" className="text-action-link mt-2 text-xs"
+                    onClick={() => setParams(selected ? { queue } : {}, { replace: true })}>Clear filters</button>
+                </>
+              ) : queue === "all" ? "No requests yet. Create a new request to get started." : "No requests in this view."}
+            </div>
+          ) : manager ? (
             <>
-              <p>No requests match these filters in this queue.</p>
-              <button type="button" className="text-action-link mt-2 text-xs"
-                onClick={() => setParams(selected ? { queue } : {}, { replace: true })}>Clear filters</button>
+              <RequestTable requests={visible} manager regions={regions.data ?? []} today={today} latest={latest} toggleStart={toggleStart} />
+              {queue === "open" && !!counts?.open_seats && (
+                <button type="button" className="text-action-link self-start text-xs" onClick={() => update("queue", "open_seats")}>
+                  View confirmed requests with open seats →
+                </button>
+              )}
             </>
-          ) : queue === "all" ? "No requests yet. Create a new request to get started." : "No requests in this view."}
+          ) : <LeadRequests requests={visible} today={today} />}
         </div>
-      ) : manager ? (
-        <>
-          <RequestTable requests={visible} manager regions={regions.data ?? []} today={today} latest={latest} toggleStart={toggleStart} />
-          {queue === "open" && !!counts?.open_seats && (
-            <button type="button" className="text-action-link self-start text-xs" onClick={() => update("queue", "open_seats")}>
-              View confirmed requests with open seats →
-            </button>
-          )}
-        </>
-      ) : <LeadRequests requests={visible} today={today} />)}
+      )}
     </div>
   );
 }

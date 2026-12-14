@@ -53,6 +53,10 @@
 }
 
 @layer base {
+  html {
+    scrollbar-gutter: stable;
+  }
+
   body {
     @apply bg-page font-sans text-[14px] leading-normal text-ink antialiased tabular-nums;
   }
@@ -230,8 +234,18 @@
   }
 
   .filter {
-    @apply flex items-center gap-2 border-b-2 border-transparent py-3 text-sm font-medium whitespace-nowrap text-muted hover:text-ink;
-    @apply aria-pressed:border-action aria-pressed:font-semibold aria-pressed:text-action;
+    @apply relative flex items-center gap-2 py-3 text-sm font-semibold whitespace-nowrap text-muted hover:text-ink;
+    @apply aria-pressed:text-action;
+  }
+  .st-tab-indicator {
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    height: 2px;
+    border-radius: 9999px;
+    pointer-events: none;
+    transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), width 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+    will-change: transform, width;
   }
 
   .request-table {
