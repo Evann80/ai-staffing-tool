@@ -5,7 +5,7 @@ figure. No tool returns a person, so the assistant cannot disclose who is staffe
 """
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 
@@ -18,6 +18,7 @@ from app.ai.client import Arguments, Tool, ToolError, ToolRun, tool_loop
 from app.api import schemas as s
 
 MAX_TREND_MONTHS = 6
+TOP_ENTRIES = 10
 ASK = """
 You are the reporting assistant of the leadership dashboard of an AI services team.
 You answer questions about aggregated staffing KPIs, in French or in English.
@@ -31,10 +32,10 @@ What the figures mean:
 - Unfilled demand: FTE asked for in a month that no confirmed assignment covers.
 
 Context gives the day ("as_of"), the contract value month ("value_month") and the
-unfilled demand month ("demand_month") the dashboard shows now. "months" lists the
-calendar months you may ask about, each with its first day: take every month argument
-from that list. A day argument is as_of, unless the question names another day.
-"regions" lists the valid region codes.
+unfilled demand month ("demand_month") the dashboard shows now. "months" lists every
+month of the reporting calendar, each with its first day: take every month argument
+from that list, and say that a month outside it is not in the calendar. A day argument
+is as_of, unless the question names another day. "regions" lists the valid region codes.
 
 Choose the tools the question needs. "Utilized", "saturated", "busy" or "staffed"
 refer to people staffed and allocation_pct, read on the as_of day unless the question
@@ -45,6 +46,11 @@ get_monthly_trend to compare months. A follow-up question keeps the period and t
 region of the previous turns unless it names another. Say which day or month each
 figure refers to. The name of a skill, a customer or a region is a proper noun: copy
 each "label" as returned and never translate it.
+
+Unfilled demand by customer or by skill lists the ten largest entries. A name missing
+from them may be outside the top ten or unknown: say that you cannot give its figure,
+never that it is zero. Lines without dates or volume cannot be placed in a month: their
+count covers all months and all regions, so never add it up or attach it to a region.
 
 The tools only return aggregates by region, customer, contract, skill or month. This
 view never identifies staff. When the question is about a named or individual person,
@@ -290,8 +296,8 @@ def unfilled_demand(conn: Connection, ref: Reference, args: Demand) -> dict:
         args: Month, optional region and grouping.
 
     Returns:
-        The total for the regions kept, at most ten entries and the two figures the
-        dashboard counts apart.
+        The total for the regions kept, at most ten entries and whether more exist.
+        Without a region, also the two company-wide figures the dashboard counts apart.
 
     Raises:
         ToolError: If the month or the region is unknown.
@@ -302,17 +308,22 @@ def unfilled_demand(conn: Connection, ref: Reference, args: Demand) -> dict:
     if args.group_by == "region":
         entries = [(region.name, region.fte) for region in kept]
     else:
-        entries = kpis.unfilled_by(conn, month, args.group_by, code)
-    return {
+        # One more than shown, to tell the model when the list was cut.
+        entries = kpis.unfilled_by(conn, month, args.group_by, code, TOP_ENTRIES + 1)
+    result = {
         "month": month.isoformat(),
         "label": f"{month:%B %Y}",
         "region": ref.regions[code] if code else "All regions",
         "group_by": args.group_by,
         "total_fte": _fte(sum(region.fte for region in kept)),
-        "entries": [{"label": label, "fte": _fte(fte)} for label, fte in entries],
-        "fte_without_region": _fte(report.fte_without_region),
-        "lines_without_volume": report.lines_without_volume,
+        "entries": [{"label": label, "fte": _fte(fte)} for label, fte in entries[:TOP_ENTRIES]],
+        "more_entries_not_shown": len(entries) > TOP_ENTRIES,
     }
+    if code is None:
+        # Company-wide figures: under a region filter they would read as regional.
+        result["fte_without_region"] = _fte(report.fte_without_region)
+        result["incomplete_lines_any_month"] = report.lines_without_volume
+    return result
 
 
 def monthly_trend(conn: Connection, ref: Reference, args: Trend) -> dict:
@@ -343,23 +354,19 @@ def monthly_trend(conn: Connection, ref: Reference, args: Trend) -> dict:
     for month in months:
         value = kpis.value_per_fte(conn, month, code)
         report = kpis.demand(conn, month)
-        rows.append(
-            {
-                "month": month.isoformat(),
-                "label": f"{month:%B %Y}",
-                "eur_per_fte": None if value.eur_per_fte is None else round(value.eur_per_fte),
-                "avg_fte": _fte(value.avg_fte),
-                "unfilled_fte": _fte(
-                    sum(
-                        region.fte
-                        for region in report.by_region
-                        if code in (None, region.region_code)
-                    )
-                ),
-                # Kept beside the regional total, as in the unfilled demand of one month.
-                "fte_without_region": _fte(report.fte_without_region),
-            }
-        )
+        row = {
+            "month": month.isoformat(),
+            "label": f"{month:%B %Y}",
+            "eur_per_fte": None if value.eur_per_fte is None else round(value.eur_per_fte),
+            "avg_fte": _fte(value.avg_fte),
+            "unfilled_fte": _fte(
+                sum(region.fte for region in report.by_region if code in (None, region.region_code))
+            ),
+        }
+        if code is None:
+            # Kept beside the regional total, as in the unfilled demand of one month.
+            row["fte_without_region"] = _fte(report.fte_without_region)
+        rows.append(row)
     return {"region": ref.regions[code] if code else "All regions", "months": rows}
 
 
@@ -414,24 +421,18 @@ def tools(conn: Connection, ref: Reference) -> list[Tool]:
     ]
 
 
-def _months(ref: Reference, day: date) -> list[dict]:
-    """List the months the model may pick from, around the day the dashboard shows.
+def _months(ref: Reference) -> list[dict]:
+    """List every month of the calendar, so that the model copies a date and computes none.
 
     Args:
         ref: Bounds of the calendar.
-        day: Reference day of the dashboard.
 
     Returns:
-        Six months before to twelve months after, inside the calendar, each with its
-        first day and its English name.
+        Each month with its first day and its English name, in order.
     """
-    month = day.replace(day=1)
-    for _ in range(6):
-        month = (month - timedelta(days=1)).replace(day=1)
-    months = []
-    for _ in range(19):
-        if ref.first_day <= month <= ref.last_day:
-            months.append({"month": month.isoformat(), "label": f"{month:%B %Y}"})
+    months, month = [], ref.first_day.replace(day=1)
+    while month <= ref.last_day:
+        months.append({"month": month.isoformat(), "label": f"{month:%B %Y}"})
         month = kpis.following_month(month)
     return months
 
@@ -487,7 +488,7 @@ def ask_kpis(conn: Connection, body: s.LeadershipAskIn) -> s.LeadershipAskOut:
         "as_of": body.as_of.isoformat(),
         "value_month": body.month.replace(day=1).isoformat(),
         "demand_month": kpis.following_month(body.as_of).isoformat(),
-        "months": _months(ref, body.as_of),
+        "months": _months(ref),
         "regions": [{"region_code": code, "name": name} for code, name in regions.items()],
     }
     answer = tool_loop("leadership_ask", None, ASK, context, body.messages, tools(conn, ref))

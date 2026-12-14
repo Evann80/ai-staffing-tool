@@ -37,6 +37,8 @@ MESSAGE_CHARS = 1000
 # 0.5 s, then 0.75 s and so on, for about 6 s, or for as long as a Retry-After header
 # asks. The conversation's deadline still applies.
 LOOP_RETRIES = RetryConfig("backoff", BackoffStrategy(500, 2000, 1.5, 6000, jitter_ms=0), False)
+# Sent with the results of the last round, so that the model wraps up instead of asking again.
+LAST_ROUND = "No tool call is left. Answer now and say what you could not check."
 # Environment variable and default model of each task. Other tasks use the intake model.
 MODELS = {
     "staffing_options": ("MISTRAL_RECOMMEND_MODEL", "mistral-small-2603"),
@@ -71,7 +73,8 @@ State only facts returned by a tool in this conversation or given in the context
 the tools again when the question needs figures you do not have. Quote figures exactly
 as returned. You may compare two figures, but never add, subtract, average or estimate
 them, and never calculate a date. When a tool returns an error, correct the arguments
-or say what is unavailable.
+or say what is unavailable. When no tool call is left, answer in sentences with the
+results you have and say what you could not check. Never answer with tool arguments.
 
 Answer in the language of the question, in plain sentences. Never use Markdown:
 no asterisks, no bullet points, no headings. Write a day like 11 December 2026, a
@@ -528,6 +531,8 @@ async def _converse(key: str, model: str, chat: list, tools: list[Tool], usage: 
                     result, run = _execute(by_name, call)
                     if run:
                         usage.runs.append(run)
+                if round_number == MAX_TOOL_ROUNDS - 1:
+                    result = {**result, "notice": LAST_ROUND}
                 chat.append(
                     {
                         "role": "tool",

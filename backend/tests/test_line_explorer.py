@@ -219,7 +219,9 @@ def test_near_misses_meet_every_level_but_are_not_free_every_day(conn):
     everywhere = simulations.near_misses(conn, line, include_remote=True)["near_misses"]
     assert len(everywhere) == 5  # Never more than five people.
     reasons = {period["why"] for person in everywhere for period in person["unavailable"]}
-    assert {"public holiday", "on leave", "works part-time, below the requested FTE"} <= reasons
+    assert {"public holiday", "on leave"} <= reasons
+    # Someone with no day at the requested FTE is unavailable, not a near miss.
+    assert all(person["free_days"] > 0 for person in everywhere)
 
 
 def test_a_person_free_at_exactly_the_requested_fte_is_not_reported_as_blocked(conn):
@@ -383,12 +385,19 @@ def test_explore_answers_from_simulations_and_changes_nothing(database, mistral)
     assert context["request"]["title"] == SANDMOOR
     assert context["request"]["original_message"] == request.raw_text
     assert (context["line"]["region"], context["line"]["remote_allowed"]) == ("DACH", False)
-    assert context["current"]["best_coverage_pct"] == 25
+    assert context["line"]["line_id"] == line.line_id
+    # Nobody is confirmed on the need, although the solver could cover a quarter of it.
+    assert context["line"]["booked"] == {
+        "state": "not_staffed",
+        "coverage_pct": 0,
+        "uncovered": [{"from": "2027-02-08", "to": "2027-03-05", "missing_fte": 2.0}],
+    }
+    assert context["feasible_today"]["best_coverage_pct"] == 25
     remote, shifted, no_shift, other_line = tool_results(mistral)
     # Code compares each simulation with today's 25 %: the model never subtracts.
     assert (remote["best_coverage_pct"], remote["coverage_change_points"]) == (100, 75)
     assert (shifted["new_start_date"], shifted["best_coverage_pct"]) == ("2027-02-22", 0)
-    assert (shifted["coverage_today_pct"], shifted["coverage_change_points"]) == (25, -25)
+    assert (shifted["feasible_today_pct"], shifted["coverage_change_points"]) == (25, -25)
     assert no_shift["error"] == other_line["error"] == "Invalid arguments."
     # Only the audit row is written, tied to the request that owns the line.
     assert business_state(database) == before

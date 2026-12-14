@@ -14,9 +14,8 @@ from app import concessions, matching
 from app.api import schemas as s
 from app.request_dates import contract_warning
 
+# A part-timer under the line's rate has no free day at all and is never a near miss.
 UNAVAILABLE = {
-    # Nothing is booked, but the person's own capacity is under the line's rate.
-    "free": "works part-time, below the requested FTE",
     "booked": "booked on other work",
     "partly_booked": "partly booked on other work",
     "leave": "on leave",
@@ -75,7 +74,7 @@ def best_coverage(options: list[s.StaffingOption]) -> int:
     return max((option.coverage_pct for option in options), default=0)
 
 
-def _periods(uncovered: list[s.UncoveredPeriod]) -> list[dict]:
+def periods(uncovered: list[s.UncoveredPeriod]) -> list[dict]:
     """Describe the periods a team leaves open.
 
     Args:
@@ -109,7 +108,7 @@ def _teams(conn: Connection, options: list[s.StaffingOption]) -> dict:
                 "title": option.title,
                 "coverage_pct": option.coverage_pct,
                 "short_fte_days": option.short_days,
-                "uncovered": _periods(option.uncovered),
+                "uncovered": periods(option.uncovered),
                 "assignments": [
                     {
                         "name": a.full_name,
@@ -208,7 +207,7 @@ def _variant(variant: s.ConcessionVariant, people: dict[int, dict]) -> dict:
         "covered_fte_days": variant.covered_fte_days,
         "demand_fte_days": variant.demand_fte_days,
         "coverage_pct": coverage_pct(variant.covered_fte_days, variant.demand_fte_days),
-        "uncovered": _periods(variant.uncovered),
+        "uncovered": periods(variant.uncovered),
     }
     if variant.kind == "split":
         roles = [

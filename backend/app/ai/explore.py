@@ -16,8 +16,10 @@ from app.api import schemas as s
 
 EXPLORE = """
 You help a staffing manager weigh the options on one staffing need that is hard to
-fill. Context describes the request, the need ("line") and what the staffing solver
-finds today under the line's own dates, levels and region ("current").
+fill. Context describes the request and the need ("line"). "booked" says how much of
+the need confirmed assignments cover today. "feasible_today" is the best the staffing
+solver could build today under the line's own dates, levels and region: it is a
+possibility, not a booking.
 
 Each tool runs the solver with one constraint relaxed and changes nothing:
 - simulate_remote lifts the region requirement.
@@ -32,21 +34,30 @@ best or the safest one, without naming them, run simulate_remote, simulate_conce
 and simulate_date_shift before answering. Unless the question names a shift, try only
 two: 2 weeks later and 2 weeks earlier. You have eight simulations per question.
 
+Each simulation starts from the need as it stands and relaxes one constraint only. Two
+levers cannot be combined: when asked for a joint scenario, say that it cannot be
+simulated here and give each result on its own, without moving people or figures from
+one result to another. The tools only work on this need ("line_id"): when asked about
+another need, run nothing and say that this panel covers this need only.
+
 Compare the options on coverage first. Each simulation returns the best coverage it
-reaches ("best_coverage_pct") and its change against today in percentage points
-("coverage_change_points"): positive is a gain, zero brings nothing, negative is
-worse. Mention every option that ran, with its coverage and the periods it leaves
+reaches ("best_coverage_pct") and its change against what is feasible today, in
+percentage points ("coverage_change_points"): positive is a gain, zero brings nothing,
+negative is worse. Mention every option that ran, with its coverage and the periods it leaves
 uncovered. Then say what each one costs the customer: remote work, moved dates and a
 date outside the contract ("exceeds_contract"), a lower level or a shared seat, and
-handovers. Name the people an option brings in and say in a few words why they fit
+handovers. For a concession, always say whether it can be sent to the account lead now
+and, when it cannot, why. Name the people an option brings in and say in a few words why they fit
 the work, using only what their biography states. Say plainly when a lever brings
 nothing. When asked about near misses, name every person returned with the one
 constraint each misses.
 
-Your recommendation is advice. The manager decides and nothing is applied: never say
-that something was changed, booked or sent. Changing dates or levels is the account
-lead's decision. When asked to draft a note for the account lead, write a short message
-the manager can send, with the options and their figures.
+Your recommendation is advice. Nothing is applied from this panel: never say that
+something was changed, booked or sent. When asked to book, replace or send, say that
+the manager does it in the staffing workspace, by choosing and confirming a team. Only
+a change of dates or levels needs the account lead's decision. When asked to draft a
+note for the account lead, write a short message the manager can send, with the
+options and their figures.
 
 Write coverage with its sign, like 75% coverage. Answer in at most 170 words: one or
 two sentences per option, then your recommendation.
@@ -73,17 +84,17 @@ class NearMisses(Arguments):
 
 
 def _compared(result: dict, baseline: int) -> dict:
-    """Add the comparison with today's coverage, so that the model never subtracts.
+    """Add the comparison with what is feasible today, so that the model never subtracts.
 
     Args:
         result: Simulation that reports its best coverage.
         baseline: Best coverage percentage under the line's own constraints.
 
     Returns:
-        The same result, starting with today's coverage and the signed change in points.
+        The same result, starting with that baseline and the signed change in points.
     """
     change = result["best_coverage_pct"] - baseline
-    return {"coverage_today_pct": baseline, "coverage_change_points": change, **result}
+    return {"feasible_today_pct": baseline, "coverage_change_points": change, **result}
 
 
 def tools(
@@ -131,8 +142,8 @@ def tools(
         Tool(
             "inspect_near_misses",
             "Up to five people a single constraint keeps off this need: either they "
-            "meet every mandatory level but are not free every day, or they are free "
-            "every day and one mandatory skill is one level short.",
+            "meet every mandatory level and are free on some days but not all, or they "
+            "are free every day and one mandatory skill is one level short.",
             NearMisses,
             lambda args: simulations.near_misses(conn, line, args.include_remote),
         ),
@@ -168,6 +179,7 @@ def _context(conn: Connection, request: s.RequestDetail, line: s.RequestLine, no
             else None,
         },
         "line": {
+            "line_id": line.line_id,
             "label": line.label,
             "headcount": line.headcount,
             "fte": line.fte,
@@ -194,6 +206,14 @@ def _context(conn: Connection, request: s.RequestDetail, line: s.RequestLine, no
                 }
                 for a in line.assignments
             ],
+            # What is really staffed: only confirmed assignments count.
+            "booked": {
+                "state": line.staffing.state,
+                "coverage_pct": simulations.coverage_pct(
+                    line.staffing.covered_fte_days, line.staffing.demand_fte_days
+                ),
+                "uncovered": simulations.periods(line.uncovered),
+            },
             "conflicts": [
                 {
                     "name": conflict.person.full_name,
@@ -205,7 +225,7 @@ def _context(conn: Connection, request: s.RequestDetail, line: s.RequestLine, no
                 if conflict.assignment_id in booked
             ],
         },
-        "current": now,
+        "feasible_today": now,
     }
 
 

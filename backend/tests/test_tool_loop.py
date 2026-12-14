@@ -129,6 +129,9 @@ def test_tools_are_disabled_after_four_rounds(mistral, audit, run, tools):
     assert [sent(mistral, i)["tool_choice"] for i in range(5)] == ["auto"] * 4 + ["none"]
     assert run.call_count == 4
     assert audited(audit)[4:] == (500, 50, 4, True)
+    # Only the results of the last round tell the model to wrap up.
+    notices = ["notice" in result for result in tool_results(mistral)]
+    assert notices == [False, False, False, True]
 
 
 def test_a_model_that_never_answers_is_stopped_and_audited(mistral, audit, run, tools):

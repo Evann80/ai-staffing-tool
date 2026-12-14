@@ -502,10 +502,11 @@ def near_misses(
 ) -> list[NearMiss]:
     """List the people a single constraint keeps off the line.
 
-    Two cases count. Someone who meets every mandatory level but is not free on every
-    working day. Or someone free on every working day whose only shortfall is one
-    mandatory skill, recorded exactly one level under the requirement. An unrecorded
-    skill never counts, as for a lowered level.
+    Two cases count. Someone who meets every mandatory level and is free on some
+    working days but not all: a person with no free day at the requested FTE is not
+    near. Or someone free on every working day whose only shortfall is one mandatory
+    skill, recorded exactly one level under the requirement. An unrecorded skill never
+    counts, as for a lowered level.
 
     Args:
         conn: Open database connection.
@@ -528,7 +529,7 @@ def near_misses(
         one_below = (
             len(short) == 1 and short[0].level >= 1 and short[0].level == short[0].min_level - 1
         )
-        if not short and not every_day:
+        if not short and 0 < candidate.free_days < candidate.total_days:
             blocked = [
                 segment
                 for segment in candidate.availability

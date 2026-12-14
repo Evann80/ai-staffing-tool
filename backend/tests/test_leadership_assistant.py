@@ -162,6 +162,9 @@ def test_unfilled_demand_reads_the_view_by_region_customer_and_skill(conn, ref):
     dach = unfilled_demand(conn, ref, Demand(month=JANUARY, region_code="DACH"))
     assert dach["total_fte"] == expected["DACH"]
     assert dach["entries"] == [{"label": "DACH", "fte": expected["DACH"]}]
+    # Company-wide counts would read as regional under a region filter: they are left out.
+    assert (report["fte_without_region"], report["incomplete_lines_any_month"]) == (0, 1)
+    assert "fte_without_region" not in dach and "incomplete_lines_any_month" not in dach
 
     customers = unfilled_demand(conn, ref, Demand(month=JANUARY, group_by="customer"))
     sizes = [entry["fte"] for entry in customers["entries"]]
@@ -170,9 +173,21 @@ def test_unfilled_demand_reads_the_view_by_region_customer_and_skill(conn, ref):
     # A line has one customer, so the complete ranking adds up to the regional total.
     ranking = kpis.unfilled_by(conn, JANUARY, "customer", limit=1000)
     assert float(sum(fte for _, fte in ranking)) == pytest.approx(total)
+    # The model is told when the ten entries are not the whole ranking.
+    assert len(ranking) > 10 and customers["more_entries_not_shown"] is True
+    assert report["more_entries_not_shown"] is dach["more_entries_not_shown"] is False
 
     skills = unfilled_demand(conn, ref, Demand(month=JANUARY, region_code="DACH", group_by="skill"))
     assert skills["total_fte"] == expected["DACH"] and 0 < len(skills["entries"]) <= 10
+
+
+def test_the_model_may_ask_about_every_month_of_the_calendar(ref):
+    months = leadership._months(ref)
+    assert (months[0], months[-1]) == (
+        {"month": "2025-01-01", "label": "January 2025"},
+        {"month": "2028-12-01", "label": "December 2028"},
+    )
+    assert len(months) == 48
 
 
 def test_a_line_with_two_mandatory_skills_counts_under_both(conn, ref):
