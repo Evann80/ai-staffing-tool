@@ -16,16 +16,18 @@ uv sync --locked
 uv run --locked python -m app.seed --today 2026-12-11
 ```
 
-For language features, put a Mistral API key in `MISTRAL_API_KEY` in the root `.env` before starting the API. Only the server reads it. Analysis, free-text plan changes and automatic profile comparisons send the relevant fictional data to Mistral and may incur costs. Without a key, enter the lines and changes manually. The manager still gets calculated teams automatically. The same matching, approval and reporting rules apply.
+For language features, put a Mistral API key in `MISTRAL_API_KEY` in the root `.env` before starting the API. Only the server reads it. Analysis, free-text plan changes, automatic profile comparisons and the two assistants send the relevant fictional data to Mistral and may incur costs. Without a key, enter the lines and changes manually. The manager still gets calculated teams automatically and a fixed clarification question. The two assistants answer `503`, and no screen depends on them. The same matching, approval and reporting rules apply.
 
 | Task | Default model | Environment variable |
 | --- | --- | --- |
-| Request analysis | `mistral-medium-2604` | `MISTRAL_INTAKE_MODEL` |
+| Request analysis and clarification questions | `mistral-medium-2604` | `MISTRAL_INTAKE_MODEL` |
 | Free-text plan changes | `mistral-medium-2604` | `MISTRAL_PLAN_MODEL` |
-| Profile comparisons | `mistral-small-2603` | `MISTRAL_RECOMMEND_MODEL` |
+| Profile comparisons, including the replacement for a conflict | `mistral-small-2603` | `MISTRAL_RECOMMEND_MODEL` |
 | Advice on a need nobody can staff | `mistral-medium-2604` | `MISTRAL_CONCESSION_MODEL` |
+| Questions about the KPIs | `mistral-medium-2604` | `MISTRAL_LEADERSHIP_MODEL` |
+| Trade-offs on a need that is hard to staff | `mistral-medium-2604` | `MISTRAL_EXPLORE_MODEL` |
 
-Use versioned model IDs for each override.
+Use versioned model IDs for each override. The last two defaults come from [a live evaluation](backend/evals/assistants.py) run on three models on 14 December 2026. `mistral-medium-2604` chose the right tools and quoted exact figures in every conversation, in about three seconds for a KPI question and four for a trade-off. `mistral-small-2603` was faster but read the wrong day and stated a figure that no tool had returned. `mistral-large-4-0` compares trade-offs in more depth, about one second slower and at twice the length.
 
 Start each process in a separate terminal from the repository root.
 
@@ -75,7 +77,7 @@ Check for two people at **0.6 FTE each** in France, with **Forecasting** and **F
 
 > Retrasa el proyecto dos semanas sin cambiar la duración.
 
-Review the new dates, 15 to 26 March. Staffstral accepts multilingual briefs and changes. The model writes project titles, line labels and recommendation rationales in English so that colleagues can review the same plan. The interface, catalog, clarification prompts and warnings also use English. Original messages, user edits and verbatim excerpts retain their language.
+Review the new dates, 15 to 26 March. Staffstral accepts multilingual briefs and changes. The model writes project titles, line labels and recommendation rationales in English so that colleagues can review the same plan. The interface, catalog and warnings also use English. The question a manager sends back to the account lead is drafted in the language of the original request. Original messages, user edits and verbatim excerpts retain their language.
 
 ### How multilingual input works
 
@@ -103,6 +105,10 @@ Scheduling supports whole calendar units. An imprecise day, a fractional month o
 - **Matching.** Parameterised SQL finds skills and existing commitments. Python scores eligible people on skill levels (50 points), available capacity (40) and region (10). It builds up to three distinct teams day by day, allows partial seats and merges consecutive allocations. This is a per-line heuristic. It does not optimise across every request or minimise handovers globally.
 - **Experience.** Mistral sees the brief and short biographies for the feasible teams. It can select an existing option and supply exact excerpts. The server verifies the option, membership and quotations. The manager judges relevance. There is no embedding index. The model cannot discover people outside these options. Set `MISTRAL_RECOMMEND_MODEL=mistral-large-4-0` to try the larger model.
 - **Concessions.** When nobody can contribute to a complete, unstaffed line, Python computes up to three changes to the need that would make it staffable. One kind lowers a mandatory skill by one level: the skill stays mandatory and a level of 1 is never lowered, so an unrecorded skill cannot qualify. The other kind shares a single full-time seat between two half-time roles: every mandatory skill keeps its level and goes to the person of a pair who holds it best, both people must be free at half time on every working day, and the way of sharing that most pairs agree on is kept. These alternatives arrive with the team preview, with Mistral's advice attached. Mistral reads the profiles behind each alternative, picks one or none, quotes the profiles, says what stays unverified and drafts a point to settle with the customer. The server checks the key and every quotation, requires a quotation from each of the two people of a split, and keeps the computed alternatives usable without the model. The staffing manager sends one alternative and the customer's account lead accepts it or declines it with a reason. A declined alternative stays listed but is not recommended again. Acceptance changes the need and reserves nobody: a level is lowered, or the line becomes two half-time lines with the same total volume. The server refuses it if the request changed or the projected people are no longer available. The account lead can restore the original need while nobody is assigned. A pending proposal follows the request version, so any later change to the request withdraws it, including work on another need.
+- **Questions to the account lead.** Python lists what each line is missing and, for a complete line, what blocks staffing: coverage today, open periods and qualified people in other regions. Mistral only words these facts as a short question in the language of the request. Without a key, on a timeout or after an unusable answer, the manager gets the fixed sentence built from the missing fields.
+- **Trade-offs on one need.** `POST /lines/{line_id}/explore` lets a staffing manager ask how to staff a hard line. Mistral chooses among four simulations and compares their results: other regions, dates moved by one to four weeks, one skill level lowered or a seat shared, and the people a single constraint keeps away. Each simulation is the matching code run on a read-only snapshot for the line in the URL. Nothing is saved. Python decides which shortcuts the answer may offer, from the coverage each simulation reached.
+- **Questions about the KPIs.** `POST /kpis/ask` lets leadership and staffing managers question the figures of the dashboard. Mistral chooses among five functions that read the same SQL views, by region, customer, mandatory skill or month. No function returns a person, so a question about an individual is declined. Dates and region codes are checked against the calendar and the reference tables before any query.
+- **Bounds of a tool conversation.** [One short loop](backend/app/ai/client.py) on Chat Completions serves both assistants, with nothing stored at Mistral: the browser resends the conversation. A question allows at most four rounds of tool calls and eight calls, within 25 seconds. The last six messages are kept, each cut to 1,000 characters. Invalid arguments go back to the model as an error instead of failing the request. A transient error from Mistral is retried for a few seconds inside the same deadline. Each conversation writes one audit row with its model, latency, tokens and number of tool calls.
 - **Approval.** Proposals capture the request version. A manager can approve partial coverage. Request status and covered FTE-days are independent. Editing only unstaffed lines keeps the request confirmed and listed under **Open seats**. Editing a booked line sends the revised team back for review. Previous bookings remain in force until confirmation locks the proposed people and checks conflicts again. Events record who applied each change.
 - **Reporting.** SQL views calculate staffed people, prorated contract value per staffed FTE and next month's unmet demand. Reports use weekdays and confirmed bookings. Scheduling also accounts for national holidays and individual leave. Selecting a date evaluates the current plan for that day. It does not reconstruct past versions of the plan.
 
@@ -114,7 +120,7 @@ Once the request is ready, the manager can use **Generate options** if matching 
 
 Another request can book someone without changing the current request. When a manager opens a saved team or proposes it, the server recomputes the options locally and compares the people, dates and FTE by option key. A change hides the old choices and prompts a fresh search. Final confirmation still checks conflicts under lock.
 
-When a revised plan creates conflicts, the same background task mechanism prepares a replacement for the first gap before any team recommendations. [The replacement search](backend/app/planning.py) runs once for all managers using skills, daily capacity and continuity, without a model call. Each manager can dismiss their own copy. Opening the request reads `GET /requests/{request_id}/conflict-fix`. Both reading and proposing recheck the conflict and the selected person's availability. **Retry search** runs a fresh search after failure, a lack of cover or a stale result. Proposing one fix prepares the next outstanding conflict. Only **Confirm staffing** changes bookings.
+When a revised plan creates conflicts, the same background task mechanism prepares a replacement for the first gap before any team recommendations. [The replacement search](backend/app/planning.py) runs once for all managers using skills, daily capacity and continuity. When at least two people can cover the whole gap, Mistral reads the biographies of up to four of them and picks one, with excerpts the server checks word for word. The model is asked before the request is locked and its pick is checked again under the lock. With a single eligible person, without a key or after an answer that does not check out, the calculated pick stands. Each manager can dismiss their own copy. Opening the request reads `GET /requests/{request_id}/conflict-fix`. Both reading and proposing recheck the conflict and the selected person's availability. **Retry search** runs a fresh search after failure, a lack of cover or a stale result. Proposing one fix prepares the next outstanding conflict. Only **Confirm staffing** changes bookings.
 
 ## Verification
 
@@ -128,6 +134,7 @@ With Postgres running, use the following commands from the repository root. Test
 The optional live checks use the seeded demo database and a configured key. They record audit metadata without creating staffing requests. Running both files makes **19 billable calls**.
 
 - [Orvane](backend/evals/orvane.py) covers two briefs and three plan changes. Check that moving delivery preserves its duration and leaves scoping unchanged.
+- [Assistants](backend/evals/assistants.py) holds eight conversations with the two assistants: two indicators in one question, a follow-up, a French question, three questions about individuals and a hard trade-off. It checks the tools called, their arguments and the exact figures quoted, in about **20 billable calls**. Set `MISTRAL_LEADERSHIP_MODEL` and `MISTRAL_EXPLORE_MODEL` to compare models. Run it on its own with `(cd backend && uv run --locked pytest -v -s evals/assistants.py)`.
 - [Multilingual](backend/evals/multilingual.py) covers one intake and one recommendation with French profile excerpts in each of seven input languages (English, French, Japanese, Arabic, Spanish, Brazilian Portuguese and Simplified Chinese).
 
 The tests compare staffing facts and check that citations appear verbatim in the source. The optional `eval` group includes Lingua to check the language of each generated title, line label and rationale independently. Use `-s` to inspect the text, especially short phrases that are hard to classify. The application uses prompt and schema instructions for English output. Language detection runs only in the evaluation suite.
@@ -143,7 +150,7 @@ Two opt-in sets exercise the same functions on inputs kept separate from the pro
 (cd backend && ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k test_date)
 ```
 
-Start with [the cross-role integration tests](backend/tests/test_api_contract.py), [matching examples](backend/tests/test_matching.py), [model validation tests](backend/tests/test_ai.py) and [hand-calculated metrics](backend/tests/test_reporting.py). After changing the API contract, regenerate the OpenAPI snapshot and frontend types.
+Start with [the cross-role integration tests](backend/tests/test_api_contract.py), [matching examples](backend/tests/test_matching.py), [model validation tests](backend/tests/test_ai.py) and [hand-calculated metrics](backend/tests/test_reporting.py). The assistants are covered by [the tool loop](backend/tests/test_tool_loop.py), [the KPI tools against the SQL views](backend/tests/test_leadership_assistant.py), [the read-only simulations](backend/tests/test_line_explorer.py) and [the fallbacks without Mistral](backend/tests/test_ai_fallbacks.py). After changing the API contract, regenerate the OpenAPI snapshot and frontend types.
 
 ```bash
 cd backend
