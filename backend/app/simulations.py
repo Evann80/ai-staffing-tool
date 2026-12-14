@@ -240,13 +240,16 @@ def concession_variants(conn: Connection, request: s.RequestDetail, line: s.Requ
         line: Complete line under review.
 
     Returns:
-        The variants that unlock coverage, the profiles they bring in and, when the
-        concession cannot be sent to the account lead right now, the reason why.
+        The variants that unlock coverage, without the one the account lead declined,
+        the profiles they bring in and, when no concession can be sent to the account
+        lead right now, the reason why.
     """
-    variants = concessions.variants(conn, line)
+    variants = concessions.undecided(line, concessions.variants(conn, line))
     people = profiles(conn, {a.person_id for v in variants for a in v.assignments})
     described = [_variant(variant, people) for variant in variants]
     blocker = concessions.blocker(conn, request, line)
+    if blocker is None and not variants:
+        blocker = "No concession adds coverage."
     return {
         "best_coverage_pct": max((v["coverage_pct"] for v in described), default=0),
         "variants": described,

@@ -532,7 +532,8 @@ def near_misses(
             blocked = [
                 segment
                 for segment in candidate.availability
-                if segment.free_fte < line.fte
+                # Both sides as floats: 0.3 < Decimal("0.3") is true in Python.
+                if segment.free_fte < float(line.fte)
                 and any(segment.start_date <= day <= segment.end_date for day in line.days)
             ]
             found.append(NearMiss(candidate, "partial_availability", blocked=blocked))

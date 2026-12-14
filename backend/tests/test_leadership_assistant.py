@@ -216,7 +216,9 @@ def test_monthly_trend_repeats_the_monthly_tools_for_at_most_six_months(conn, re
         month = date.fromisoformat(row["month"])
         value = contract_value_metrics(conn, ref, Month(month=month))
         assert (row["eur_per_fte"], row["avg_fte"]) == (value["eur_per_fte"], value["avg_fte"])
-        assert row["unfilled_fte"] == unfilled_demand(conn, ref, Demand(month=month))["total_fte"]
+        demand = unfilled_demand(conn, ref, Demand(month=month))
+        assert row["unfilled_fte"] == demand["total_fte"]
+        assert row["fte_without_region"] == demand["fte_without_region"]
 
     dach = monthly_trend(
         conn, ref, Trend(start_month=JANUARY, end_month=JANUARY, region_code="DACH")
@@ -278,7 +280,8 @@ def test_no_tool_returns_a_person(conn, ref):
             for group in ("region", "customer", "skill")
         ],
     ]
-    output = json.dumps(results)
+    # Without ensure_ascii, a name like Anaïs would be escaped and never found.
+    output = json.dumps(results, ensure_ascii=False)
     names = [name for (name,) in conn.execute("SELECT full_name FROM people")]
     assert len(names) > 400
     assert not [name for name in names if name in output]
@@ -289,7 +292,10 @@ def test_no_tool_returns_a_person(conn, ref):
     [
         ([], None),
         ([Day(as_of=TODAY), Month(month=date(2026, 12, 20))], None),
-        ([Demand(month=JANUARY)], (TODAY, JANUARY)),
+        # The demand card shows the month after as_of: January is already on screen.
+        ([Demand(month=JANUARY)], None),
+        ([Demand(month=DECEMBER)], (TODAY, DECEMBER)),
+        ([Demand(month=MARCH)], (TODAY, MARCH)),
         ([Snapshot(as_of=date(2027, 3, 8), region_code="FR")], (date(2027, 3, 8), DECEMBER)),
         ([Day(as_of=date(2027, 3, 8)), Month(month=date(2027, 3, 8))], (date(2027, 3, 8), MARCH)),
         ([Demand(month=JANUARY), Demand(month=MARCH)], None),
@@ -318,7 +324,8 @@ def test_only_leadership_and_staffing_managers_may_ask(conn):
 def test_ask_answers_from_tool_results_and_audits_the_conversation(database, mistral):
     requested = [
         ("get_utilization_by_region", {"as_of": "2026-12-11"}),
-        ("get_unfilled_demand", {"month": "2027-01-01", "group_by": "region"}),
+        # February, when the dashboard shows the demand of January.
+        ("get_unfilled_demand", {"month": "2027-02-01", "group_by": "region"}),
         ("get_headcount_snapshot", {"as_of": "2026-12-11", "region_code": "PARIS"}),
         ("get_staff_directory", {"city": "Paris"}),
     ]
@@ -332,10 +339,10 @@ def test_ask_answers_from_tool_results_and_audits_the_conversation(database, mis
             {"name": "get_utilization_by_region", "arguments": {"as_of": "2026-12-11"}},
             {
                 "name": "get_unfilled_demand",
-                "arguments": {"month": "2027-01-01", "region_code": None, "group_by": "region"},
+                "arguments": {"month": "2027-02-01", "region_code": None, "group_by": "region"},
             },
         ],
-        "suggested_period": {"as_of": "2026-12-11", "month": "2027-01-01"},
+        "suggested_period": {"as_of": "2026-12-11", "month": "2027-02-01"},
         "ai": {"model": "mistral-medium-2604", "latency_ms": response.json()["ai"]["latency_ms"]},
     }
     first = sent(mistral, 0)

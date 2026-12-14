@@ -23,7 +23,7 @@ from mistralai.client.utils.logger import NoOpLogger
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app import db
-from app.api.schemas import AiMeta, ChatMessage
+from app.api.schemas import AiMeta, ChatMessage, ToolUse
 
 TIMEOUT_SECONDS = 20
 # Bounds of one tool conversation, whatever the model asks for.
@@ -32,9 +32,10 @@ MAX_TOOL_ROUNDS = 4
 MAX_TOOL_CALLS = 8
 HISTORY_MESSAGES = 6
 MESSAGE_CHARS = 1000
-# A tool conversation makes up to five calls, so one transient 429 or 5xx from Mistral
-# would lose the whole answer. The SDK retries that call after 0.5 s, then 0.75 s and so
-# on, for at most 6 s, and the conversation's deadline still applies.
+# A tool conversation makes up to five calls, so one transient error from Mistral (429,
+# 500, 502, 503 or 504) would lose the whole answer. The SDK retries that call after
+# 0.5 s, then 0.75 s and so on, for about 6 s, or for as long as a Retry-After header
+# asks. The conversation's deadline still applies.
 LOOP_RETRIES = RetryConfig("backoff", BackoffStrategy(500, 2000, 1.5, 6000, jitter_ms=0), False)
 # Environment variable and default model of each task. Other tasks use the intake model.
 MODELS = {
@@ -131,6 +132,17 @@ class LoopAnswer:
     text: str
     runs: list[ToolRun]
     meta: AiMeta
+
+    def tools_used(self) -> list[ToolUse]:
+        """List the calls behind the answer, as the interface shows them under it.
+
+        Returns:
+            Name and validated arguments of each tool that ran, in order.
+        """
+        return [
+            ToolUse(name=run.name, arguments=run.arguments.model_dump(mode="json"))
+            for run in self.runs
+        ]
 
 
 @dataclass
@@ -231,7 +243,7 @@ def _answer(response: models.ChatCompletionResponse) -> str:
     content = choice.message.content
     if isinstance(content, list):
         content = "".join(part.text for part in content if isinstance(part, models.TextChunk))
-    if not isinstance(content, str) or not content:
+    if not isinstance(content, str) or not content.strip():
         raise ValueError("Missing completion text")
     return content
 
@@ -504,6 +516,9 @@ async def _converse(key: str, model: str, chat: list, tools: list[Tool], usage: 
             message = response.choices[0].message if response.choices else None
             if not message or not message.tool_calls:
                 return _answer(response)
+            if round_number == MAX_TOOL_ROUNDS:
+                # Tools were disabled for this call: what it still asks for is not run.
+                break
             chat.append(message)
             for call in message.tool_calls:
                 usage.tool_calls += 1

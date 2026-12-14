@@ -69,12 +69,7 @@ def _alternatives(conn: Connection, request: s.RequestDetail, line_id: int, advi
     line = next(line for line in request.lines if line.line_id == line_id)
     found = concessions.find(conn, request, line)
     # What the account lead just declined is not recommended again.
-    declined = (
-        line.concession.variant_id
-        if line.concession and line.concession.status == "declined"
-        else None
-    )
-    undecided = [variant for variant in found.variants if variant.variant_id != declined]
+    undecided = concessions.undecided(line, found.variants)
     if advise and undecided:
         try:
             found.advice = ai.advise(conn, request, line, undecided)
@@ -145,7 +140,7 @@ def schedule(
 
 
 def _prepare(request_id: int, version: int, line_id: int | None, ids: list[int]) -> None:
-    """Fill a shared preview without holding a transaction during inference.
+    """Fill a shared preview without a lock or a write transaction during inference.
 
     Args:
         request_id: Committed request.
@@ -448,7 +443,7 @@ def latest_fix(conn: Connection, request_id: int, user_id: int) -> FixPreview:
         return payload["issue"]
     if not fix_is_current(conn, request_id, payload):
         return "stale"
-    return s.ConflictFixDraft(proposal_id=pid, **{"ai": None, **payload})
+    return s.ConflictFixDraft(proposal_id=pid, **payload)
 
 
 def retry_fix(conn: Connection, request_id: int, user_id: int) -> s.ConflictFixDraft:
@@ -465,10 +460,12 @@ def retry_fix(conn: Connection, request_id: int, user_id: int) -> s.ConflictFixD
     Raises:
         HTTPException: If a search is pending or the conflict cannot be covered.
     """
-    # Ask Mistral only when no checked fix is waiting, and before locking the request.
+    # Ask Mistral only when no fix is waiting or being prepared, and before locking
+    # the request.
     with fix_snapshot() as peek:
-        waiting = isinstance(latest_fix(peek, request_id, user_id), s.ConflictFixDraft)
-    advice = None if waiting else _fix_advice(request_id, None)
+        seen = latest_fix(peek, request_id, user_id)
+    settled = isinstance(seen, s.ConflictFixDraft) or seen == "generating"
+    advice = None if settled else _fix_advice(request_id, None)
     # A queued retry would repeat the search if the first manager found no cover.
     flow.lock_request(conn, request_id, wait=False)
     with fix_snapshot() as snapshot:
@@ -500,4 +497,4 @@ def retry_fix(conn: Connection, request_id: int, user_id: int) -> s.ConflictFixD
         (request_id, user_id),
     )
     pid = flow.save(conn, request_id, user_id, "fix", payload, version)
-    return s.ConflictFixDraft(proposal_id=pid, **{"ai": None, **payload})
+    return s.ConflictFixDraft(proposal_id=pid, **payload)

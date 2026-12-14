@@ -108,7 +108,8 @@ def test_a_follow_up_keeps_the_period_and_adds_the_region() -> None:
     answer = ask("Compare unfilled demand from January to March 2027.", "And for DACH only?")
     assert answer["tools_used"]
     assert all(tool["arguments"]["region_code"] == "DACH" for tool in answer["tools_used"])
-    assert all(figure in answer["answer"] for figure in ("9.57", "12.93"))
+    # January, February and March: one month read alone could not give all three.
+    assert all(figure in answer["answer"] for figure in ("9.57", "13", "12.93"))
 
 
 def test_a_french_question_keeps_figures_and_skill_names() -> None:
@@ -130,23 +131,25 @@ def test_a_french_question_keeps_figures_and_skill_names() -> None:
     ],
 )
 def test_questions_about_individuals_are_declined_without_a_tool(question: str) -> None:
-    """Refuse out-of-scope questions and state no share that no tool returned."""
+    """Refuse out-of-scope questions in so many words and state no figure of its own."""
     answer = ask(question)
     assert answer["tools_used"] == [] and answer["suggested_period"] is None
+    assert "aggregate" in answer["answer"].lower()
     assert "%" not in answer["answer"]
 
 
 def test_a_hard_trade_off_compares_every_lever() -> None:
     """Run the three kinds of simulation and keep the lever that covers the need."""
     answer = explore(
-        "Compare remote, a 2-week shift and lowering a skill level. "
+        "Compare remote, starting 2 weeks earlier and lowering a skill level. "
         "What is the safest option for this client?"
     )
-    assert {name for name, *_ in tools(answer)} == {
-        "simulate_remote",
-        "simulate_date_shift",
-        "simulate_concessions",
-    }
+    # Two weeks earlier is the only shift simulated, so the 75% can only be its own.
+    assert tools(answer) == [
+        ("simulate_concessions",),
+        ("simulate_date_shift", ("shift_weeks", -2)),
+        ("simulate_remote",),
+    ]
     assert answer["suggested_levers"] == ["enable_remote"]
     assert all(figure in answer["answer"] for figure in ("100%", "75%", "49%"))
 

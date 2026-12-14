@@ -67,11 +67,11 @@ def template(request: s.RequestDetail) -> str:
 
 
 def _blockers(conn: psycopg.Connection, line: s.RequestLine) -> dict:
-    """Compute what keeps a complete, unstaffed line from being fully covered today.
+    """Compute what keeps a complete line nobody is confirmed on from being covered.
 
     Args:
         conn: Connection used by the staffing solver.
-        line: Complete line nobody is assigned to.
+        line: Complete line without a confirmed assignment.
 
     Returns:
         The line's demand, the best coverage its own constraints allow, the periods
@@ -113,12 +113,15 @@ def facts(conn: psycopg.Connection, request: s.RequestDetail) -> dict:
 
     Returns:
         The original message, the contract window and, for each line, its missing
-        fields, its blockers when it is complete and unstaffed, and its conflicts.
+        fields, its blockers when it is complete and nobody is confirmed on it, and
+        its conflicts.
     """
     lines = []
     for line in request.lines:
         entry: dict = {"label": line.label, "missing": line.missing_fields}
-        if not line.missing_fields and not line.assignments:
+        # A proposed team is dropped when the question is sent: only confirmed people count.
+        confirmed = any(a.status == "confirmed" for a in line.assignments)
+        if not line.missing_fields and not confirmed:
             entry.update(_blockers(conn, line))
         booked = {a.assignment_id for a in line.assignments}
         conflicts = [

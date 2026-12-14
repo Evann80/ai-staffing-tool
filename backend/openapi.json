@@ -3353,8 +3353,7 @@
         "required": [
           "proposal_id",
           "changes",
-          "rationale",
-          "ai"
+          "rationale"
         ],
         "title": "ConflictFixDraft",
         "description": "A proposed replacement for the first conflicting period of a request."

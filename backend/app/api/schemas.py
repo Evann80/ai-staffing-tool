@@ -895,7 +895,7 @@ class ConflictFixDraft(BaseModel):
     changes: list[ConflictFixChange]
     rationale: str
     ai: AiMeta | None = Field(
-        description="Set when Mistral chose between several eligible people."
+        default=None, description="Set when Mistral chose between several eligible people."
     )
     evidence: list[Evidence] = Field(
         default_factory=list, description="Profile excerpts behind that choice, checked by code."

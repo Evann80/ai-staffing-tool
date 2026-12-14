@@ -135,6 +135,26 @@ def blocker(conn: Connection, request: s.RequestDetail, line: s.RequestLine) -> 
     return None
 
 
+def undecided(
+    line: s.RequestLine, variants: list[s.ConcessionVariant]
+) -> list[s.ConcessionVariant]:
+    """Leave out the variant the account lead just declined, so it is not offered again.
+
+    Args:
+        line: Line with its latest concession, if any.
+        variants: Alternatives computed for that line.
+
+    Returns:
+        The alternatives the account lead has not refused.
+    """
+    declined = (
+        line.concession.variant_id
+        if line.concession and line.concession.status == "declined"
+        else None
+    )
+    return [variant for variant in variants if variant.variant_id != declined]
+
+
 def _lowered(conn: Connection, line: s.RequestLine) -> list[s.ConcessionVariant]:
     """Simulate each mandatory skill one level lower and keep those that unlock coverage.
 

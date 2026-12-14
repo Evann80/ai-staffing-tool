@@ -137,7 +137,9 @@ def test_a_model_that_never_answers_is_stopped_and_audited(mistral, audit, run, 
         ask(tools)
     assert error.value.status_code == 502
     assert mistral.await_count == 5
-    assert audited(audit)[4:] == (500, 50, 5, False)
+    # The fifth call had no tools to offer: what it still asks for is not run.
+    assert run.call_count == 4
+    assert audited(audit)[4:] == (500, 50, 4, False)
 
 
 @pytest.mark.parametrize(
@@ -272,6 +274,7 @@ def test_a_transient_upstream_error_is_retried_without_using_a_round(mistral, au
         (httpx2.Response(500, json={"message": "Down"}), 502, True),
         (text("Cut off", finish="length"), 502, False),
         (text(""), 502, False),
+        (text("   "), 502, False),
     ],
 )
 def test_failures_are_readable_and_audited(mistral, audit, tools, reply, status, retried):

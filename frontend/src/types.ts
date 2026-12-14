@@ -147,7 +147,7 @@ export type ConflictFixDraft = {
   proposal_id: number;
   changes: Array<ConflictFixChange>;
   rationale: string;
-  ai: AiMeta | null;
+  ai?: AiMeta | null;
   evidence?: Array<Evidence>;
 };
 

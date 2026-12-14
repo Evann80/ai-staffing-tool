@@ -183,6 +183,14 @@ def test_concession_simulation_reuses_the_concession_rules(conn):
     assert simulated["why_not"] == concessions.blocker(conn, request, line)
     assert simulated["why_not"] == "People are available under the current requirements."
 
+    # What the account lead declined is not simulated again.
+    # Only the two fields the rule reads are set.
+    declined = s.LineConcession.model_construct(variant_id=variant.variant_id, status="declined")
+    refused = line.model_copy(update={"concession": declined})
+    again = simulations.concession_variants(conn, request, refused)
+    assert again["variants"] == [] and again["best_coverage_pct"] == 0
+    assert again["can_be_sent_to_account_lead"] is False
+
 
 @pytest.mark.parametrize(
     ("covered", "demand", "expected"), [(0, 20, 0), (9.8, 20, 49), (19.95, 20, 99), (20, 20, 100)]
@@ -212,6 +220,27 @@ def test_near_misses_meet_every_level_but_are_not_free_every_day(conn):
     assert len(everywhere) == 5  # Never more than five people.
     reasons = {period["why"] for person in everywhere for period in person["unavailable"]}
     assert {"public holiday", "on leave", "works part-time, below the requested FTE"} <= reasons
+
+
+def test_a_person_free_at_exactly_the_requested_fte_is_not_reported_as_blocked(conn):
+    _, line = load(conn, SANDMOOR)
+    # 0.3 has no exact binary form: as a float against a Decimal it would look smaller.
+    conn.execute("UPDATE request_lines SET fte = 0.3 WHERE line_id = %s", (line.line_id,))
+    (anais,) = conn.execute(
+        """UPDATE people SET country_code = 'DE', capacity_fte = 0.3
+           WHERE full_name = 'Anaïs Nguyen' RETURNING person_id"""
+    ).fetchone()
+    conn.execute(
+        "INSERT INTO time_off(person_id, start_date, end_date) VALUES (%s, %s, %s)",
+        (anais, line.start_date, line.start_date),
+    )
+    _, line = load(conn, SANDMOOR)
+    found = simulations.near_misses(conn, line, include_remote=False)["near_misses"]
+    [described] = [person for person in found if person["name"] == "Anaïs Nguyen"]
+    assert (described["free_days"], described["days_not_free"]) == (19, 1)
+    assert described["unavailable"] == [
+        {"from": "2027-02-08", "to": "2027-02-08", "why": "on leave"}
+    ]
 
 
 def test_one_level_below_counts_only_for_a_recorded_skill_and_a_free_person(conn):

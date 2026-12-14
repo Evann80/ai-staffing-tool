@@ -32,8 +32,9 @@ What the figures mean:
 
 Context gives the day ("as_of"), the contract value month ("value_month") and the
 unfilled demand month ("demand_month") the dashboard shows now. "months" lists the
-calendar months you may ask about, each with its first day: take every tool date from
-that list or from those three values. "regions" lists the valid region codes.
+calendar months you may ask about, each with its first day: take every month argument
+from that list. A day argument is as_of, unless the question names another day.
+"regions" lists the valid region codes.
 
 Choose the tools the question needs. "Utilized", "saturated", "busy" or "staffed"
 refer to people staffed and allocation_pct, read on the as_of day unless the question
@@ -341,7 +342,7 @@ def monthly_trend(conn: Connection, ref: Reference, args: Trend) -> dict:
     rows = []
     for month in months:
         value = kpis.value_per_fte(conn, month, code)
-        regions = kpis.demand(conn, month).by_region
+        report = kpis.demand(conn, month)
         rows.append(
             {
                 "month": month.isoformat(),
@@ -349,8 +350,14 @@ def monthly_trend(conn: Connection, ref: Reference, args: Trend) -> dict:
                 "eur_per_fte": None if value.eur_per_fte is None else round(value.eur_per_fte),
                 "avg_fte": _fte(value.avg_fte),
                 "unfilled_fte": _fte(
-                    sum(region.fte for region in regions if code in (None, region.region_code))
+                    sum(
+                        region.fte
+                        for region in report.by_region
+                        if code in (None, region.region_code)
+                    )
                 ),
+                # Kept beside the regional total, as in the unfilled demand of one month.
+                "fte_without_region": _fte(report.fte_without_region),
             }
         )
     return {"region": ref.regions[code] if code else "All regions", "months": rows}
@@ -438,19 +445,23 @@ def _suggested_period(body: s.LeadershipAskIn, runs: list[ToolRun]) -> s.Suggest
 
     Returns:
         The single day and the single month the tools read, each defaulting to the one
-        shown. None when both match the dashboard or the tools read several of either.
+        shown. None when the dashboard already shows them or the tools read several of
+        either.
     """
-    shown = (body.as_of, body.month.replace(day=1))
-    days = {run.arguments.as_of for run in runs if isinstance(run.arguments, Snapshot | Day)}
-    months = {
-        run.arguments.month.replace(day=1)
-        for run in runs
-        if isinstance(run.arguments, Month | Demand)
-    }
-    if len(days) > 1 or len(months) > 1 or any(isinstance(r.arguments, Trend) for r in runs):
+    read = [run.arguments for run in runs]
+    days = {item.as_of for item in read if isinstance(item, Snapshot | Day)}
+    values = {item.month.replace(day=1) for item in read if isinstance(item, Month)}
+    demands = {item.month.replace(day=1) for item in read if isinstance(item, Demand)}
+    months = values | demands
+    if len(days) > 1 or len(months) > 1 or any(isinstance(item, Trend) for item in read):
         return None
-    period = (days.pop() if days else shown[0], months.pop() if months else shown[1])
-    return None if period == shown else s.SuggestedPeriod(as_of=period[0], month=period[1])
+    # The demand card shows the month after as_of, not the contract value month.
+    shown_value, shown_demand = body.month.replace(day=1), kpis.following_month(body.as_of)
+    if days <= {body.as_of} and values <= {shown_value} and demands <= {shown_demand}:
+        return None
+    return s.SuggestedPeriod(
+        as_of=days.pop() if days else body.as_of, month=months.pop() if months else shown_value
+    )
 
 
 def ask_kpis(conn: Connection, body: s.LeadershipAskIn) -> s.LeadershipAskOut:
@@ -482,10 +493,7 @@ def ask_kpis(conn: Connection, body: s.LeadershipAskIn) -> s.LeadershipAskOut:
     answer = tool_loop("leadership_ask", None, ASK, context, body.messages, tools(conn, ref))
     return s.LeadershipAskOut(
         answer=answer.text,
-        tools_used=[
-            s.ToolUse(name=run.name, arguments=run.arguments.model_dump(mode="json"))
-            for run in answer.runs
-        ],
+        tools_used=answer.tools_used(),
         suggested_period=_suggested_period(body, answer.runs),
         ai=answer.meta,
     )

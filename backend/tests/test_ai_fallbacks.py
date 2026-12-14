@@ -3,15 +3,16 @@
 import json
 from collections.abc import Callable
 from dataclasses import replace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock
 
 import httpx2
 import pytest
 from fake_mistral import sent, text
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from psycopg import Connection
 
-from app import db, planning, requests_data
+from app import db, planning, requests_data, suggestions
 from app.ai.fixes import FixAdvice, choose_replacement
 from app.ai.questions import MAX_CHARS, draft_question, facts, template
 from app.api import schemas as s
@@ -81,6 +82,25 @@ def test_facts_are_computed_by_code_for_each_need(conn):
     assert blocked["missing"] == [] and blocked["coverage_pct_today"] == 25
     assert blocked["uncovered"] and blocked["qualified_people_in_other_regions"] > 0
     assert (blocked["region_code"], blocked["remote_allowed"]) == ("DACH", False)
+
+
+def test_a_proposed_team_does_not_hide_what_blocks_the_need(conn):
+    request = load(conn, BLOCKED)
+    line = request.lines[0]
+    (assignment,) = conn.execute(
+        """INSERT INTO assignments(line_id, person_id, start_date, end_date, fte, status)
+           SELECT %s, min(person_id), %s, %s, 1, 'proposed' FROM people
+           RETURNING assignment_id""",
+        (line.line_id, line.start_date, line.start_date),
+    ).fetchone()
+    # Sending the question drops a proposed team, so the blockers still apply.
+    [proposed] = facts(conn, load(conn, BLOCKED))["lines"]
+    assert proposed["coverage_pct_today"] == 25 and proposed["uncovered"]
+    conn.execute(
+        "UPDATE assignments SET status = 'confirmed' WHERE assignment_id = %s", (assignment,)
+    )
+    [confirmed] = facts(conn, load(conn, BLOCKED))["lines"]
+    assert "coverage_pct_today" not in confirmed
 
 
 def test_mistral_words_the_question_from_those_facts(conn, audit, mistral):
@@ -319,6 +339,16 @@ def test_without_a_key_the_deterministic_pick_is_proposed(database, pilot, rival
     assert fix["changes"][1]["person"]["full_name"] == "Aisha Davis"
     assert fix["ai"] is None and fix["evidence"] == []
     assert database.execute("SELECT count(*) FROM ai_calls").fetchone() == (0,)
+
+
+def test_a_retry_during_a_search_does_not_ask_mistral_again(database, pilot, monkeypatch):
+    monkeypatch.setattr(suggestions, "latest_fix", lambda *_: "generating")
+    asked = Mock()
+    monkeypatch.setattr(suggestions, "_fix_advice", asked)
+    with db.connect() as conn, pytest.raises(HTTPException) as error:
+        suggestions.retry_fix(conn, int(pilot.rsplit("/", 1)[1]), 1)
+    assert error.value.status_code == 409
+    asked.assert_not_called()
 
 
 def test_an_advised_pick_is_rechecked_when_the_fix_is_built(database, pilot, rival, monkeypatch):

@@ -5,8 +5,10 @@ the staffing solver run on a read-only snapshot. Nothing is applied: the answer 
 advice, and the levers returned are shortcuts to the existing, human-approved flows.
 """
 
+from typing import Literal
+
 from psycopg import Connection
-from pydantic import Field, field_validator
+from pydantic import Field
 
 from app import simulations
 from app.ai.client import Arguments, Tool, ToolRun, tool_loop
@@ -58,27 +60,10 @@ class NoArguments(Arguments):
 class Shift(Arguments):
     """Arguments of the date shift."""
 
-    shift_weeks: int = Field(
-        ge=-4, le=4, description="Weeks to move both dates by. Negative is earlier. Never 0."
+    # Zero would simulate the current dates, so it is not among the allowed values.
+    shift_weeks: Literal[-4, -3, -2, -1, 1, 2, 3, 4] = Field(
+        description="Weeks to move both dates by. Negative is earlier."
     )
-
-    @field_validator("shift_weeks")
-    @classmethod
-    def moved(cls, weeks: int) -> int:
-        """Refuse a shift that would simulate the current dates.
-
-        Args:
-            weeks: Value chosen by the model.
-
-        Returns:
-            The same value.
-
-        Raises:
-            ValueError: If the shift is zero.
-        """
-        if weeks == 0:
-            raise ValueError("Use a shift other than 0.")
-        return weeks
 
 
 class NearMisses(Arguments):
@@ -295,10 +280,7 @@ def explore_line(
     )
     return s.ExploreLineOut(
         answer=answer.text,
-        tools_used=[
-            s.ToolUse(name=run.name, arguments=run.arguments.model_dump(mode="json"))
-            for run in answer.runs
-        ],
+        tools_used=answer.tools_used(),
         suggested_levers=levers(line, now["best_coverage_pct"], answer.runs),
         ai=answer.meta,
     )
