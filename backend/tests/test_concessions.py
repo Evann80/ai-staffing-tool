@@ -1,4 +1,4 @@
-"""Follow one lowered skill level from the manager's offer to the confirmed team."""
+"""Follow a lowered level and a shared seat from the manager's offer to the confirmed team."""
 
 import json
 from types import SimpleNamespace
@@ -101,14 +101,15 @@ class Cloud:
         return next(s["min_level"] for s in skills if s["skill_id"] == self.cloud)
 
     def variants(self):
-        """Read the manager's computed alternatives."""
-        return manager.get(f"/api{self.line}/concessions").json()
+        """Compute the manager's alternatives again, without asking the model."""
+        found = manager.post(f"/api{self.line}/options?recommend=false", json={}).json()
+        return found["alternatives"]["variants"]
 
     def send(self, **changes):
         """Send the cloud concession as the manager, at the version currently shown."""
         body = {
             "event_id": self.detail(manager)["event_id"],
-            "skill_id": self.cloud,
+            "variant_id": f"level:{self.cloud}",
             "note": NOTE,
             **changes,
         }
@@ -134,14 +135,21 @@ def cloud(database) -> Cloud:
 
 
 def test_only_the_level_that_unlocks_coverage_is_offered_without_reserving_anyone(cloud):
-    assert manager.get(f"/api{cloud.line}/options").json()["options"] == []
+    # Submitting the request prepared this preview in the background, without a click.
+    saved = manager.get(f"/api{cloud.line}/options").json()
+    assert saved["options"] == [] and saved["alternatives"]["blocker"] is None
+    assert "not configured" in saved["alternatives"]["advice_issue"]
     for caller in (lead, leadership):
-        assert caller.get(f"/api{cloud.line}/concessions").status_code == 403
+        assert caller.get(f"/api{cloud.line}/options").status_code == 403
 
-    found = cloud.variants()
-    assert found["blocker"] is None and found["event_id"] == cloud.detail()["event_id"]
-    [variant] = found["variants"]
-    assert (variant["key"], variant["skill_id"]) == ("A", cloud.cloud)
+    variant, shared = saved["alternatives"]["variants"]
+    assert [variant, shared] == cloud.variants()
+    assert (variant["key"], variant["kind"], variant["skill_id"]) == ("A", "level", cloud.cloud)
+    assert variant["variant_id"] == f"level:{cloud.cloud}" and variant["parts"] == []
+    # The seat could also be shared: a cloud expert and Julie Fontaine for security.
+    assert (shared["key"], shared["kind"]) == ("B", "split")
+    assert shared["variant_id"] == f"split:{cloud.cloud}|{cloud.security}"
+    assert [a["person_id"] for a in shared["assignments"]] == [28, 26]
     assert (variant["from_level"], variant["to_level"]) == (3, 2)
     assert (variant["covered_fte_days"], variant["demand_fte_days"]) == (20, 20)
     assert variant["uncovered"] == []
@@ -157,10 +165,10 @@ def test_conforming_people_keep_the_line_in_the_normal_flow(cloud, database):
         "UPDATE line_skills SET min_level=2 WHERE line_id=%s AND skill_id=%s",
         (cloud.line_id, cloud.cloud),
     )
-    found = cloud.variants()
-    assert found["variants"] == [] and "current requirements" in found["blocker"]
-    assert cloud.send().status_code == 409
-    assert manager.post(f"/api{cloud.line}/concessions/advice").status_code == 409
+    found = manager.post(f"/api{cloud.line}/options?recommend=false", json={}).json()
+    assert found["options"] and found["alternatives"] is None
+    refused = cloud.send()
+    assert refused.status_code == 409 and "current requirements" in refused.json()["detail"]
 
 
 def test_account_lead_accepts_the_level_and_only_confirmation_books_the_person(cloud):
@@ -170,7 +178,7 @@ def test_account_lead_accepts_the_level_and_only_confirmation_books_the_person(c
 
     pending = cloud.concession()
     assert pending == cloud.concession(manager)
-    assert "assignments" not in pending
+    assert "assignments" not in pending and pending["kind"] == "level"
     assert (pending["status"], pending["team_available"]) == ("pending", True)
     assert (pending["from_level"], pending["to_level"]) == (3, 2)
     assert (pending["covered_fte_days"], pending["demand_fte_days"]) == (20, 20)
@@ -251,7 +259,7 @@ def test_decline_keeps_the_need_and_tells_the_manager(cloud):
     assert review["events"][-1]["type"] == "concession_declined"
     assert review["events"][-1]["actor"]["full_name"] == "Claire Vasseur"
     assert cloud.cloud_level() == 3 and not review["lines"][0]["assignments"]
-    assert len(cloud.variants()["variants"]) == 1
+    assert [found["kind"] for found in cloud.variants()] == ["level", "split"]
     assert cloud.send().status_code == 200
     assert cloud.concession()["status"] == "pending"
 
@@ -270,7 +278,8 @@ def test_lost_profile_blocks_the_agreement_until_the_manager_sends_the_new_proje
     assert blocked.status_code == 409 and "Availability changed" in blocked.json()["detail"]
     assert cloud.cloud_level() == 3 and cloud.concession()["status"] == "pending"
 
-    [variant] = cloud.variants()["variants"]
+    variant = cloud.variants()[0]
+    assert variant["kind"] == "level"
     assert variant["covered_fte_days"] < 20 or variant["assignments"][0]["person_id"] != 26
     assert cloud.send().status_code == 200
     current = cloud.concession()
@@ -297,7 +306,8 @@ def test_account_lead_restores_the_level_when_nobody_is_left_after_the_agreement
             False,
             True,
         )
-    assert "already been lowered" in cloud.variants()["blocker"]
+    again = cloud.send()
+    assert again.status_code == 409 and "already changed this line" in again.json()["detail"]
     assert cloud.cloud_level() == 2
 
     revert = f"/api/proposals/{accepted['proposal_id']}/revert"
@@ -319,7 +329,7 @@ def test_account_lead_restores_the_level_when_nobody_is_left_after_the_agreement
 
 def test_stale_reviews_unknown_variants_and_invented_quotes_are_refused(cloud):
     assert cloud.send(event_id=1).status_code == 409
-    assert cloud.send(skill_id=cloud.security).status_code == 409
+    assert cloud.send(variant_id=f"level:{cloud.security}").status_code == 409
     assert (
         cloud.send(evidence=[{"person_id": 26, "quote": "Ran cloud migrations"}]).status_code == 422
     )
@@ -328,7 +338,7 @@ def test_stale_reviews_unknown_variants_and_invented_quotes_are_refused(cloud):
     assert cloud.concession() is None
     assert (
         manager.post(
-            "/api/lines/-1/concessions", json={"event_id": 1, "skill_id": 1, "note": "x"}
+            "/api/lines/-1/concessions", json={"event_id": 1, "variant_id": "x", "note": "x"}
         ).status_code
         == 404
     )
@@ -348,7 +358,7 @@ def test_a_plan_change_expires_the_pending_concession(cloud):
     stale = lead.post(f"/api/proposals/{proposal}/apply", json={})
     assert stale.status_code == 409 and "Request changed" in stale.json()["detail"]
     assert cloud.cloud_level() == 3
-    assert cloud.variants()["variants"][0]["demand_fte_days"] == 15
+    assert cloud.variants()[0]["demand_fte_days"] == 15
 
 
 def reply(answer: dict) -> SimpleNamespace:
@@ -367,10 +377,14 @@ def reply(answer: dict) -> SimpleNamespace:
     )
 
 
-def test_advice_is_optional_audited_and_checked_against_the_profile(cloud, database, monkeypatch):
-    advice = f"/api{cloud.line}/concessions/advice"
-    assert lead.post(advice).status_code == 403
-    assert manager.post(advice).status_code == 503
+def test_advice_is_asked_automatically_audited_and_checked_against_the_profile(
+    cloud, database, monkeypatch
+):
+    review = f"/api{cloud.line}/options"
+    assert lead.post(review, json={}).status_code == 403
+    offline = post(manager, f"{cloud.line}/options")["alternatives"]
+    assert offline["advice"] is None and "not configured" in offline["advice_issue"]
+    assert len(offline["variants"]) == 2
 
     monkeypatch.setenv("MISTRAL_API_KEY", "offline")
     answer = {
@@ -382,34 +396,256 @@ def test_advice_is_optional_audited_and_checked_against_the_profile(cloud, datab
     }
     complete = AsyncMock(return_value=reply(answer))
     monkeypatch.setattr(client, "_complete", complete)
-    advised = post(manager, f"{cloud.line}/concessions/advice")
+    # A second request shows the advice arriving with the background preview.
+    other = Cloud()
+    advised = manager.get(f"/api{other.line}/options").json()["alternatives"]["advice"]
     assert advised["key"] == "A" and advised["evidence"] == answer["evidence"]
     assert (advised["risk"], advised["question"]) == (answer["risk"], answer["question"])
     assert advised["ai"]["model"] == "mistral-medium-2604" and "reading" not in advised
     model, purpose, prompt, data, schema = complete.await_args.args[1:6]
     assert (purpose, model) == ("concession_advice", "mistral-medium-2604")
     assert "exact contiguous quotes" in prompt
-    assert schema["properties"]["key"]["enum"] == ["A", "none"]
-    [offered] = data["concessions"]
-    assert (offered["key"], offered["people"]) == ("A", [26])
+    assert schema["properties"]["key"]["enum"] == ["A", "B", "none"]
+    offered, shared = data["concessions"]
+    assert (offered["key"], offered["kind"], offered["people"]) == ("A", "lower_level", [26])
     assert (offered["required_level"], offered["lowered_level"]) == ("expert", "advanced")
-    assert [profile["person_id"] for profile in data["profiles"]] == [26]
+    assert (shared["key"], shared["kind"]) == ("B", "split_role")
+    assert shared["roles"] == [
+        {"person_id": 28, "owns": ["Cloud infrastructure (expert)"]},
+        {"person_id": 26, "owns": ["Security and compliance (advanced)"]},
+    ]
+    assert [profile["person_id"] for profile in data["profiles"]] == [26, 28]
     assert "full_name" not in json.dumps(data)
 
     complete.return_value = reply({**answer, "key": "none", "evidence": [], "question": ""})
-    abstained = post(manager, f"{cloud.line}/concessions/advice")
+    abstained = post(manager, f"{cloud.line}/options")["alternatives"]["advice"]
     assert abstained["key"] is None and abstained["question"] is None and abstained["risk"]
 
     invented = {**answer, "evidence": [{"person_id": 26, "quote": "Led cloud migrations"}]}
     complete.return_value = reply(invented)
-    assert manager.post(advice).status_code == 502
-    assert len(cloud.variants()["variants"]) == 1
+    refused = post(manager, f"{cloud.line}/options")["alternatives"]
+    assert refused["advice"] is None and "invalid draft" in refused["advice_issue"]
+    assert len(refused["variants"]) == 2
     audit = database.execute(
-        "SELECT purpose, succeeded FROM ai_calls WHERE request_id=%s ORDER BY ai_call_id",
+        "SELECT request_id = %s, succeeded FROM ai_calls WHERE purpose='concession_advice'"
+        " ORDER BY ai_call_id",
         (cloud.request_id,),
     ).fetchall()
-    assert audit == [
-        ("concession_advice", True),
-        ("concession_advice", True),
-        ("concession_advice", False),
+    assert audit == [(False, True), (True, True), (True, False)]
+
+
+class Rollout:
+    """A three-month line in France whose three levels nobody available holds alone.
+
+    On the seeded data Daniel Johnson is expert in retrieval and advanced in cloud, with
+    half of his time free. Three people could bring advanced agent design at half time.
+    """
+
+    def __init__(self):
+        """Submit the request as its account lead and remember the ids used by the tests."""
+        customers = lead.get("/api/customers").json()
+        customer = next(c["customer_id"] for c in customers if c["name"] == "Bevrin Brands")
+        contracts = lead.get(f"/api/customers/{customer}/contracts").json()
+        contract = next(c for c in contracts if c["name"] == "Agent design rollout")
+        skills = {skill["name"]: skill["skill_id"] for skill in lead.get("/api/skills").json()}
+        self.rag = skills["Retrieval-augmented generation"]
+        self.agents = skills["Agent design"]
+        self.cloud = skills["Cloud infrastructure"]
+        body = {
+            "customer_id": customer,
+            "contract_id": contract["contract_id"],
+            "engagement_type": "delivery",
+            "title": "Agent rollout",
+            "raw_text": "One engineer in France from March to May for the retrieval agents.",
+            "lines": [
+                {
+                    "label": "Delivery",
+                    "start_date": "2027-03-01",
+                    "end_date": "2027-05-31",
+                    "headcount": 1,
+                    "fte": 1,
+                    "region_code": "FR",
+                    "skills": [
+                        {"skill_id": self.rag, "min_level": 3},
+                        {"skill_id": self.agents, "min_level": 2},
+                        {"skill_id": self.cloud, "min_level": 2},
+                    ],
+                }
+            ],
+        }
+        self.request_id = post(lead, "/requests", body)["request_id"]
+        self.path = f"/requests/{self.request_id}"
+        self.line_id = self.detail()["lines"][0]["line_id"]
+        self.line = f"/lines/{self.line_id}"
+        self.variant_id = f"split:{self.rag}+{self.cloud}|{self.agents}"
+
+    def detail(self, caller=lead):
+        """Read the request as one of the two roles that can open it."""
+        return caller.get("/api" + self.path).json()
+
+    def concession(self, caller=lead):
+        """Read what the role sees about the concession on the first line."""
+        return self.detail(caller)["lines"][0]["concession"]
+
+    def send(self):
+        """Send the split as the manager, at the version currently shown."""
+        body = {
+            "event_id": self.detail(manager)["event_id"],
+            "variant_id": self.variant_id,
+            "note": "Each skill keeps its level. Integration between the two roles is open.",
+        }
+        return manager.post(f"/api{self.line}/concessions", json=body)
+
+    def accept(self):
+        """Accept the pending split as the account lead and return the two lines."""
+        proposal = self.concession()["proposal_id"]
+        post(lead, f"/proposals/{proposal}/apply")
+        return self.detail(manager)["lines"]
+
+
+@pytest.fixture
+def rollout(database) -> Rollout:
+    """Create the rollout request through the API on the disposable database.
+
+    Args:
+        database: Disposable database restored after the test.
+
+    Returns:
+        The request with helpers for both roles.
+    """
+    return Rollout()
+
+
+def required(line: dict) -> list[tuple[int, int]]:
+    """List the mandatory skills of a line with their levels.
+
+    Args:
+        line: Request line as returned by the API.
+
+    Returns:
+        Skill id and minimum level pairs, in skill order.
+    """
+    return sorted((s["skill_id"], s["min_level"]) for s in line["skills"] if s["required"])
+
+
+def test_a_seat_nobody_holds_alone_is_shared_between_two_half_time_roles(rollout):
+    saved = manager.get(f"/api{rollout.line}/options").json()
+    [variant] = saved["alternatives"]["variants"]
+    assert saved["options"] == []
+    assert (variant["key"], variant["kind"]) == ("A", "split")
+    assert variant["variant_id"] == rollout.variant_id and variant["skill_id"] is None
+    first, second = variant["parts"]
+    assert first["label"] == "Delivery · Retrieval-augmented generation + Cloud infrastructure"
+    assert second["label"] == "Delivery · Agent design"
+    assert (first["fte"], second["fte"]) == (0.5, 0.5)
+    assert required(first) == [(rollout.rag, 3), (rollout.cloud, 2)]
+    assert required(second) == [(rollout.agents, 2)]
+    # Every pair depends on the one person who holds retrieval and cloud.
+    assert (first["people"], second["people"]) == (1, 3)
+    assert [(a["full_name"], a["fte"]) for a in variant["assignments"]] == [
+        ("Daniel Johnson", 0.5),
+        ("Anaïs Nguyen", 0.5),
     ]
+    assert (variant["covered_fte_days"], variant["demand_fte_days"]) == (63, 63)
+
+    [line] = rollout.detail()["lines"]
+    assert (line["fte"], len(line["skills"]), line["concession"]) == (1, 3, None)
+
+
+def test_account_lead_accepts_the_split_and_each_role_is_staffed_separately(rollout):
+    initial = france()
+    assert rollout.send().status_code == 200
+    pending = rollout.concession()
+    assert (pending["kind"], pending["status"], pending["team_available"]) == (
+        "split",
+        "pending",
+        True,
+    )
+    assert [part["people"] for part in pending["parts"]] == [1, 3]
+    assert "assignments" not in pending and pending["skill_id"] is None
+
+    first, second = rollout.accept()
+    assert first["line_id"] == rollout.line_id and second["line_id"] != rollout.line_id
+    assert [first["label"], second["label"]] == [part["label"] for part in pending["parts"]]
+    assert required(first) == [(rollout.rag, 3), (rollout.cloud, 2)]
+    assert required(second) == [(rollout.agents, 2)]
+    for line in (first, second):
+        assert (line["headcount"], line["fte"], line["region_code"]) == (1, 0.5, "FR")
+        assert (line["start_date"], line["end_date"]) == ("2027-03-01", "2027-05-31")
+        assert not line["assignments"] and line["staffing"]["demand_fte_days"] == 31.5
+    assert first["concession"]["status"] == "accepted" and first["concession"]["can_revert"]
+    assert first["concession"]["team_available"] and second["concession"] is None
+    # The daily volume is unchanged, so the split alone moves no indicator.
+    review = rollout.detail(manager)
+    assert review["staffing"]["demand_fte_days"] == 63 and france() == pytest.approx(initial)
+    decided = review["events"][-1]
+    assert decided["type"] == "concession_accepted"
+    kept = "Retrieval-augmented generation (Expert), Cloud infrastructure (Advanced)"
+    assert [(c["field"], c["before"], c["after"]) for c in decided["diff"]] == [
+        ("fte", "1", "0.5"),
+        ("skills", f"{kept}, Agent design (Advanced)", kept),
+        ("half-time role added", None, "Agent design (Advanced)"),
+    ]
+    assert decided["diff"][2]["line_id"] == second["line_id"]
+
+    # Each role is then proposed from its own teams and confirmed as usual.
+    holders = []
+    for line in (first, second):
+        teams = manager.get(f"/api/lines/{line['line_id']}/options").json()
+        holders.append({a["full_name"] for team in teams["options"] for a in team["assignments"]})
+        post(manager, f"/proposals/{teams['proposal_id']}/apply", {"option_key": "A"})
+    assert holders[0] == {"Daniel Johnson"}
+    assert "Anaïs Nguyen" in holders[1]
+    assert holders[1] <= {"Anaïs Nguyen", "Léa Bernard", "Quentin Blanc"}
+    event = rollout.detail(manager)["event_id"]
+    assert manager.post(f"/api{rollout.path}/confirm", json={"event_id": event}).status_code == 200
+
+    final = rollout.detail()
+    assert final["status"] == "confirmed" and final["staffing"]["state"] == "fully_staffed"
+    assert france() < initial
+    booked = final["lines"][0]["concession"]
+    assert not booked["can_revert"]
+    assert lead.post(f"/api/proposals/{booked['proposal_id']}/revert").status_code == 409
+
+
+def test_one_day_of_leave_for_the_only_holder_removes_the_split(rollout, database):
+    assert rollout.send().status_code == 200
+    database.execute(
+        "INSERT INTO time_off(person_id, start_date, end_date) VALUES (42, %s, %s)",
+        ("2027-03-15", "2027-03-15"),
+    )
+    assert rollout.concession()["team_available"] is False
+    proposal = rollout.concession()["proposal_id"]
+    blocked = lead.post(f"/api/proposals/{proposal}/apply", json={})
+    assert blocked.status_code == 409 and "Availability changed" in blocked.json()["detail"]
+    assert len(rollout.detail()["lines"]) == 1
+
+    # Without him no two people meet the three levels, and nobody meets them alone.
+    review = manager.post(f"/api{rollout.line}/options?recommend=false", json={})
+    assert review.status_code == 409
+    assert rollout.send().status_code == 409
+
+
+def test_account_lead_merges_the_roles_back_while_nobody_is_assigned(rollout):
+    assert rollout.send().status_code == 200
+    proposal = rollout.concession()["proposal_id"]
+    _, second = rollout.accept()
+
+    revert = f"/api/proposals/{proposal}/revert"
+    assert manager.post(revert).status_code == 403
+    restored = post(lead, f"/proposals/{proposal}/revert")
+    assert (restored["outcome"], restored["status"]) == ("reverted", "ready_to_staff")
+    assert lead.post(revert).status_code == 409
+
+    review = rollout.detail(manager)
+    [line] = review["lines"]
+    assert (line["line_id"], line["label"], line["fte"]) == (rollout.line_id, "Delivery", 1)
+    assert required(line) == [(rollout.rag, 3), (rollout.agents, 2), (rollout.cloud, 2)]
+    assert line["concession"]["status"] == "reverted"
+    assert review["staffing"]["demand_fte_days"] == 63
+    last = review["events"][-1]
+    assert last["type"] == "concession_reverted" and "Merged" in last["summary"]
+    assert [(c["field"], c["before"], c["after"]) for c in last["diff"]][0] == ("fte", "0.5", "1")
+    assert manager.get(f"/api/lines/{second['line_id']}/options").json() is None
+    # The same split can be offered again on the restored line.
+    assert rollout.send().status_code == 200

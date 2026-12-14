@@ -202,13 +202,13 @@ def _concessions(conn: Connection, request_ids: list[int]) -> dict[int, tuple]:
     return {line_id: saved for line_id, *saved in rows}
 
 
-def _concession(saved: tuple, version: int | None, line: RequestLine) -> LineConcession:
+def _concession(saved: tuple, version: int | None, lines: list[RequestLine]) -> LineConcession:
     """Derive what both roles see from the stored proposal and the current request.
 
     Args:
         saved: Proposal id, stored status, version at sending, payload and sender name.
         version: Latest event of the request.
-        line: Line targeted by the concession.
+        lines: Lines the concession changed: the targeted one, then the role a split added.
 
     Returns:
         The concession without the projected team, which stays with staffing managers.
@@ -226,7 +226,7 @@ def _concession(saved: tuple, version: int | None, line: RequestLine) -> LineCon
         condition=payload["condition"],
         evidence=payload["evidence"],
         sent_by=sender,
-        can_revert=status == "accepted" and not line.assignments,
+        can_revert=status == "accepted" and not any(line.assignments for line in lines),
     )
 
 
@@ -311,7 +311,10 @@ def _requests(
         version = max((event.event_id for event in events[rid]), default=None)
         for line in lines[rid]:
             if line.line_id in concessions:
-                line.concession = _concession(concessions[line.line_id], version, line)
+                saved = concessions[line.line_id]
+                added = saved[3].get("created_line_id")
+                changed = [line, *(other for other in lines[rid] if other.line_id == added)]
+                line.concession = _concession(saved, version, changed)
         requests.append(
             RequestDetail(
                 **row,

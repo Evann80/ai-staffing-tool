@@ -10,7 +10,7 @@ from fastapi import BackgroundTasks, HTTPException
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from app import ai, db, flow, matching, planning, requests_data
+from app import ai, concessions, db, flow, matching, planning, requests_data
 from app.api import schemas as s
 
 logger = logging.getLogger(__name__)
@@ -31,18 +31,48 @@ def build(
         recommend: Ask Mistral to rank the feasible options.
 
     Returns:
-        JSON-ready proposal with the model attribution when ranking succeeded.
+        JSON-ready proposal with the model attribution when ranking succeeded. When
+        the line's own policy yields no team, it carries the alternatives instead.
     """
     options = matching.options(conn, line_id, include_remote)
     meta = None
+    alternatives = None
     if options and recommend:
         options, meta = ai.recommend(conn, request, line_id, options)
+    elif not options and not include_remote:
+        alternatives = _alternatives(conn, request, line_id, recommend)
     return {
         "line_id": line_id,
         "include_remote": include_remote,
         "options": [option.model_dump(mode="json") for option in options],
         "ai": meta.model_dump() if meta else None,
+        "alternatives": alternatives,
     }
+
+
+def _alternatives(conn: Connection, request: s.RequestDetail, line_id: int, advise: bool) -> dict:
+    """Compute what to put to the account lead when nobody fits, with Mistral's advice.
+
+    This is where a manager needs help most, so the advice is asked without a click.
+    The computed variants stay usable when the model is missing, slow or wrong.
+
+    Args:
+        conn: Connection for the solver and the biographies.
+        request: Request containing the line.
+        line_id: Line nobody can staff as requested.
+        advise: Ask Mistral which variant the profiles support.
+
+    Returns:
+        JSON-ready alternatives, with the reason when no advice is attached.
+    """
+    line = next(line for line in request.lines if line.line_id == line_id)
+    found = concessions.find(conn, request, line)
+    if advise and found.variants:
+        try:
+            found.advice = ai.advise(conn, request, line, found.variants)
+        except HTTPException as exc:
+            found.advice_issue = str(exc.detail)
+    return found.model_dump(mode="json")
 
 
 def schedule(
@@ -211,6 +241,29 @@ def is_current(conn: Connection, payload: dict) -> bool:
     return saved == {opt.key: opt.model_dump(mode="json")["assignments"] for opt in current}
 
 
+def alternatives_are_current(conn: Connection, request_id: int, payload: dict) -> bool:
+    """Check that the saved alternatives still describe what the solver finds.
+
+    Args:
+        conn: Connection reading the current commitments.
+        request_id: Request that owns the line.
+        payload: Saved preview without any team.
+
+    Returns:
+        Whether the same variants, with the same projected teams, are still offered
+        and the line is still blocked for the same reason.
+    """
+    request = requests_data.detail(conn, request_id)
+    line = next(line for line in request.lines if line.line_id == payload["line_id"])
+    try:
+        current = concessions.find(conn, request, line)
+    except HTTPException:
+        return False
+    saved = payload["alternatives"]
+    current = current.model_dump(mode="json")
+    return (current["blocker"], current["variants"]) == (saved["blocker"], saved["variants"])
+
+
 def latest(conn: Connection, line_id: int, user_id: int) -> s.StaffingOptions | None:
     """Read the manager's latest pending options within the line's original scope.
 
@@ -224,7 +277,8 @@ def latest(conn: Connection, line_id: int, user_id: int) -> s.StaffingOptions | 
         belongs to the current request version.
     """
     row = conn.execute(
-        """SELECT proposal_id, payload, (payload->>'generating_until')::timestamptz > now()
+        """SELECT proposal_id, payload, (payload->>'generating_until')::timestamptz > now(),
+                  p.request_id
            FROM proposals p JOIN request_lines l USING(request_id)
            WHERE l.line_id=%s AND p.user_id=%s AND p.kind='options' AND p.status='pending'
              AND p.payload->>'line_id'=l.line_id::text
@@ -235,7 +289,7 @@ def latest(conn: Connection, line_id: int, user_id: int) -> s.StaffingOptions | 
     ).fetchone()
     if not row:
         return None
-    pid, payload, waiting = row
+    pid, payload, waiting, request_id = row
     # A restart can leave an interrupted preview, including older undated ones.
     if "generating_until" in payload or payload.get("generating"):
         return s.StaffingOptions(
@@ -247,11 +301,15 @@ def latest(conn: Connection, line_id: int, user_id: int) -> s.StaffingOptions | 
         )
     if payload["options"] and not is_current(conn, payload):
         return s.StaffingOptions(proposal_id=pid, ai=None, options=[], issue="stale")
+    alternatives = payload.get("alternatives")
+    if alternatives and not alternatives_are_current(conn, request_id, payload):
+        return s.StaffingOptions(proposal_id=pid, ai=None, options=[], issue="stale")
     return s.StaffingOptions(
         proposal_id=pid,
         ai=payload.get("ai"),
         options=payload["options"],
         issue=payload.get("issue"),
+        alternatives=alternatives,
     )
 
 

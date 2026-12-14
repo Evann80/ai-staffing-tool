@@ -4,7 +4,7 @@ from datetime import date
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 
-from app import access, ai, concessions, db, decisions, flow, matching, requests_data, suggestions
+from app import access, concessions, db, decisions, flow, matching, requests_data, suggestions
 from app.api import schemas as s
 from app.api.identity import UserId
 
@@ -64,6 +64,9 @@ def draft_staffing_options(
 ) -> s.StaffingOptions:
     """Save feasible teams for review, with an optional recommendation from Mistral.
 
+    When the line's own policy yields no team, the preview carries the alternatives a
+    manager can put to the account lead instead, with Mistral's advice when asked.
+
     Args:
         line_id: Line to staff over its full period.
         user_id: Staffing manager who will review the options.
@@ -71,11 +74,12 @@ def draft_staffing_options(
         recommend: Ask Mistral to compare the teams using their profile excerpts.
 
     Returns:
-        A proposal id and up to three options, including partial coverage. The
-        calculated options remain available if the recommendation fails.
+        A proposal id and up to three options, including partial coverage, or the
+        alternatives. Everything calculated remains available if the model fails.
 
     Raises:
-        HTTPException: If access is denied, the line is ineligible or no team is available.
+        HTTPException: If access is denied, the line is ineligible or neither a team
+            nor an alternative is available.
     """
     with db.connect() as conn:
         access.require_role(conn, user_id, "staffing_manager")
@@ -92,7 +96,8 @@ def draft_staffing_options(
                 409, "Complete the outstanding information before proposing a team."
             )
         payload = suggestions.build(conn, request, line_id, include_remote, recommend)
-        if not payload["options"]:
+        alternatives = payload["alternatives"]
+        if not payload["options"] and not (alternatives and alternatives["variants"]):
             raise HTTPException(409, "No available candidates. Review the dates, region or skills.")
         if recommend and not suggestions.is_current(conn, payload):
             raise HTTPException(409, "Availability changed. Generate fresh options.")
@@ -100,65 +105,17 @@ def draft_staffing_options(
         return s.StaffingOptions(proposal_id=pid, **payload)
 
 
-@router.get("/lines/{line_id}/concessions")
-def list_concessions(line_id: int, user_id: UserId) -> s.ConcessionVariants:
-    """Compute which single lowered skill level would unlock a line nobody can staff.
-
-    Nothing is saved or reserved and no model is called.
-
-    Args:
-        line_id: Complete, vacant line selected in the staffing workspace.
-        user_id: Staffing manager looking for an alternative.
-
-    Returns:
-        Up to three variants with their projected coverage, or the reason none is offered.
-
-    Raises:
-        HTTPException: If the caller is not a staffing manager or the line is unknown.
-    """
-    with db.connect() as conn:
-        access.require_role(conn, user_id, "staffing_manager")
-        return concessions.review(conn, line_id)[1]
-
-
-@router.post("/lines/{line_id}/concessions/advice")
-def advise_concession(line_id: int, user_id: UserId) -> s.ConcessionAdvice:
-    """Ask Mistral which computed concession the profiles support, if any.
-
-    The variants from `GET /lines/{line_id}/concessions` stay usable when this fails.
-
-    Args:
-        line_id: Line with at least one computed variant.
-        user_id: Staffing manager preparing a concession.
-
-    Returns:
-        A recommended variant with checked quotes, a risk and a question for the
-        customer, or an abstention.
-
-    Raises:
-        HTTPException: If access is denied, no variant exists, the model is not
-            configured or its answer fails the checks.
-    """
-    with db.connect() as conn:
-        access.require_role(conn, user_id, "staffing_manager")
-        request, found = concessions.review(conn, line_id)
-        if not found.variants:
-            raise HTTPException(409, found.blocker)
-        line = next(line for line in request.lines if line.line_id == line_id)
-        return ai.advise(conn, request, line, found.variants)
-
-
 @router.post("/lines/{line_id}/concessions")
 def send_concession(
     line_id: int, body: s.SendConcessionIn, user_id: UserId
 ) -> s.RequestStatusChange:
-    """Send one lowered skill level to the customer's account lead for a decision.
+    """Send one lowered level or one split to the customer's account lead for a decision.
 
     The line and its bookings stay unchanged until the account lead accepts.
 
     Args:
         line_id: Line nobody can staff as requested.
-        body: Chosen skill, reviewed request version, risk, optional condition and quotes.
+        body: Chosen variant, reviewed request version, risk, optional condition and quotes.
         user_id: Staffing manager sending the concession.
 
     Returns:
@@ -393,10 +350,10 @@ def apply_proposal(
 
 @router.post("/proposals/{proposal_id}/revert")
 def revert_proposal(tasks: BackgroundTasks, proposal_id: int, user_id: UserId) -> s.ProposalOutcome:
-    """Restore the level lowered by an accepted concession while the line is vacant.
+    """Restore the need changed by an accepted concession while nobody is assigned.
 
     Args:
-        tasks: Refresh the line's suggestions at the restored level.
+        tasks: Refresh the line's suggestions for the restored need.
         proposal_id: Accepted concession.
         user_id: Account lead of the customer.
 
@@ -404,8 +361,8 @@ def revert_proposal(tasks: BackgroundTasks, proposal_id: int, user_id: UserId) -
         The reverted outcome and the unchanged request status.
 
     Raises:
-        HTTPException: If the concession is inaccessible, not in force, under review
-            or people are already assigned at the lower level.
+        HTTPException: If the concession is inaccessible, not in force, under review,
+            people are already assigned or a split can no longer be merged.
     """
     with db.connect() as conn:
         result = concessions.revert(conn, proposal_id, user_id)

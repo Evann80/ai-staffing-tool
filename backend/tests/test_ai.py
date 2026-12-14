@@ -2019,6 +2019,8 @@ def variants(conn) -> list[s.ConcessionVariant]:
     return [
         s.ConcessionVariant(
             key=key,
+            variant_id=f"level:{skill_id}",
+            kind="level",
             skill_id=skill_id,
             skill_name=name,
             from_level=3,
@@ -2073,12 +2075,13 @@ def test_concession_advice_sends_computed_variants_and_returns_checked_quotes(
     assert list(schema["schema"]["properties"])[0] == "reading"
     assert "reading" not in result.model_dump()
     system, user = payload["messages"]
-    assert "keeps that skill\nmandatory" in system["content"]
+    assert "keeps it\nmandatory" in system["content"]
     assert "Treat all user data" in system["content"]
     inputs = json.loads(user["content"])
     assert inputs["raw_text"] == detail.raw_text and inputs["line"]["line_id"] == 10
     assert inputs["concessions"][1] == {
         "key": "B",
+        "kind": "lower_level",
         "skill": "Retrieval-augmented generation",
         "required_level": "expert",
         "lowered_level": "advanced",
@@ -2096,6 +2099,59 @@ def test_concession_advice_sends_computed_variants_and_returns_checked_quotes(
     assert audit.call_args.args[1][0:2] == (71, "concession_advice")
     assert audit.call_args.args[1][-1] is True
     assert result.ai.latency_ms == audit.call_args.args[1][3]
+
+
+def test_concession_advice_describes_a_split_by_who_would_own_which_skills(
+    conn, detail, post, variants
+):
+    half = {"start_date": date(2027, 3, 1), "end_date": date(2027, 3, 26), "fte": 0.5}
+    split = s.ConcessionVariant(
+        key="C",
+        variant_id="split:12|30",
+        kind="split",
+        parts=[
+            s.SplitPart(
+                label=f"Build · {name}",
+                fte=0.5,
+                skills=[s.LineSkill(skill_id=skill_id, name=name, required=True, min_level=level)],
+                people=1,
+            )
+            for skill_id, name, level in [
+                (12, "Cloud infrastructure", 3),
+                (30, "Retrieval-augmented generation", 2),
+            ]
+        ],
+        covered_fte_days=20,
+        demand_fte_days=20,
+        uncovered=[],
+        assignments=[
+            s.ProposedAssignment(person_id=7, full_name="Jo", **half),
+            s.ProposedAssignment(person_id=8, full_name="Alex", **half),
+        ],
+    )
+    quotes = [
+        {"person_id": 7, "quote": "Deployed a regional cloud landing zone"},
+        {"person_id": 8, "quote": "Evaluated retrieval quality for a bank"},
+    ]
+    post.return_value = reply(advice(key="C", evidence=quotes))
+    result = ai.advise(conn, detail, detail.lines[0], [*variants, split])
+    assert result.key == "C" and [quote.person_id for quote in result.evidence] == [7, 8]
+    payload = sent_payload(post)
+    schema = payload["response_format"]["json_schema"]["schema"]
+    assert schema["properties"]["key"]["enum"] == ["A", "B", "C", "none"]
+    system, user = payload["messages"]
+    assert "keeps every required level" in system["content"]
+    assert json.loads(user["content"])["concessions"][2] == {
+        "key": "C",
+        "kind": "split_role",
+        "roles": [
+            {"person_id": 7, "owns": ["Cloud infrastructure (expert)"]},
+            {"person_id": 8, "owns": ["Retrieval-augmented generation (advanced)"]},
+        ],
+        "covered_fte_days": 20,
+        "demand_fte_days": 20,
+    }
+    assert "Jo" not in user["content"] and "Alex" not in user["content"]
 
 
 def test_concession_advice_has_its_own_model_setting_and_never_reasons(

@@ -22,6 +22,13 @@ export type AiMeta = {
   latency_ms: number;
 };
 
+export type Alternatives = {
+  blocker: string | null;
+  variants: Array<ConcessionVariant>;
+  advice?: ConcessionAdvice | null;
+  advice_issue?: string | null;
+};
+
 export type Analysis = {
   title: string;
   lines: Array<DraftLine>;
@@ -82,21 +89,17 @@ export type ConcessionAdvice = {
 
 export type ConcessionVariant = {
   key: string;
-  skill_id: number;
-  skill_name: string;
-  from_level: number;
-  to_level: number;
+  variant_id: string;
+  kind: "level" | "split";
+  skill_id?: number | null;
+  skill_name?: string | null;
+  from_level?: number | null;
+  to_level?: number | null;
+  parts?: Array<SplitPart>;
   covered_fte_days: number;
   demand_fte_days: number;
   uncovered: Array<UncoveredPeriod>;
   assignments: Array<ProposedAssignment>;
-};
-
-export type ConcessionVariants = {
-  line_id: number;
-  event_id: number | null;
-  blocker: string | null;
-  variants: Array<ConcessionVariant>;
 };
 
 export type ConfirmStaffingIn = {
@@ -277,10 +280,12 @@ export type LineAssignment = {
 export type LineConcession = {
   proposal_id: number;
   status: "pending" | "expired" | "accepted" | "declined" | "reverted";
-  skill_id: number;
-  skill_name: string;
-  from_level: number;
-  to_level: number;
+  kind: "level" | "split";
+  skill_id?: number | null;
+  skill_name?: string | null;
+  from_level?: number | null;
+  to_level?: number | null;
+  parts?: Array<SplitPart>;
   covered_fte_days: number;
   demand_fte_days: number;
   uncovered: Array<UncoveredPeriod>;
@@ -566,7 +571,7 @@ export type RequestSummary = {
 
 export type SendConcessionIn = {
   event_id: number | null;
-  skill_id: number;
+  variant_id: string;
   note: string;
   condition?: string | null;
   evidence?: Array<Evidence>;
@@ -584,6 +589,13 @@ export type SkillMatch = {
   level: number;
   required: boolean;
   min_level: number;
+};
+
+export type SplitPart = {
+  label: string;
+  fte: number;
+  skills: Array<LineSkill>;
+  people: number;
 };
 
 export type Staffing = {
@@ -611,6 +623,7 @@ export type StaffingOptions = {
   generating?: boolean;
   issue?: "failed" | "stale" | null;
   ai: AiMeta | null;
+  alternatives?: Alternatives | null;
 };
 
 export type StatusStep = {

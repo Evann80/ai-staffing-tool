@@ -1206,7 +1206,7 @@
           "staffing"
         ],
         "summary": "Draft Staffing Options",
-        "description": "Save feasible teams for review, with an optional recommendation from Mistral.\n\nArgs:\n    line_id: Line to staff over its full period.\n    user_id: Staffing manager who will review the options.\n    include_remote: Allow other regions. Applying this choice enables remote work.\n    recommend: Ask Mistral to compare the teams using their profile excerpts.\n\nReturns:\n    A proposal id and up to three options, including partial coverage. The\n    calculated options remain available if the recommendation fails.\n\nRaises:\n    HTTPException: If access is denied, the line is ineligible or no team is available.",
+        "description": "Save feasible teams for review, with an optional recommendation from Mistral.\n\nWhen the line's own policy yields no team, the preview carries the alternatives a\nmanager can put to the account lead instead, with Mistral's advice when asked.\n\nArgs:\n    line_id: Line to staff over its full period.\n    user_id: Staffing manager who will review the options.\n    include_remote: Allow other regions. Applying this choice enables remote work.\n    recommend: Ask Mistral to compare the teams using their profile excerpts.\n\nReturns:\n    A proposal id and up to three options, including partial coverage, or the\n    alternatives. Everything calculated remains available if the model fails.\n\nRaises:\n    HTTPException: If access is denied, the line is ineligible or neither a team\n        nor an alternative is available.",
         "operationId": "draft_staffing_options_api_lines__line_id__options_post",
         "parameters": [
           {
@@ -1280,69 +1280,12 @@
       }
     },
     "/api/lines/{line_id}/concessions": {
-      "get": {
-        "tags": [
-          "staffing"
-        ],
-        "summary": "List Concessions",
-        "description": "Compute which single lowered skill level would unlock a line nobody can staff.\n\nNothing is saved or reserved and no model is called.\n\nArgs:\n    line_id: Complete, vacant line selected in the staffing workspace.\n    user_id: Staffing manager looking for an alternative.\n\nReturns:\n    Up to three variants with their projected coverage, or the reason none is offered.\n\nRaises:\n    HTTPException: If the caller is not a staffing manager or the line is unknown.",
-        "operationId": "list_concessions_api_lines__line_id__concessions_get",
-        "parameters": [
-          {
-            "name": "line_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Line Id"
-            }
-          },
-          {
-            "name": "x-user-id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-User-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConcessionVariants"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
       "post": {
         "tags": [
           "staffing"
         ],
         "summary": "Send Concession",
-        "description": "Send one lowered skill level to the customer's account lead for a decision.\n\nThe line and its bookings stay unchanged until the account lead accepts.\n\nArgs:\n    line_id: Line nobody can staff as requested.\n    body: Chosen skill, reviewed request version, risk, optional condition and quotes.\n    user_id: Staffing manager sending the concession.\n\nReturns:\n    The request id and its unchanged status.\n\nRaises:\n    HTTPException: If access is denied, the request changed, the variant is no\n        longer available or a quote does not match the cited profile.",
+        "description": "Send one lowered level or one split to the customer's account lead for a decision.\n\nThe line and its bookings stay unchanged until the account lead accepts.\n\nArgs:\n    line_id: Line nobody can staff as requested.\n    body: Chosen variant, reviewed request version, risk, optional condition and quotes.\n    user_id: Staffing manager sending the concession.\n\nReturns:\n    The request id and its unchanged status.\n\nRaises:\n    HTTPException: If access is denied, the request changed, the variant is no\n        longer available or a quote does not match the cited profile.",
         "operationId": "send_concession_api_lines__line_id__concessions_post",
         "parameters": [
           {
@@ -1388,65 +1331,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RequestStatusChange"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/lines/{line_id}/concessions/advice": {
-      "post": {
-        "tags": [
-          "staffing"
-        ],
-        "summary": "Advise Concession",
-        "description": "Ask Mistral which computed concession the profiles support, if any.\n\nThe variants from `GET /lines/{line_id}/concessions` stay usable when this fails.\n\nArgs:\n    line_id: Line with at least one computed variant.\n    user_id: Staffing manager preparing a concession.\n\nReturns:\n    A recommended variant with checked quotes, a risk and a question for the\n    customer, or an abstention.\n\nRaises:\n    HTTPException: If access is denied, no variant exists, the model is not\n        configured or its answer fails the checks.",
-        "operationId": "advise_concession_api_lines__line_id__concessions_advice_post",
-        "parameters": [
-          {
-            "name": "line_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Line Id"
-            }
-          },
-          {
-            "name": "x-user-id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-User-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConcessionAdvice"
                 }
               }
             }
@@ -1997,7 +1881,7 @@
           "staffing"
         ],
         "summary": "Revert Proposal",
-        "description": "Restore the level lowered by an accepted concession while the line is vacant.\n\nArgs:\n    tasks: Refresh the line's suggestions at the restored level.\n    proposal_id: Accepted concession.\n    user_id: Account lead of the customer.\n\nReturns:\n    The reverted outcome and the unchanged request status.\n\nRaises:\n    HTTPException: If the concession is inaccessible, not in force, under review\n        or people are already assigned at the lower level.",
+        "description": "Restore the need changed by an accepted concession while nobody is assigned.\n\nArgs:\n    tasks: Refresh the line's suggestions for the restored need.\n    proposal_id: Accepted concession.\n    user_id: Account lead of the customer.\n\nReturns:\n    The reverted outcome and the unchanged request status.\n\nRaises:\n    HTTPException: If the concession is inaccessible, not in force, under review,\n        people are already assigned or a split can no longer be merged.",
         "operationId": "revert_proposal_api_proposals__proposal_id__revert_post",
         "parameters": [
           {
@@ -2597,6 +2481,60 @@
         "title": "AiMeta",
         "description": "Model name and elapsed time for a successful generation."
       },
+      "Alternatives": {
+        "properties": {
+          "blocker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocker",
+            "description": "Why no alternative is offered, when none is."
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/ConcessionVariant"
+            },
+            "type": "array",
+            "title": "Variants",
+            "description": "At most three, lowered levels first."
+          },
+          "advice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConcessionAdvice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Asked automatically when variants exist. Null if it failed."
+          },
+          "advice_issue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advice Issue",
+            "description": "Why no advice is shown. The variants stay usable."
+          }
+        },
+        "type": "object",
+        "required": [
+          "blocker",
+          "variants"
+        ],
+        "title": "Alternatives",
+        "description": "What a manager can put to the account lead when no team meets the need as written."
+      },
       "Analysis": {
         "properties": {
           "title": {
@@ -2919,26 +2857,76 @@
             "type": "string",
             "title": "Key"
           },
+          "variant_id": {
+            "type": "string",
+            "title": "Variant Id",
+            "description": "Stable id to send back, whatever the A to C order."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "level",
+              "split"
+            ],
+            "title": "Kind"
+          },
           "skill_id": {
-            "type": "integer",
-            "title": "Skill Id"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill Id",
+            "description": "Level only: the lowered skill."
           },
           "skill_name": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Skill Name"
           },
           "from_level": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "From Level"
           },
           "to_level": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "To Level"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/SplitPart"
+            },
+            "type": "array",
+            "title": "Parts",
+            "description": "Split only: the two half-time roles."
           },
           "covered_fte_days": {
             "type": "number",
             "title": "Covered Fte Days",
-            "description": "Projected coverage at the lower level."
+            "description": "Projected coverage with the concession."
           },
           "demand_fte_days": {
             "type": "number",
@@ -2957,72 +2945,21 @@
             },
             "type": "array",
             "title": "Assignments",
-            "description": "Team the solver would propose. Shown to staffing managers only."
+            "description": "Projected team, in the order of `parts` for a split. Managers only."
           }
         },
         "type": "object",
         "required": [
           "key",
-          "skill_id",
-          "skill_name",
-          "from_level",
-          "to_level",
+          "variant_id",
+          "kind",
           "covered_fte_days",
           "demand_fte_days",
           "uncovered",
           "assignments"
         ],
         "title": "ConcessionVariant",
-        "description": "One required skill lowered by one level, with the coverage this would unlock.\n\nCode computes every figure. The skill stays mandatory and nobody is reserved."
-      },
-      "ConcessionVariants": {
-        "properties": {
-          "line_id": {
-            "type": "integer",
-            "title": "Line Id"
-          },
-          "event_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Id",
-            "description": "Request version to send back with a concession."
-          },
-          "blocker": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Blocker",
-            "description": "Why no concession is offered, when the list is empty."
-          },
-          "variants": {
-            "items": {
-              "$ref": "#/components/schemas/ConcessionVariant"
-            },
-            "type": "array",
-            "title": "Variants",
-            "description": "At most three, widest coverage first."
-          }
-        },
-        "type": "object",
-        "required": [
-          "line_id",
-          "event_id",
-          "blocker",
-          "variants"
-        ],
-        "title": "ConcessionVariants",
-        "description": "What a manager can offer the account lead on a line nobody can staff as requested."
+        "description": "One change to the need that would unlock a line nobody can staff as requested.\n\nCode computes every figure and nobody is reserved. A lowered skill stays mandatory.\nA split keeps every level and the daily volume."
       },
       "ConfirmStaffingIn": {
         "properties": {
@@ -4038,28 +3975,73 @@
             "title": "Status",
             "description": "Expired means the request changed before the account lead decided."
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "level",
+              "split"
+            ],
+            "title": "Kind"
+          },
           "skill_id": {
-            "type": "integer",
-            "title": "Skill Id"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill Id",
+            "description": "Level only: the lowered skill."
           },
           "skill_name": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Skill Name"
           },
           "from_level": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "From Level",
-            "description": "Level required before the concession."
+            "description": "Level required before."
           },
           "to_level": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "To Level",
             "description": "One level lower. The skill stays mandatory."
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/SplitPart"
+            },
+            "type": "array",
+            "title": "Parts",
+            "description": "Split only: the two half-time roles."
           },
           "covered_fte_days": {
             "type": "number",
             "title": "Covered Fte Days",
-            "description": "Projected coverage at the lower level."
+            "description": "Projected coverage with the concession."
           },
           "demand_fte_days": {
             "type": "number",
@@ -4111,22 +4093,19 @@
               }
             ],
             "title": "Team Available",
-            "description": "Pending: the projected team is unchanged. Accepted: a team exists at the lower level. Null in lists and once people are assigned."
+            "description": "Pending: the projected team is unchanged. Accepted: a team exists for the changed need. Null in lists and once people are assigned."
           },
           "can_revert": {
             "type": "boolean",
             "title": "Can Revert",
-            "description": "Accepted and nobody assigned yet: the account lead can restore the level."
+            "description": "Accepted and nobody assigned yet: the account lead can restore the need."
           }
         },
         "type": "object",
         "required": [
           "proposal_id",
           "status",
-          "skill_id",
-          "skill_name",
-          "from_level",
-          "to_level",
+          "kind",
           "covered_fte_days",
           "demand_fte_days",
           "uncovered",
@@ -4137,7 +4116,7 @@
           "can_revert"
         ],
         "title": "LineConcession",
-        "description": "The latest lowered skill level offered on a line, shown identically to both roles.\n\nA staffing manager sends it and the customer's account lead decides. The coverage is\na projection made when it was sent. Nobody is reserved before the manager confirms\na team."
+        "description": "The latest change to the need offered on a line, shown identically to both roles.\n\nA staffing manager sends it and the customer's account lead decides. The coverage is\na projection made when it was sent. Nobody is reserved before the manager confirms\na team."
       },
       "LineIn": {
         "properties": {
@@ -5726,7 +5705,7 @@
           "concession_pending": {
             "type": "boolean",
             "title": "Concession Pending",
-            "description": "A lowered skill level awaits the account lead's decision."
+            "description": "A change to the need awaits the account lead's decision."
           }
         },
         "type": "object",
@@ -5768,9 +5747,10 @@
             "title": "Event Id",
             "description": "Request version shown with the variants."
           },
-          "skill_id": {
-            "type": "integer",
-            "title": "Skill Id"
+          "variant_id": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Variant Id"
           },
           "note": {
             "type": "string",
@@ -5804,11 +5784,11 @@
         "type": "object",
         "required": [
           "event_id",
-          "skill_id",
+          "variant_id",
           "note"
         ],
         "title": "SendConcessionIn",
-        "description": "The concession a manager sends after checking the evidence and stating the risk.\n\nOnly the skill is chosen here. Levels, dates and coverage are recomputed by the server."
+        "description": "The concession a manager sends after checking the evidence and stating the risk.\n\nOnly the variant is chosen here. Levels, roles and coverage are recomputed by the server."
       },
       "Skill": {
         "properties": {
@@ -5867,6 +5847,40 @@
         ],
         "title": "SkillMatch",
         "description": "A skill asked by the line, with the level of the candidate (0 when they lack it)."
+      },
+      "SplitPart": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "fte": {
+            "type": "number",
+            "title": "Fte"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/LineSkill"
+            },
+            "type": "array",
+            "title": "Skills",
+            "description": "Mandatory skills of this role, levels unchanged."
+          },
+          "people": {
+            "type": "integer",
+            "title": "People",
+            "description": "People who could hold this role when it was computed."
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "fte",
+          "skills",
+          "people"
+        ],
+        "title": "SplitPart",
+        "description": "One of the two half-time roles of a split, with the mandatory skills it owns."
       },
       "Staffing": {
         "properties": {
@@ -6024,6 +6038,17 @@
                 "type": "null"
               }
             ]
+          },
+          "alternatives": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Alternatives"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Computed only when the line's own policy yields no team."
           }
         },
         "type": "object",

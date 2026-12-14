@@ -58,7 +58,7 @@ def decide(
         if kind == "plan":
             status = planning.change_plan(conn, request_id, user_id, payload)
         elif kind == "concession":
-            concessions.accept(conn, request_id, user_id, payload, condition_confirmed)
+            concessions.accept(conn, request_id, user_id, proposal_id, payload, condition_confirmed)
         else:
             if status not in {"ready_to_staff", "proposed", "confirmed"}:
                 raise HTTPException(

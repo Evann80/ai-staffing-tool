@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 from psycopg import Connection
 
-from app.matching import candidates, options, person_fit
+from app.matching import candidates, half_time, options, person_fit
 
 
 @pytest.fixture
@@ -329,3 +329,22 @@ def test_an_unrecorded_skill_never_satisfies_a_lowered_requirement(
         "SELECT count(*) FROM person_skills WHERE skill_id=%s", [skill]
     ).fetchone()[0]
     assert len(candidates(conn, forecast, True).candidates) <= with_level
+
+
+def test_half_time_keeps_people_below_the_level_who_are_free_every_working_day(
+    conn: Connection, forecast: int
+) -> None:
+    conn.execute("UPDATE request_lines SET headcount=1 WHERE line_id=%s", [forecast])
+    qualified = {c.person.person_id: c for c in candidates(conn, forecast).candidates}
+    free = half_time(conn, forecast)
+    ids = [person.person.person_id for person in free]
+    assert ids == sorted(ids)
+    # Levels are not filtered: someone without forecasting is listed with level 0.
+    assert any(person.skill_matches[0].level == 0 for person in free)
+    assert all(person.person.region_code == "FR" for person in free)
+    # Half of the seat must be free on each of the 44 working days.
+    assert all(person.free_fte >= 0.5 and person.total_days == 44 for person in free)
+    assert all(person.free_days + person.partial_days == 44 for person in free)
+    by_name = {c.person.full_name: c.person.person_id for c in qualified.values()}
+    assert by_name["Hélène Carpentier"] in ids and by_name["Bastien Leroux"] in ids
+    assert by_name["Karim Haddad"] not in ids
