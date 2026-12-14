@@ -3,6 +3,7 @@ import { api } from "../../api";
 import { skillLabel, staffingLabel } from "../../layout/format";
 import { Avatar } from "../../layout/icons";
 import type { DraftText, Region, RequestDetail, RequestLine, Staffing } from "../../types";
+import { ConcessionDecision } from "./Concession";
 import { card, dateLabel, errorMessage, textButton } from "./RequestUi";
 
 function period(start: string | null, end: string | null, showYear = true) {
@@ -77,7 +78,9 @@ function Gap({ userId, requestId }: { userId: number; requestId: number }) {
   );
 }
 
-function CoverageLine({ line, region }: { line: RequestLine; region?: string }) {
+type LineProps = { line: RequestLine; region?: string; userId: number; onChanged: () => void };
+
+function CoverageLine({ line, region, userId, onChanged }: LineProps) {
   const confirmed = line.assignments.filter((item) => item.status === "confirmed");
   const proposed = line.assignments.filter((item) => item.status === "proposed");
   // Show confirmed bookings primarily; clearly separate any in-review draft changes.
@@ -119,6 +122,10 @@ function CoverageLine({ line, region }: { line: RequestLine; region?: string }) 
         </div>
       </div>
 
+      {line.concession && (
+        <ConcessionDecision userId={userId} concession={line.concession} line={line} onChanged={onChanged} />
+      )}
+
       {!shown.length && !line.uncovered.length ? (
         <p className="px-5 py-3.5 text-xs text-muted">No active bookings yet.</p>
       ) : (
@@ -154,9 +161,9 @@ function CoverageLine({ line, region }: { line: RequestLine; region?: string }) 
   );
 }
 
-type Props = { userId: number; request: RequestDetail; regions: Region[] };
+type Props = { userId: number; request: RequestDetail; regions: Region[]; onChanged: () => void };
 
-export default function RequestCoverage({ userId, request, regions }: Props) {
+export default function RequestCoverage({ userId, request, regions, onChanged }: Props) {
   const showGap = request.staffing.state === "partially_staffed"
     && request.status !== "cancelled" && request.status !== "needs_info"
     && request.lines.some((line) => line.uncovered.length > 0);
@@ -176,7 +183,8 @@ export default function RequestCoverage({ userId, request, regions }: Props) {
       )}
       {showGap && <Gap userId={userId} requestId={request.request_id} />}
       {request.lines.map((line) => (
-        <CoverageLine key={line.line_id} line={line} region={regions.find((r) => r.region_code === line.region_code)?.name} />
+        <CoverageLine key={line.line_id} line={line} userId={userId} onChanged={onChanged}
+          region={regions.find((r) => r.region_code === line.region_code)?.name} />
       ))}
       {!request.lines.length && <p className="text-sm text-muted">No needs on this request.</p>}
     </div>

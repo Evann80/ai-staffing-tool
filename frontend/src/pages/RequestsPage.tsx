@@ -35,7 +35,7 @@ const managerFilters = [
 
 type Queue = Exclude<keyof QueueCounts, "conflicts">;
 
-function overview(counts: QueueCounts, manager: boolean, planChangeCount = 0) {
+function overview(counts: QueueCounts, manager: boolean, planChangeCount = 0, decisions = 0) {
   if (manager) {
     if (counts.conflicts) {
       return `${counts.conflicts} ${counts.conflicts === 1 ? "request has" : "requests have"} a scheduling conflict. Review conflicts first.`;
@@ -46,6 +46,7 @@ function overview(counts: QueueCounts, manager: boolean, planChangeCount = 0) {
     return "Choose a request to staff a team or confirm bookings.";
   }
   if (!counts.all) return "Describe the team you need to get started.";
+  if (decisions) return `Staffing needs your decision on ${decisions} ${decisions === 1 ? "request" : "requests"}.`;
   if (!counts.open) return "You have no open requests.";
   if (counts.needs_info) return `${counts.needs_info} ${counts.needs_info === 1 ? "request needs" : "requests need"} your reply.`;
   return `${counts.open} open ${counts.open === 1 ? "request" : "requests"}. No action needed right now.`;
@@ -181,6 +182,8 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
     ? [...baseVisible].sort((a, b) => priority(b) - priority(a))
     : baseVisible;
   const planChangeCount = manager && rows ? rows.filter((r) => isPlanChange(r)).length : 0;
+  // Changes to a need that staffing put to this account lead and that are still undecided.
+  const decisions = !manager && rows ? rows.filter((r) => r.concession_pending).length : 0;
   const refined = manager && !!(selectedRegions.size || selectedLeads.size || query.trim());
   const toggleStart = () => update("sort", latest ? "" : "latest");
   const Filters = manager ? ManagerFilters : LeadFilters;
@@ -196,7 +199,7 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
           {!manager && <Sunrise />}
           <div>
             <h1 className="page-title">{manager ? "Staffing requests" : `Hi, ${firstName}.`}</h1>
-            {counts && <p className="mt-1.5 text-sm text-muted">{overview(counts, manager, planChangeCount)}</p>}
+            {counts && <p className="mt-1.5 text-sm text-muted">{overview(counts, manager, planChangeCount, decisions)}</p>}
           </div>
         </div>
         {!manager && (

@@ -4,7 +4,9 @@ import { SegmentedControl, ToggleSwitch } from "../../layout/Controls";
 import { skillLabel } from "../../layout/format";
 import { useApi } from "../../layout/useApi";
 import type { Conflict, RequestDetail, RequestLine, StaffingOptions } from "../../types";
+import { ConcessionStatus } from "../request/Concession";
 import { Spark } from "../request/RequestUi";
+import { Alternatives } from "./Alternatives";
 import { type Actions, Failure, link, messageOf, period, primary, secondary, volume } from "./common";
 import { FindPerson } from "./FindPerson";
 import { hasDraft, nextOpenLine } from "./plan";
@@ -29,6 +31,12 @@ export function Matching({
   const [remote, setRemote] = useState(false);
   const [mode, setMode] = useState<"teams" | "manual">(conflict ? "manual" : "teams");
   const [selectedPerson, setSelectedPerson] = useState<number>();
+
+  // While the account lead is deciding, the alternatives stay closed unless the manager
+  // reopens them to replace that proposal. Sending a new one changes the id and closes them.
+  const concession = line.concession;
+  const [replacing, setReplacing] = useState<number>();
+  const awaitingDecision = concession?.status === "pending" && replacing !== concession.proposal_id;
 
   // Load or trigger team options (also supplies Mistral's pick highlight for single-seat candidates!)
   const base = `/lines/${line.line_id}/options`;
@@ -72,6 +80,7 @@ export function Matching({
   const autoKey = `${line.line_id}:${remote}:${request.event_id ?? 0}`;
   const needsAutoFetch = complete
     && !awaitingInfo
+    && !awaitingDecision
     && !busy
     && !optError
     && (remote
@@ -114,6 +123,8 @@ export function Matching({
   const nextNeed = hasDraft(line) ? nextOpenLine(request, line.line_id) : undefined;
   const empty = data && !data.issue && !data.generating && !data.options.length;
   const available = !!data?.options.length;
+  // Changes to the need that Python found when nobody fits it as written.
+  const alternatives = !remote && !awaitingInfo && data?.alternatives?.variants.length ? data.alternatives : undefined;
 
   return (
     <div className="surface space-y-5 p-5">
@@ -171,6 +182,18 @@ export function Matching({
             </p>
           )}
 
+          {concession && (
+            <div className="space-y-2">
+              <ConcessionStatus concession={concession} line={line} lead={request.account_lead.full_name} />
+              {awaitingDecision && (
+                <button type="button" className={link + " text-xs"} disabled={busy}
+                  onClick={() => { setReplacing(concession.proposal_id); void generate(true); }}>
+                  {concession.team_available === false ? "Check again" : "Replace it with another alternative"}
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Manual / Unified 1-click candidate picker */}
           <FindPerson
             userId={userId}
@@ -192,13 +215,26 @@ export function Matching({
           />
 
           {/* Team Comparison Gantt (or bridge below a searched person on multi-seat!) */}
-          {(mode === "teams" || !!lookup) && (
+          {(mode === "teams" || !!lookup) && !(awaitingDecision && !available && !failure) && (
             <section aria-label={awaitingInfo ? "Team preview" : "Team comparison"} className="space-y-3.5">
               {failure && <Failure error={failure} />}
-              {waiting || (busy && !available) ? (
+              {awaitingDecision && !available ? null : waiting || (busy && !available && !alternatives) ? (
                 <p role="status" className="rounded-xl bg-page p-5 text-xs text-muted">
                   Finding feasible teams and ranking with Mistral…
                 </p>
+              ) : alternatives && !available ? (
+                <Alternatives
+                  key={data?.proposal_id}
+                  userId={userId}
+                  save={save}
+                  request={request}
+                  line={line}
+                  found={alternatives}
+                  busy={busy}
+                  refresh={() => void generate(true)}
+                  declined={concession?.status === "declined" ? concession.variant_id : undefined}
+                  keepPending={concession?.status === "pending" ? () => setReplacing(undefined) : undefined}
+                />
               ) : !available ? (
                 <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-page p-5">
                   <div className="max-w-lg space-y-1">
@@ -212,7 +248,8 @@ export function Matching({
                       {empty && !remote && !line.remote_ok
                         ? "Turn on “Include remote” to search outside the region, or inspect individuals in Pick manually."
                         : empty
-                          ? "No candidate covers these dates and skills. Review requirements or discuss a compromise with the account lead."
+                          ? data.alternatives?.blocker
+                            ?? "No candidate covers these dates and skills. Review requirements or discuss a compromise with the account lead."
                           : "Calculate feasible team schedules based on required skills and daily availability."}
                     </p>
                   </div>
