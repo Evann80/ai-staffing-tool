@@ -1541,7 +1541,7 @@
           "staffing"
         ],
         "summary": "Confirm Request",
-        "description": "Confirm the reviewed assignments together after rechecking availability.\n\nArgs:\n    request_id: Request with a team awaiting confirmation.\n    body: Event id from the request detail shown to the manager.\n    user_id: Staffing manager approving the bookings.\n\nReturns:\n    The request id and confirmed status. Partial coverage is allowed.\n\nRaises:\n    HTTPException: If the request is inaccessible, the review is stale, no team is pending or\n        any proposed booking conflicts with the current schedule.",
+        "description": "Confirm the reviewed assignments together after rechecking availability.\n\nArgs:\n    request_id: Request with a team awaiting confirmation.\n    body: Event id from the request detail shown to the manager.\n    user_id: Staffing manager approving the bookings.\n\nReturns:\n    The request id and its status. Partial coverage is confirmed. A review that\n    only releases outdated bookings returns the request to the staffing queue.\n\nRaises:\n    HTTPException: If the request is inaccessible, the review is stale, nothing awaits\n        confirmation or any proposed booking conflicts with the current schedule.",
         "operationId": "confirm_request_api_requests__request_id__confirm_post",
         "parameters": [
           {
@@ -5536,6 +5536,11 @@
             "type": "array",
             "title": "Uncovered"
           },
+          "outdated_bookings": {
+            "type": "boolean",
+            "title": "Outdated Bookings",
+            "description": "A change of plan left confirmed bookings outside the dates or above the FTE of this line. Confirmation replaces them with the proposed team or releases them."
+          },
           "concession": {
             "anyOf": [
               {
@@ -5562,7 +5567,8 @@
           "working_days",
           "staffing",
           "assignments",
-          "uncovered"
+          "uncovered",
+          "outdated_bookings"
         ],
         "title": "RequestLine",
         "description": "One group of people asked for, with who is on it and what is not covered."

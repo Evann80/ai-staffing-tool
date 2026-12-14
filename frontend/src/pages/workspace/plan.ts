@@ -3,7 +3,7 @@ import type { LineAssignment, RequestDetail, RequestLine, StaffingOption } from 
 export type WorkspaceStep = number;
 
 export type NeedState = {
-  key: "conflict" | "needs_info" | "awaiting_lead" | "draft" | "partial_draft" | "booked" | "partial" | "open";
+  key: "conflict" | "needs_info" | "awaiting_lead" | "outdated" | "draft" | "partial_draft" | "booked" | "partial" | "open";
   label: string;
   tone: string;
   bg: string;
@@ -22,6 +22,11 @@ const dayMs = 86_400_000;
 
 export function hasDraft(line: RequestLine) {
   return line.assignments.some((item) => item.status === "proposed");
+}
+
+/** A change of plan left bookings that no longer fit the need, and no draft replaces them yet. */
+export function awaitsRelease(line: RequestLine) {
+  return line.outdated_bookings && !hasDraft(line);
 }
 
 export function reviewGaps(request: RequestDetail, line: RequestLine) {
@@ -46,6 +51,9 @@ export function needState(request: RequestDetail, line: RequestLine): NeedState 
   // A change to the need is with the account lead: the manager has nothing to select yet.
   if (line.concession?.status === "pending") {
     return { key: "awaiting_lead", label: "Awaiting lead", tone: "text-action", bg: "bg-action-tint" };
+  }
+  if (awaitsRelease(line)) {
+    return { key: "outdated", label: "Outdated", tone: "text-needs-info", bg: "bg-needs-info-bg" };
   }
   if (hasDraft(line)) {
     return reviewGaps(request, line).length
@@ -111,6 +119,8 @@ export function resolveStep(request: RequestDetail, chosen?: WorkspaceStep): Wor
   }
   const conflictLine = request.lines.find((l) => lineHasConflict(request, l));
   if (conflictLine) return conflictLine.line_id;
+  const outdatedLine = request.lines.find(awaitsRelease);
+  if (outdatedLine) return outdatedLine.line_id;
   if (request.status === "proposed" && request.staffing.covered_fte_days > 0) {
     const revisedLine = request.lines.find((l) => hasDraft(l));
     if (revisedLine) return revisedLine.line_id;

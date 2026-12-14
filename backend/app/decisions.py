@@ -6,6 +6,7 @@ from psycopg import Connection
 from app import access, concessions, flow, planning, requests_data, suggestions
 from app.api import schemas as s
 from app.matching import person_fit
+from app.request_coverage import outdated_lines
 
 
 def decide(
@@ -214,7 +215,8 @@ def unstage_line(conn: Connection, line_id: int, user_id: int) -> s.RequestStatu
         user_id: Staffing manager discarding the draft on this need.
 
     Returns:
-        The request id and its updated status after removing the draft.
+        The request id and its updated status after removing the draft. The request
+        stays "proposed" while another draft or outdated bookings await confirmation.
 
     Raises:
         HTTPException: 404 if the line does not exist, 409 if no draft exists on the need.
@@ -243,30 +245,44 @@ def unstage_line(conn: Connection, line_id: int, user_id: int) -> s.RequestStatu
         ).fetchone()
         is not None
     )
-    if has_proposed:
+    # Bookings that no longer fit a revised need keep the review open until confirmation.
+    if has_proposed or outdated_lines(conn, [request_id]):
         next_status = "proposed"
     else:
-        has_confirmed = (
-            conn.execute(
-                """SELECT 1 FROM assignments a
-                   JOIN request_lines l USING (line_id)
-                   WHERE l.request_id=%s AND a.status='confirmed' LIMIT 1""",
-                (request_id,),
-            ).fetchone()
-            is not None
-        )
-        if has_confirmed:
-            next_status = "confirmed"
-        else:
-            detail = requests_data.detail(conn, request_id)
-            has_missing = any(line.missing_fields for line in detail.lines)
-            next_status = "needs_info" if has_missing else "ready_to_staff"
-        conn.execute(
-            "UPDATE staffing_requests SET status=%s WHERE request_id=%s", (next_status, request_id)
-        )
+        next_status = _status_after_review(conn, request_id)
     event_type = "proposed" if next_status == "proposed" else "status_changed"
     flow.record(conn, request_id, user_id, event_type, f"Removed draft selection for {label}")
     return s.RequestStatusChange(request_id=request_id, status=next_status)
+
+
+def _status_after_review(conn: Connection, request_id: int) -> str:
+    """Store and return the status of a request that has no review left to finish.
+
+    Args:
+        conn: Transaction holding the request lock.
+        request_id: Request without proposed or outdated bookings.
+
+    Returns:
+        "confirmed" if somebody is booked. Otherwise "needs_info" if a line
+        lacks a required field, or "ready_to_staff".
+    """
+    has_confirmed = (
+        conn.execute(
+            """SELECT 1 FROM assignments a
+               JOIN request_lines l USING (line_id)
+               WHERE l.request_id=%s AND a.status='confirmed' LIMIT 1""",
+            (request_id,),
+        ).fetchone()
+        is not None
+    )
+    if has_confirmed:
+        status = "confirmed"
+    else:
+        detail = requests_data.detail(conn, request_id)
+        has_missing = any(line.missing_fields for line in detail.lines)
+        status = "needs_info" if has_missing else "ready_to_staff"
+    conn.execute("UPDATE staffing_requests SET status=%s WHERE request_id=%s", (status, request_id))
+    return status
 
 
 def _stage(
@@ -316,22 +332,27 @@ def _stage(
 def confirm(
     conn: Connection, request_id: int, user_id: int, event_id: int
 ) -> s.RequestStatusChange:
-    """Recheck the review and availability under lock before confirming all proposed lines.
+    """Recheck the review and availability under lock before closing it on every line.
+
+    A line under review has a proposed team or outdated bookings. Its confirmed
+    bookings are released and its proposed team, which may be empty, takes their place.
 
     Lock people in id order. Under READ COMMITTED, a waiting manager's next
     query sees the bookings committed by the first manager.
 
     Args:
         conn: Transaction that holds the locks until the bookings are committed.
-        request_id: Request whose proposed lines replace their previous bookings.
+        request_id: Request whose lines under review replace their previous bookings.
         user_id: Staffing manager recorded in the request history.
         event_id: Request version displayed when the manager reviewed the team.
 
     Returns:
-        The request id and confirmed status, even for partial coverage.
+        The request id and its status: "confirmed" if somebody is booked, even for
+        partial coverage, otherwise "ready_to_staff" or "needs_info".
 
     Raises:
-        HTTPException: 409 for a stale review, missing proposal, empty team or conflict.
+        HTTPException: 409 for a stale review, a request with nothing to confirm
+            or a conflict.
     """
     if flow.lock_request(conn, request_id) != "proposed":
         raise HTTPException(409, "Propose a team before confirming.")
@@ -344,23 +365,28 @@ def confirm(
            ORDER BY person_id FOR UPDATE""",
         (request_id,),
     ).fetchall()
-    if not people:
+    outdated = list(outdated_lines(conn, [request_id]))
+    if not people and not outdated:
         raise HTTPException(409, "Choose a staffing option before confirmation.")
     if flow.conflicts(conn, request_id):
         raise HTTPException(409, "The team has conflicts. Refresh and review the affected days.")
     conn.execute(
-        """UPDATE assignments SET status='released' WHERE status='confirmed' AND line_id IN
-           (SELECT line_id FROM assignments JOIN request_lines USING(line_id)
-            WHERE request_id=%s AND status='proposed')""",
-        (request_id,),
+        """UPDATE assignments SET status='released' WHERE status='confirmed' AND (
+               line_id = ANY(%s) OR line_id IN (
+                   SELECT line_id FROM assignments JOIN request_lines USING(line_id)
+                   WHERE request_id=%s AND status='proposed'))""",
+        (outdated, request_id),
     )
     conn.execute(
         """UPDATE assignments a SET status='confirmed' FROM request_lines l
            WHERE a.line_id=l.line_id AND l.request_id=%s AND a.status='proposed'""",
         (request_id,),
     )
-    conn.execute(
-        "UPDATE staffing_requests SET status='confirmed' WHERE request_id=%s", (request_id,)
+    status = _status_after_review(conn, request_id)
+    summary = (
+        "Confirmed the proposed assignments"
+        if people
+        else "Released the bookings that no longer fit the need"
     )
-    flow.record(conn, request_id, user_id, "confirmed", "Confirmed the proposed assignments")
-    return s.RequestStatusChange(request_id=request_id, status="confirmed")
+    flow.record(conn, request_id, user_id, "confirmed", summary)
+    return s.RequestStatusChange(request_id=request_id, status=status)
