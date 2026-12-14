@@ -349,6 +349,11 @@ class Effort(Output):
             value = numbers[0]
             if self.unit == "minutes":
                 amount /= 60
+                if amount == value:
+                    return True
+                # With only a numeral and one unit there is no separate fraction in words.
+                if re.fullmatch(r"\s*\d+\s+[^\W\d_]+\s*", self.quote):
+                    return False
             return value == int(value) and (
                 value < amount < value + 1 or self.unit == "days_per_week" and 2 * amount == value
             )

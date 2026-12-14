@@ -699,6 +699,8 @@ def fraction(numerator: int, denominator: int, basis: str) -> dict:
         ("4 half days per week", 2, "days_per_week", 0.4),
         ("1h30", 90, "minutes", 0.188),
         ("1 heure et demie", 90, "minutes", 0.188),
+        ("1,5 heure", 90, "minutes", 0.188),
+        ("2 minutes", 150, "minutes", None),
         ("2 hours 15 minutes", 2.25, "hours", 0.281),
         ("1h30", 30, "minutes", None),
         ("2h90", 210, "minutes", None),
