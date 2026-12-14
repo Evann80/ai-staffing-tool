@@ -1940,7 +1940,7 @@
           "staffing"
         ],
         "summary": "Reject Proposal",
-        "description": "Discard a pending proposal and keep the current plan intact.\n\nArgs:\n    proposal_id: Preview to discard.\n    user_id: Account authorized to review the proposal.\n\nReturns:\n    The rejection and unchanged request status.\n\nRaises:\n    HTTPException: If the proposal is inaccessible, already reviewed or\n        belongs to an inactive request.",
+        "description": "Discard a pending proposal and keep the current plan intact.\n\nArgs:\n    proposal_id: Preview to discard.\n    user_id: Account authorized to review the proposal.\n    body: Optional reason, kept for the staffing manager when a concession is declined.\n\nReturns:\n    The rejection and unchanged request status.\n\nRaises:\n    HTTPException: If the proposal is inaccessible, already reviewed or\n        belongs to an inactive request.",
         "operationId": "reject_proposal_api_proposals__proposal_id__reject_post",
         "parameters": [
           {
@@ -1969,6 +1969,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RejectProposalIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3963,6 +3980,16 @@
             "type": "integer",
             "title": "Proposal Id"
           },
+          "line_id": {
+            "type": "integer",
+            "title": "Line Id",
+            "description": "Line the concession was sent on."
+          },
+          "variant_id": {
+            "type": "string",
+            "title": "Variant Id",
+            "description": "Matches the computed variant it was sent from."
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -4074,10 +4101,22 @@
           },
           "evidence": {
             "items": {
-              "$ref": "#/components/schemas/Evidence"
+              "$ref": "#/components/schemas/SharedExcerpt"
             },
             "type": "array",
             "title": "Evidence"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Why the account lead declined, when they said so."
           },
           "sent_by": {
             "type": "string",
@@ -4104,6 +4143,8 @@
         "type": "object",
         "required": [
           "proposal_id",
+          "line_id",
+          "variant_id",
           "status",
           "kind",
           "covered_fte_days",
@@ -4116,7 +4157,7 @@
           "can_revert"
         ],
         "title": "LineConcession",
-        "description": "The latest change to the need offered on a line, shown identically to both roles.\n\nA staffing manager sends it and the customer's account lead decides. The coverage is\na projection made when it was sent. Nobody is reserved before the manager confirms\na team."
+        "description": "The latest change to the need offered on a line, shown identically to both roles.\n\nA staffing manager sends it and the customer's account lead decides. The coverage is\na projection made when it was sent. Nobody is reserved before the manager confirms\na team. After an accepted split, both half-time lines carry the same concession."
       },
       "LineIn": {
         "properties": {
@@ -5204,6 +5245,25 @@
         "title": "RegionDemandDriver",
         "description": "One active request contributing to a region's unfilled FTE in the reporting month."
       },
+      "RejectProposalIn": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "title": "RejectProposalIn",
+        "description": "Optional reason for discarding a proposal. Recorded for a declined concession."
+      },
       "RequestDetail": {
         "properties": {
           "request_id": {
@@ -5789,6 +5849,32 @@
         ],
         "title": "SendConcessionIn",
         "description": "The concession a manager sends after checking the evidence and stating the risk.\n\nOnly the variant is chosen here. Levels, roles and coverage are recomputed by the server."
+      },
+      "SharedExcerpt": {
+        "properties": {
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role",
+            "description": "Split only: 1 or 2, the half-time role the excerpt supports."
+          }
+        },
+        "type": "object",
+        "required": [
+          "quote"
+        ],
+        "title": "SharedExcerpt",
+        "description": "Profile excerpt as the account lead reads it: the words, never the person."
       },
       "Skill": {
         "properties": {

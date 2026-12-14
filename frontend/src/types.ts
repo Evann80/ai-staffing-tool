@@ -279,6 +279,8 @@ export type LineAssignment = {
 
 export type LineConcession = {
   proposal_id: number;
+  line_id: number;
+  variant_id: string;
   status: "pending" | "expired" | "accepted" | "declined" | "reverted";
   kind: "level" | "split";
   skill_id?: number | null;
@@ -291,7 +293,8 @@ export type LineConcession = {
   uncovered: Array<UncoveredPeriod>;
   note: string;
   condition: string | null;
-  evidence: Array<Evidence>;
+  evidence: Array<SharedExcerpt>;
+  reason?: string | null;
   sent_by: string;
   team_available?: boolean | null;
   can_revert: boolean;
@@ -496,6 +499,10 @@ export type RegionDemandDriver = {
   fte: number;
 };
 
+export type RejectProposalIn = {
+  reason?: string | null;
+};
+
 export type RequestDetail = {
   request_id: number;
   event_id: number | null;
@@ -575,6 +582,11 @@ export type SendConcessionIn = {
   note: string;
   condition?: string | null;
   evidence?: Array<Evidence>;
+};
+
+export type SharedExcerpt = {
+  quote: string;
+  role?: number | null;
 };
 
 export type Skill = {

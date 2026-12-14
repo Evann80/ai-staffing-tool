@@ -23,6 +23,10 @@ from app.api import schemas as s
 # A line can only be revisited while no team on the request is waiting for a review.
 OPEN = {"ready_to_staff", "confirmed"}
 MAX_VARIANTS = 3
+NOT_OPEN = (
+    "An alternative can be sent once no draft is under review on this request. "
+    "Confirm or clear the drafts on the other needs first."
+)
 NOTHING_HELPS = (
     "Neither a lower level nor two half-time roles makes anyone available. "
     "Revisit the dates, the region or the skills with the account lead."
@@ -39,6 +43,7 @@ class Payload(BaseModel):
     condition: str | None
     evidence: list[s.Evidence]
     created_line_id: int | None = None
+    reason: str | None = None
 
 
 def _change(variant: s.ConcessionVariant) -> str:
@@ -118,7 +123,7 @@ def blocker(conn: Connection, request: s.RequestDetail, line: s.RequestLine) -> 
         HTTPException: 422 if the line has no customer working day.
     """
     if request.status not in OPEN:
-        return "A concession needs a request that is ready to staff or confirmed."
+        return NOT_OPEN
     if line.missing_fields:
         return "Complete the request line before offering a concession."
     if line.assignments:
@@ -555,18 +560,32 @@ def accept(
     )
 
 
-def decline(conn: Connection, request_id: int, user_id: int, payload: dict) -> None:
-    """Record the refusal so the staffing manager sees it. The need stays as it was.
+def decline(
+    conn: Connection,
+    request_id: int,
+    user_id: int,
+    proposal_id: int,
+    payload: dict,
+    reason: str | None,
+) -> None:
+    """Record the refusal and its reason for the staffing manager. The need stays as it was.
 
     Args:
         conn: Transaction holding the request lock.
         request_id: Request that owns the line.
         user_id: Account lead of the customer.
+        proposal_id: Pending concession being declined.
         payload: Concession stored when the manager sent it.
+        reason: Why the customer cannot accept it, if the account lead said so.
     """
     sent = Payload.model_validate(payload)
     summary = f"Declined {_change(sent.variant)} on {sent.line_label}"
-    flow.record(conn, request_id, user_id, "concession_declined", summary)
+    flow.record(conn, request_id, user_id, "concession_declined", summary, reason or None)
+    if reason:
+        conn.execute(
+            "UPDATE proposals SET payload = payload || %s WHERE proposal_id=%s",
+            (Jsonb({"reason": reason}), proposal_id),
+        )
 
 
 def _merge_back(conn: Connection, request_id: int, sent: Payload) -> list[s.FieldChange]:

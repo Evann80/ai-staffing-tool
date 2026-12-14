@@ -67,11 +67,20 @@ def _alternatives(conn: Connection, request: s.RequestDetail, line_id: int, advi
     """
     line = next(line for line in request.lines if line.line_id == line_id)
     found = concessions.find(conn, request, line)
-    if advise and found.variants:
+    # What the account lead just declined is not recommended again.
+    declined = (
+        line.concession.variant_id
+        if line.concession and line.concession.status == "declined"
+        else None
+    )
+    undecided = [variant for variant in found.variants if variant.variant_id != declined]
+    if advise and undecided:
         try:
-            found.advice = ai.advise(conn, request, line, found.variants)
+            found.advice = ai.advise(conn, request, line, undecided)
         except HTTPException as exc:
             found.advice_issue = str(exc.detail)
+    elif advise and found.variants:
+        found.advice_issue = "The account lead declined the only alternative."
     return found.model_dump(mode="json")
 
 

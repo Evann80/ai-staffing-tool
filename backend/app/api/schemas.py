@@ -379,15 +379,26 @@ class SplitPart(BaseModel):
     people: int = Field(description="People who could hold this role when it was computed.")
 
 
+class SharedExcerpt(BaseModel):
+    """Profile excerpt as the account lead reads it: the words, never the person."""
+
+    quote: str
+    role: int | None = Field(
+        default=None, description="Split only: 1 or 2, the half-time role the excerpt supports."
+    )
+
+
 class LineConcession(BaseModel):
     """The latest change to the need offered on a line, shown identically to both roles.
 
     A staffing manager sends it and the customer's account lead decides. The coverage is
     a projection made when it was sent. Nobody is reserved before the manager confirms
-    a team.
+    a team. After an accepted split, both half-time lines carry the same concession.
     """
 
     proposal_id: int
+    line_id: int = Field(description="Line the concession was sent on.")
+    variant_id: str = Field(description="Matches the computed variant it was sent from.")
     status: ConcessionStatus = Field(
         description="Expired means the request changed before the account lead decided."
     )
@@ -408,7 +419,10 @@ class LineConcession(BaseModel):
     condition: str | None = Field(
         description="Customer commitment the account lead must confirm before accepting."
     )
-    evidence: list[Evidence]
+    evidence: list[SharedExcerpt]
+    reason: str | None = Field(
+        default=None, description="Why the account lead declined, when they said so."
+    )
     sent_by: str
     team_available: bool | None = Field(
         default=None,
@@ -823,6 +837,12 @@ class ApplyProposalIn(BaseModel):
         default=False,
         description="The account lead confirms the customer condition attached to a concession.",
     )
+
+
+class RejectProposalIn(BaseModel, str_strip_whitespace=True):
+    """Optional reason for discarding a proposal. Recorded for a declined concession."""
+
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class ConfirmStaffingIn(BaseModel):

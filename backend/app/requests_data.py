@@ -24,6 +24,7 @@ from app.api.schemas import (
     RequestLine,
     RequestList,
     RequestSummary,
+    SharedExcerpt,
     StatusStep,
 )
 from app.request_coverage import (
@@ -202,13 +203,16 @@ def _concessions(conn: Connection, request_ids: list[int]) -> dict[int, tuple]:
     return {line_id: saved for line_id, *saved in rows}
 
 
-def _concession(saved: tuple, version: int | None, lines: list[RequestLine]) -> LineConcession:
+def _concession(
+    saved: tuple, version: int | None, lines: list[RequestLine], open_request: bool
+) -> LineConcession:
     """Derive what both roles see from the stored proposal and the current request.
 
     Args:
         saved: Proposal id, stored status, version at sending, payload and sender name.
         version: Latest event of the request.
         lines: Lines the concession changed: the targeted one, then the role a split added.
+        open_request: No draft is under review, so the need can be restored.
 
     Returns:
         The concession without the projected team, which stays with staffing managers.
@@ -218,15 +222,28 @@ def _concession(saved: tuple, version: int | None, lines: list[RequestLine]) -> 
     status = {"applied": "accepted", "rejected": "declined", "reverted": "reverted"}.get(
         stored, "pending" if event_id == version else "expired"
     )
+    variant = payload["variant"]
+    # The projected people are listed in the order of the roles they would hold.
+    people = [assignment["person_id"] for assignment in variant["assignments"]]
+    split = variant["kind"] == "split"
     return LineConcession(
-        **payload["variant"],
+        **variant,
         proposal_id=proposal_id,
+        line_id=payload["line_id"],
         status=status,
         note=payload["note"],
         condition=payload["condition"],
-        evidence=payload["evidence"],
+        evidence=[
+            SharedExcerpt(
+                quote=item["quote"], role=people.index(item["person_id"]) + 1 if split else None
+            )
+            for item in payload["evidence"]
+        ],
+        reason=payload.get("reason"),
         sent_by=sender,
-        can_revert=status == "accepted" and not any(line.assignments for line in lines),
+        can_revert=status == "accepted"
+        and open_request
+        and not any(line.assignments for line in lines),
     )
 
 
@@ -314,7 +331,14 @@ def _requests(
                 saved = concessions[line.line_id]
                 added = saved[3].get("created_line_id")
                 changed = [line, *(other for other in lines[rid] if other.line_id == added)]
-                line.concession = _concession(saved, version, changed)
+                shown = _concession(
+                    saved, version, changed, status in {"ready_to_staff", "confirmed"}
+                )
+                line.concession = shown
+                # Both half-time roles of an accepted split carry the same decision.
+                if shown.status == "accepted":
+                    for other in changed[1:]:
+                        other.concession = shown
         requests.append(
             RequestDetail(
                 **row,

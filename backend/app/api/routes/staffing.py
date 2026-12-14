@@ -98,7 +98,11 @@ def draft_staffing_options(
         payload = suggestions.build(conn, request, line_id, include_remote, recommend)
         alternatives = payload["alternatives"]
         if not payload["options"] and not (alternatives and alternatives["variants"]):
-            raise HTTPException(409, "No available candidates. Review the dates, region or skills.")
+            # Say why no alternative is offered when that is what the manager can act on.
+            reason = alternatives["blocker"] if alternatives else None
+            if reason not in {concessions.NOT_OPEN, concessions.NOTHING_HELPS}:
+                reason = "No available candidates. Review the dates, region or skills."
+            raise HTTPException(409, reason)
         if recommend and not suggestions.is_current(conn, payload):
             raise HTTPException(409, "Availability changed. Generate fresh options.")
         pid = flow.save(conn, rid, user_id, "options", payload, version)
@@ -371,12 +375,15 @@ def revert_proposal(tasks: BackgroundTasks, proposal_id: int, user_id: UserId) -
 
 
 @router.post("/proposals/{proposal_id}/reject")
-def reject_proposal(proposal_id: int, user_id: UserId) -> s.ProposalOutcome:
+def reject_proposal(
+    proposal_id: int, user_id: UserId, body: s.RejectProposalIn | None = None
+) -> s.ProposalOutcome:
     """Discard a pending proposal and keep the current plan intact.
 
     Args:
         proposal_id: Preview to discard.
         user_id: Account authorized to review the proposal.
+        body: Optional reason, kept for the staffing manager when a concession is declined.
 
     Returns:
         The rejection and unchanged request status.
@@ -386,4 +393,5 @@ def reject_proposal(proposal_id: int, user_id: UserId) -> s.ProposalOutcome:
             belongs to an inactive request.
     """
     with db.connect() as conn:
-        return decisions.decide(conn, proposal_id, user_id, False)
+        reason = body.reason if body else None
+        return decisions.decide(conn, proposal_id, user_id, False, reason=reason)

@@ -183,7 +183,8 @@ def test_account_lead_accepts_the_level_and_only_confirmation_books_the_person(c
     assert (pending["from_level"], pending["to_level"]) == (3, 2)
     assert (pending["covered_fte_days"], pending["demand_fte_days"]) == (20, 20)
     assert (pending["note"], pending["condition"]) == (NOTE, CONDITION)
-    assert pending["evidence"] == [{"person_id": 26, "quote": QUOTE}]
+    assert pending["evidence"] == [{"quote": QUOTE, "role": None}]
+    assert (pending["line_id"], pending["variant_id"]) == (cloud.line_id, f"level:{cloud.cloud}")
     assert pending["sent_by"] == "Sofia Lindqvist" and not pending["can_revert"]
     rows = lead.get("/api/requests?queue=all").json()["requests"]
     assert [r["request_id"] for r in rows if r["concession_pending"]] == [cloud.request_id]
@@ -249,19 +250,39 @@ def test_decline_keeps_the_need_and_tells_the_manager(cloud):
     proposal = cloud.concession()["proposal_id"]
     reject = f"/api/proposals/{proposal}/reject"
     assert manager.post(reject).status_code == 403
-    declined = post(lead, f"/proposals/{proposal}/reject")
+    why = "The customer wants an expert for the migration itself."
+    declined = post(lead, f"/proposals/{proposal}/reject", {"reason": f"  {why} "})
     assert (declined["outcome"], declined["status"]) == ("rejected", "ready_to_staff")
     assert lead.post(reject).status_code == 409
     assert cloud.apply().status_code == 409
 
     review = cloud.detail(manager)
-    assert review["lines"][0]["concession"]["status"] == "declined"
+    refused = review["lines"][0]["concession"]
+    assert (refused["status"], refused["reason"]) == ("declined", why)
     assert review["events"][-1]["type"] == "concession_declined"
+    assert review["events"][-1]["text"] == why
     assert review["events"][-1]["actor"]["full_name"] == "Claire Vasseur"
     assert cloud.cloud_level() == 3 and not review["lines"][0]["assignments"]
     assert [found["kind"] for found in cloud.variants()] == ["level", "split"]
     assert cloud.send().status_code == 200
     assert cloud.concession()["status"] == "pending"
+
+
+def test_a_declined_alternative_stays_listed_but_is_not_recommended_again(cloud, monkeypatch):
+    assert cloud.send().status_code == 200
+    post(lead, f"/proposals/{cloud.concession()['proposal_id']}/reject")
+    monkeypatch.setenv("MISTRAL_API_KEY", "offline")
+    abstain = {"reading": "-", "key": "none", "evidence": [], "risk": "No support.", "question": ""}
+    complete = AsyncMock(return_value=reply(abstain))
+    monkeypatch.setattr(client, "_complete", complete)
+
+    found = post(manager, f"{cloud.line}/options")["alternatives"]
+    assert [variant["key"] for variant in found["variants"]] == ["A", "B"]
+    assert found["variants"][0]["variant_id"] == cloud.concession()["variant_id"]
+    data, schema = complete.await_args.args[4:6]
+    assert schema["properties"]["key"]["enum"] == ["B", "none"]
+    assert [offered["key"] for offered in data["concessions"]] == ["B"]
+    assert [profile["person_id"] for profile in data["profiles"]] == [26, 28]
 
 
 def test_lost_profile_blocks_the_agreement_until_the_manager_sends_the_new_projection(
@@ -574,7 +595,9 @@ def test_account_lead_accepts_the_split_and_each_role_is_staffed_separately(roll
         assert (line["start_date"], line["end_date"]) == ("2027-03-01", "2027-05-31")
         assert not line["assignments"] and line["staffing"]["demand_fte_days"] == 31.5
     assert first["concession"]["status"] == "accepted" and first["concession"]["can_revert"]
-    assert first["concession"]["team_available"] and second["concession"] is None
+    # Both roles carry the decision, so neither can be changed by a second concession.
+    assert first["concession"]["team_available"] and second["concession"] == first["concession"]
+    assert first["concession"]["line_id"] == rollout.line_id
     # The daily volume is unchanged, so the split alone moves no indicator.
     review = rollout.detail(manager)
     assert review["staffing"]["demand_fte_days"] == 63 and france() == pytest.approx(initial)

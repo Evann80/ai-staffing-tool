@@ -15,6 +15,7 @@ def decide(
     apply: bool,
     option_key: str | None = None,
     condition_confirmed: bool = False,
+    reason: str | None = None,
 ) -> s.ProposalOutcome:
     """Apply or reject a pending proposal once, locking the request before the proposal.
 
@@ -26,6 +27,7 @@ def decide(
         apply: Apply the reviewed changes if true, otherwise discard the preview.
         option_key: Selected team key for a choice between staffing options.
         condition_confirmed: Explicit confirmation of a concession's customer condition.
+        reason: Why the account lead declines a concession, if they said so.
 
     Returns:
         The decision and the resulting request status.
@@ -67,7 +69,7 @@ def decide(
             propose_team(conn, request_id, user_id, kind, payload, option_key)
             status = "proposed"
     elif kind == "concession":
-        concessions.decline(conn, request_id, user_id, payload)
+        concessions.decline(conn, request_id, user_id, proposal_id, payload, reason)
     outcome = "applied" if apply else "rejected"
     conn.execute("UPDATE proposals SET status=%s WHERE proposal_id=%s", (outcome, proposal_id))
     return s.ProposalOutcome(
