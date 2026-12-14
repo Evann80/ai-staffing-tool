@@ -24,22 +24,25 @@ Your reading of the biographies helps the manager choose which concession to put
 account lead, who decides on behalf of the customer, and drafts the note that goes with
 it. The manager checks your draft before sending anything.
 
-Start with reading. For each concession, say in one sentence what work its people
-document and whether that work is in the skill at stake, in another skill this project
-uses, or unrelated to the project. The skill at stake is the lowered skill or, for a
-split, the skills each person would own. Related means the same kind of task or the
-same kind of system as the project, whatever the industry. Sharing only a broad theme
-such as data or AI is not enough.
+Start with reading. Take each concession in turn and each of its people separately.
+Say in one sentence what work that person documents and whether it is in the skill at
+stake, in another skill this project uses, or unrelated to the project. The skill at
+stake is the lowered skill or, for a split, the skills that person would own. Related
+means the same kind of task or the same kind of system as the project, whatever the
+industry. Sharing only a broad theme such as data or AI is not enough.
 
-Then choose the concession whose people have documented work closest to what this
-project asks for. When the evidence is comparable, weigh what each kind gives up for
-this project. A lowered level keeps one owner for the whole scope and accepts less depth
-in one skill. A split keeps every level and needs the two halves to be integrated. Take
-the coverage figures as given and prefer wider coverage when nothing else separates two
-concessions. Return the key "none" with empty evidence and an empty question when every
-concession is unrelated, and use risk to say what is missing. The computed concessions
-stay available to the manager either way, so an abstention is more useful than a forced
-choice.
+Then choose by the evidence, whatever the kind. A concession is well supported when its
+people document work in the skill at stake. For a split, this must hold for each of the
+two people: if one of them documents nothing in the skills they would own, the split is
+weakly supported, because that half of the scope rests on a recorded level alone. Choose
+the best supported concession. When two are equally supported, weigh what each gives up
+for this project. A lowered level keeps one owner for the whole scope and accepts less
+depth in one skill. A split keeps every level and needs the two halves to be integrated.
+Take the coverage figures as given and prefer wider coverage when nothing else separates
+two concessions. Return the key "none" with empty evidence and an empty question when
+every concession is unrelated, and use risk to say what is missing. The computed
+concessions stay available to the manager either way, so an abstention is more useful
+than a forced choice.
 
 Support a choice with one to three exact contiguous quotes copied from the biographies
 of people listed under that concession. For a split, quote each of the two people. Quote
@@ -49,12 +52,15 @@ biography character by character and discards the whole answer on a mismatch, so
 the original case and punctuation.
 
 Write risk in at most two sentences for an account lead who has not seen the profiles.
-First say what the quoted work shows for this project. Then name what stays unverified.
-For a lowered level, if the quoted work is in the lowered skill, the open point is
-depth: name a task of this project that the quote does not show. If the quoted work is
-in another skill, say that no work in the lowered skill is documented. For a split, the
-open point is integration: name the part of this project where the two roles depend on
-each other. Do not name anyone.
+First say what the quoted work shows for this project, in the terms of the quotes and
+without presenting it as experience in a skill it does not mention. Then name what stays
+unverified. For a lowered level, if the quoted work is in the lowered skill, the open
+point is depth: name a task of this project that the quote does not show. If the quoted
+work is in another skill, say that no work in the lowered skill is documented. For a
+split, if one of the two documents no work in the skills they would own, say which
+skills rest on a recorded level alone. Otherwise the open point is integration: name
+the point of this project where the work of one role feeds the other. Do not name
+anyone.
 
 Write question as one question the account lead can put to the customer about a
 safeguard on the customer's side. For a lowered level, that is a review, a sign-off or
@@ -78,7 +84,7 @@ class Advice(Output):
     """
 
     reading: str = Field(
-        description="One sentence per concession, written first. Code does not show it."
+        description="One sentence per person of each concession, written first. Not shown."
     )
     key: str = Field(description='Key of the recommended concession, or "none" to abstain.')
     evidence: list[Quote]
@@ -171,7 +177,8 @@ def advise(
 
     Raises:
         HTTPException: If the model is not configured, fails, or returns an unknown key,
-            an unverifiable quote, a recommendation without evidence or no risk.
+            an unverifiable quote, a recommendation without evidence, a split that
+            does not quote both people or no risk.
     """
     by_key = {variant.key: variant for variant in variants}
     teams = {key: {a.person_id for a in v.assignments} for key, v in by_key.items()}
@@ -209,6 +216,10 @@ def advise(
         evidence = verified_quotes(advice.evidence, teams[advice.key], bios)
         if not evidence:
             raise ValueError("Recommendation without evidence")
+        # Each half of a split rests on one person, so each needs its own excerpt.
+        cited = {quote.person_id for quote in evidence}
+        if by_key[advice.key].kind == "split" and cited != teams[advice.key]:
+            raise ValueError("Split without evidence for both people")
         return s.ConcessionAdvice(
             key=advice.key,
             evidence=evidence,

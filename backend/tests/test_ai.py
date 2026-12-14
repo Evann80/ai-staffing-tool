@@ -2153,6 +2153,12 @@ def test_concession_advice_describes_a_split_by_who_would_own_which_skills(
     }
     assert "Jo" not in user["content"] and "Alex" not in user["content"]
 
+    # Each half rests on one person, so a split quoting only one of them is refused.
+    post.return_value = reply(advice(key="C", evidence=quotes[:1]))
+    with pytest.raises(HTTPException) as error:
+        ai.advise(conn, detail, detail.lines[0], [*variants, split])
+    assert error.value.status_code == 502
+
 
 def test_concession_advice_has_its_own_model_setting_and_never_reasons(
     conn, detail, post, variants, monkeypatch
