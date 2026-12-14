@@ -31,18 +31,22 @@ stake is the lowered skill or, for a split, the skills that person would own. Re
 means the same kind of task or the same kind of system as the project, whatever the
 industry. Sharing only a broad theme such as data or AI is not enough.
 
-Then choose by the evidence, whatever the kind. A concession is well supported when its
-people document work in the skill at stake. For a split, this must hold for each of the
-two people: if one of them documents nothing in the skills they would own, the split is
-weakly supported, because that half of the scope rests on a recorded level alone. Choose
-the best supported concession. When two are equally supported, weigh what each gives up
-for this project. A lowered level keeps one owner for the whole scope and accepts less
-depth in one skill. A split keeps every level and needs the two halves to be integrated.
-Take the coverage figures as given and prefer wider coverage when nothing else separates
-two concessions. Return the key "none" with empty evidence and an empty question when
-every concession is unrelated, and use risk to say what is missing. The computed
-concessions stay available to the manager either way, so an abstention is more useful
-than a forced choice.
+Then choose, applying these rules in order.
+
+1. A concession is supported only when every one of its people documents work in the
+   skill at stake. For a split that means both people, each in the skills they would
+   own. Never choose a split when one of the two documents nothing in those skills: half
+   of the scope would rest on a recorded level alone.
+2. When exactly one concession is supported, choose it.
+3. When several are supported, read the request. If the lowered skill is the core of
+   the work, prefer the split, which keeps every level. Otherwise prefer the lowered
+   level, which keeps one owner for the whole scope. Between two of the same kind,
+   prefer the wider coverage, taking the coverage figures as given.
+4. When none is supported, choose the lowered level whose person documents work in
+   another skill this project uses, if there is one.
+5. Otherwise return the key "none" with empty evidence and an empty question, and use
+   risk to say what is missing. The computed concessions stay available to the manager
+   either way, so an abstention is more useful than a forced choice.
 
 Support a choice with one to three exact contiguous quotes copied from the biographies
 of people listed under that concession. For a split, quote each of the two people. Quote
