@@ -1,6 +1,6 @@
 import { Link, useLocation } from "react-router";
 import type { Region, RequestSummary, Staffing } from "../types";
-import { countLabel, formatDate } from "./format";
+import { countLabel, formatDate, openWork, staffingLabel } from "./format";
 import { StatusBadge } from "./StatusBadge";
 
 const staffingLabels = {
@@ -9,21 +9,13 @@ const staffingLabels = {
   fully_staffed: "Fully staffed",
 };
 
-function StaffingBadge({ staffing }: { staffing: Staffing }) {
-  const { state, seats_filled, seats_total, covered_fte_days, demand_fte_days } = staffing;
-  let detail = seats_total === null ? "seats unknown" : `${seats_filled} of ${countLabel(seats_total, "seat")}`;
-  // A partial assignment can cover many days without filling a whole seat.
-  if (state === "partially_staffed" && seats_filled === 0) {
-    detail = demand_fte_days === null
-      ? `${covered_fte_days} FTE days covered`
-      : `${covered_fte_days} of ${demand_fte_days} FTE-days`;
-  }
-
+function StaffingBadge({ staffing, manager = false }: { staffing: Staffing; manager?: boolean }) {
+  const { state } = staffing;
   const colour = state === "fully_staffed" ? "text-confirmed" : state === "partially_staffed" ? "text-needs-info" : "text-muted";
   return (
     <span className={colour} title={staffingLabels[state]}>
       <span className="sr-only">{staffingLabels[state]} · </span>
-      {detail}
+      {staffingLabel(staffing, manager)}
     </span>
   );
 }
@@ -49,7 +41,7 @@ function need(request: RequestSummary, manager: boolean) {
   return headcount_total === null ? lines : `${lines} · ${countLabel(headcount_total, "person", "people")}`;
 }
 
-function Attention({ request }: { request: RequestSummary }) {
+function attentionNotice(request: RequestSummary) {
   if (request.conflict_count) {
     return (
       <span className="inline-flex items-center gap-1.5 font-medium text-conflict">
@@ -68,10 +60,21 @@ function Attention({ request }: { request: RequestSummary }) {
   if (request.missing_fields.length) {
     return <span className="text-needs-info">{request.missing_fields.join(", ")}</span>;
   }
-  if (request.status === "confirmed" && request.open_seat_from) {
-    return <span className="text-needs-info">Staffing gap from {formatDate(request.open_seat_from, false)}</span>;
-  }
-  return <span className="text-muted max-xl:hidden">—</span>;
+  return null;
+}
+
+function Attention({ request }: { request: RequestSummary }) {
+  const notice = attentionNotice(request);
+  const gap = openWork(request);
+  if (!notice && !gap) return <span className="text-muted max-xl:hidden">—</span>;
+  return (
+    <div className="space-y-1">
+      {notice}
+      {gap && (
+        <span className={`block text-[13px] ${request.status === "confirmed" ? "text-needs-info" : "text-muted"}`}>{gap}</span>
+      )}
+    </div>
+  );
 }
 
 function activityDate(at: string, today: string) {
@@ -189,9 +192,9 @@ export default function RequestTable({ requests, manager = false, regions = [], 
       <table className="request-table">
         <thead>
           <tr>
-            <th scope="col" className={manager ? "w-[25%]" : "w-[32%]"}>{manager ? "Request" : "Project"}</th>
+            <th scope="col" className={manager ? "w-[23%]" : "w-[32%]"}>{manager ? "Request" : "Project"}</th>
             {manager && <th scope="col" className="w-[15%]">Account lead</th>}
-            {manager && <th scope="col" className="w-[17%]">Region & need</th>}
+            {manager && <th scope="col" className="w-[15%]">Region & need</th>}
             <th scope="col" aria-sort={manager ? (latest ? "descending" : "ascending") : undefined}>
               {manager ? (
                 <button type="button" className="hidden items-center gap-1 font-semibold text-action xl:inline-flex"
@@ -200,8 +203,8 @@ export default function RequestTable({ requests, manager = false, regions = [], 
                 </button>
               ) : "Starts"}
             </th>
-            {manager && <th scope="col" className="w-[15%]">Attention</th>}
-            <th scope="col" className="w-[15%]">Status{manager && " & staffing"}</th>
+            {manager && <th scope="col" className="w-[16%]">Attention</th>}
+            <th scope="col" className={manager ? "w-[18%]" : "w-[15%]"}>Status{manager && " & staffing"}</th>
             {!manager && <th scope="col">Staffing</th>}
             {!manager && <th scope="col" className="w-[21%]">Last updated</th>}
           </tr>
@@ -241,7 +244,9 @@ export default function RequestTable({ requests, manager = false, regions = [], 
                 {manager && <td><Attention request={row} /></td>}
                 <td>
                   <StatusBadge status={row.status} compact />
-                  {manager && <span className="ml-2 text-[13px] xl:ml-0 xl:block"><StaffingBadge staffing={row.staffing} /></span>}
+                  {manager && row.status !== "cancelled" && (
+                    <span className="ml-2 text-[13px] xl:ml-0 xl:block"><StaffingBadge staffing={row.staffing} manager /></span>
+                  )}
                 </td>
                 {!manager && <td>{row.status === "cancelled" ? "—" : <StaffingBadge staffing={row.staffing} />}</td>}
                 {!manager && <td><LastUpdate request={row} today={today} /></td>}
