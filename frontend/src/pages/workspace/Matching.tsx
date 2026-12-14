@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ConflictError } from "../../api";
+import { CopilotPanel } from "../../layout/CopilotPanel";
 import { SegmentedControl, ToggleSwitch } from "../../layout/Controls";
 import { skillLabel } from "../../layout/format";
 import { useApi } from "../../layout/useApi";
-import type { Conflict, RequestDetail, RequestLine, StaffingOptions } from "../../types";
+import type { Conflict, ExploreLineOut, RequestDetail, RequestLine, StaffingOptions } from "../../types";
 import { ConcessionStatus } from "../request/Concession";
 import { Spark } from "../request/RequestUi";
 import { Alternatives } from "./Alternatives";
@@ -21,10 +22,11 @@ type Props = Actions & {
   clearPeriod: () => void;
   clearProposalError?: () => void;
   selectLine: (lineId: number) => void;
+  openDiscussion?: () => void;
 };
 
 export function Matching({
-  request, line, region, awaitingInfo, conflict, clearPeriod, clearProposalError, selectLine, userId, save,
+  request, line, region, awaitingInfo, conflict, clearPeriod, clearProposalError, selectLine, openDiscussion, userId, save,
 }: Props) {
   const multiple = line.headcount !== 1;
   const complete = !line.missing_fields.length;
@@ -293,6 +295,56 @@ export function Matching({
                 </>
               )}
             </section>
+          )}
+
+          {/* What-If Staffing Explorer (expanded by default on hard/partial/blocked needs, collapsed on clean 100% matches) */}
+          {!awaitingInfo && (
+            <CopilotPanel<ExploreLineOut["suggested_levers"]>
+              key={line.line_id}
+              title="Explore trade-offs with Mistral"
+              subtitle="Simulate remote, date shifts, concessions, or near-miss profiles without changing bookings."
+              placeholder="Ask e.g. compare remote vs +2 weeks vs lowering a skill level…"
+              toolLabel="simulation"
+              collapsible
+              defaultOpen={!!(empty || alternatives || conflict || (available && (data.options[0]?.short_days ?? 0) > 0))}
+              suggestions={[
+                "Compare remote, a +2 week shift, and lowering a skill level",
+                "Who are the closest near-miss candidates and what blocks them?",
+                "What is the safest trade-off to propose to the account lead?",
+              ]}
+              ask={async (messages) => {
+                const res = await api<ExploreLineOut>(userId, `/lines/${line.line_id}/explore`, { messages });
+                return { answer: res.answer, tools_used: res.tools_used, ai: res.ai, extra: res.suggested_levers };
+              }}
+              renderActions={(turn) => {
+                const levers = turn.extra ?? [];
+                const canEnableRemote = levers.includes("enable_remote") && !remote && !line.remote_ok;
+                const canAskLead = levers.includes("ask_lead") && !!openDiscussion;
+                if (!canEnableRemote && !canAskLead) return null;
+                return (
+                  <div className="flex flex-wrap gap-2 pt-0.5">
+                    {canEnableRemote && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoteToggle(true)}
+                        className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
+                      >
+                        Turn on “Include remote”
+                      </button>
+                    )}
+                    {canAskLead && (
+                      <button
+                        type="button"
+                        onClick={openDiscussion}
+                        className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
+                      >
+                        Open Discussion →
+                      </button>
+                    )}
+                  </div>
+                );
+              }}
+            />
           )}
 
           {/* Gentle Natural Flow Nudge to the Next Open Need (never forcefully teleports!) */}
