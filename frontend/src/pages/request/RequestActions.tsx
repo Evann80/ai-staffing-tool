@@ -242,7 +242,7 @@ export function ChangePlan({ userId, request, onDone, onClose }: Props & { onDon
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-[13px] text-muted">
               {request.status === "confirmed"
-                ? <>Confirming moves the request back to <strong className="text-proposed">Proposed</strong> for review.</>
+                ? <>Only changes to staffed needs move the request back to <strong className="text-proposed">Proposed</strong> for review.</>
                 : "Confirm to apply these changes to your request."}
             </p>
             <div className="flex flex-wrap gap-2">

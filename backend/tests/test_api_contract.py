@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app import ai, requests_data, suggestions
 from app.ai import client
+from app.api import schemas as s
 from app.api.export_openapi import OPENAPI_FILE, contract_as_json
 from app.api.export_types import TYPES_FILE, contract_as_types
 from app.api.main import app
@@ -791,3 +792,94 @@ def test_confirmation_projects_the_whole_request_without_reserving_capacity(data
     assert confirmed["staffing"]["covered_fte_days"] == 129.5
     assert confirmed["staffing"]["state"] == "partially_staffed"
     assert confirmed["lines"][1] == unchanged
+
+
+@pytest.fixture
+def scoped_request(database):
+    """Confirm scoping first and leave delivery open on the same request.
+
+    Args:
+        database: Disposable database shared by the API calls.
+
+    Returns:
+        Request detail with one booked line followed by one unstaffed line.
+    """
+    body = new_request()
+    delivery, scope = body["lines"]
+    scope.update(start_date="2027-02-01", end_date="2027-02-26", fte=0.4)
+    delivery["end_date"] = "2027-05-31"
+    body["lines"] = [scope, delivery]
+    rid = post(lead, "/requests", body)["request_id"]
+    path = f"/api/requests/{rid}"
+    scope_id = manager.get(path).json()["lines"][0]["line_id"]
+    choices = manager.get(f"/api/lines/{scope_id}/options").json()
+    post(manager, f"/proposals/{choices['proposal_id']}/apply", {"option_key": "A"})
+    assert confirm(manager.get(path).json()).status_code == 200
+    return manager.get(path).json()
+
+
+def test_open_line_stays_editable_and_refreshes_options_after_partial_confirmation(scoped_request):
+    rid = scoped_request["request_id"]
+    path = f"/requests/{rid}"
+    scope, delivery = scoped_request["lines"]
+    line_id = delivery["line_id"]
+    options = f"/api/lines/{line_id}/options"
+    assert manager.get(options).json() is None
+    initial = france()
+
+    first = post(lead, path + "/plan-change", {"line_id": line_id, "end_date": "2027-04-30"})
+    assert post(lead, f"/proposals/{first['proposal_id']}/apply")["status"] == "confirmed"
+    preview = manager.get(options).json()
+    assert preview["options"]
+    second = post(lead, path + "/plan-change", {"line_id": line_id, "start_date": "2027-04-01"})
+    assert post(lead, f"/proposals/{second['proposal_id']}/apply")["status"] == "confirmed"
+    changed = manager.get("/api" + path).json()
+    assert changed["lines"][0] == scope
+    assert not changed["lines"][1]["assignments"]
+    assert changed["staffing"]["state"] == "partially_staffed"
+    assert changed["confirmation_coverage"] is None
+    assert changed["status_history"] == scoped_request["status_history"]
+    assert [event["diff"] for event in changed["events"][-2:]] == [first["diff"], second["diff"]]
+    assert france() == pytest.approx(initial - 2)
+    assert confirm(changed).status_code == 409
+
+    stale = f"/api/proposals/{preview['proposal_id']}/apply"
+    assert manager.post(stale, json={"option_key": "A"}).status_code == 409
+    current = manager.get(options).json()
+    assert current["options"]
+    post(manager, f"/proposals/{current['proposal_id']}/apply", {"option_key": "A"})
+    assert confirm(manager.get("/api" + path).json()).status_code == 200
+    final = lead.get("/api" + path).json()
+    assert final["lines"][0] == scope
+    assert final["staffing"]["state"] == "fully_staffed"
+
+
+def test_mixed_change_still_requires_review_of_the_booked_line(scoped_request, monkeypatch):
+    path = f"/requests/{scoped_request['request_id']}"
+    scope, delivery = scoped_request["lines"]
+    changes = [
+        s.FieldChange(
+            line_id=line["line_id"],
+            line_label=line["label"],
+            field="end_date",
+            before=line["end_date"],
+            after=end,
+        )
+        for line, end in [(scope, "2027-02-19"), (delivery, "2027-04-30")]
+    ]
+    monkeypatch.setattr(ai, "plan_change", lambda *_: (changes, None))
+    draft = post(lead, path + "/plan-change", {"text": "Shorten both phases."})
+    assert post(lead, f"/proposals/{draft['proposal_id']}/apply")["status"] == "proposed"
+    review = manager.get("/api" + path).json()
+    booked, open_line = review["lines"]
+    assert open_line["end_date"] == "2027-04-30" and not open_line["assignments"]
+    assert {a["status"]: a["end_date"] for a in booked["assignments"]} == {
+        "confirmed": "2027-02-26",
+        "proposed": "2027-02-19",
+    }
+    assert confirm(scoped_request).status_code == 409
+    assert confirm(review).status_code == 200
+    final = lead.get("/api" + path).json()
+    assert final["status"] == "confirmed"
+    assert final["staffing"]["state"] == "partially_staffed"
+    assert final["lines"][0]["assignments"][0]["end_date"] == "2027-02-19"

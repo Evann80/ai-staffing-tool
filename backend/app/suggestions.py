@@ -56,11 +56,14 @@ def schedule(
         tasks: FastAPI tasks run after the transaction commits and the response is sent.
         result: Outcome of submission, clarification or proposal approval.
     """
-    if result.status not in {"needs_info", "ready_to_staff", "proposed"}:
+    if result.status not in {"needs_info", "ready_to_staff", "proposed", "confirmed"}:
         return
     rid = result.request_id
     request = requests_data.detail(conn, rid)
     event = max(request.events, key=lambda item: item.event_id)
+    # Editing an open line refreshes its options even when the rest stays confirmed.
+    if result.status == "confirmed" and event.type != "plan_changed":
+        return
     # Discussion advances the version, but only field edits warrant a new ranking.
     if request.pending_question or (event.type == "question_answered" and not event.diff):
         return

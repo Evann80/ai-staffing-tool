@@ -150,7 +150,8 @@ def change_plan(conn: Connection, request_id: int, user_id: int, payload: dict) 
         payload: Saved field changes and the text to record in the activity feed.
 
     Returns:
-        "proposed" for a previously confirmed request, otherwise "ready_to_staff".
+        "proposed" if any bookings were staged for review. Changes to unstaffed
+        lines alone keep the current "ready_to_staff" or "confirmed" status.
 
     Raises:
         HTTPException: If a review is pending, the edits fail validation or no
@@ -159,6 +160,7 @@ def change_plan(conn: Connection, request_id: int, user_id: int, payload: dict) 
     request = detail(conn, request_id)
     if request.status in {"proposed", "needs_info"}:
         raise HTTPException(409, "Finish the current review before changing the plan.")
+    status = request.status
     diff = [s.FieldChange.model_validate(d) for d in payload["diff"]]
     for line, new in revised_lines(conn, request, diff):
         conn.execute(
@@ -174,8 +176,8 @@ def change_plan(conn: Connection, request_id: int, user_id: int, payload: dict) 
                 line.line_id,
             ),
         )
-        team = shifted_team(line, new)
         if line.assignments:
+            team = shifted_team(line, new)
             if (
                 new.headcount < line.headcount
                 or new.region_code != line.region_code
@@ -186,7 +188,7 @@ def change_plan(conn: Connection, request_id: int, user_id: int, payload: dict) 
                     raise HTTPException(409, "No eligible team for the new constraints.")
                 team = replacements[0].assignments
             stage(conn, line.line_id, team)
-    status = "proposed" if request.status == "confirmed" else "ready_to_staff"
+            status = "proposed"
     conn.execute("UPDATE staffing_requests SET status=%s WHERE request_id=%s", (status, request_id))
     flow.record(
         conn,
