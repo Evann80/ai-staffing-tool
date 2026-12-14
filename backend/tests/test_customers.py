@@ -10,8 +10,8 @@ from psycopg import Connection
 
 from app import db, decisions, request_actions, requests_data, suggestions
 from app.api.main import app
-from app.api.routes.leadership import value_per_fte
 from app.api.schemas import LineIn, LineSkillIn, NewRequestIn
+from app.kpis import value_per_fte
 
 SOFIA, MARC, CLAIRE, HELEN = 1, 2, 3, 5
 HALDEN = 39

@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from app.api.routes.leadership import demand, value_per_fte
+from app.kpis import demand, value_per_fte
 
 MARCH = date(2027, 3, 1)
 

@@ -2,7 +2,9 @@
 
 from collections.abc import Iterator
 from datetime import date
+from unittest.mock import AsyncMock
 
+import httpx2
 import psycopg
 import pytest
 from psycopg import sql
@@ -24,9 +26,30 @@ def offline_models(monkeypatch: pytest.MonkeyPatch):
         "MISTRAL_RECOMMEND_MODEL",
         "MISTRAL_PLAN_MODEL",
         "MISTRAL_CONCESSION_MODEL",
+        "MISTRAL_LEADERSHIP_MODEL",
+        "MISTRAL_EXPLORE_MODEL",
         "MISTRAL_API_KEY",
     ):
         monkeypatch.delenv(key, raising=False)
+
+
+@pytest.fixture
+def mistral(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    """Stand in for Mistral's network while the SDK stays real.
+
+    Queue replies on the mock with `side_effect`, then read the requests it received.
+    Ask for it after `conn` or `database`, which both clear the API key.
+
+    Args:
+        monkeypatch: Sets a placeholder key and replaces the HTTP transport.
+
+    Returns:
+        The mock that receives every request the SDK sends.
+    """
+    monkeypatch.setenv("MISTRAL_API_KEY", "offline")
+    mock = AsyncMock()
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", mock)
+    return mock
 
 
 @pytest.fixture(scope="session")

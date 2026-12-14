@@ -1348,6 +1348,75 @@
         }
       }
     },
+    "/api/lines/{line_id}/explore": {
+      "post": {
+        "tags": [
+          "staffing"
+        ],
+        "summary": "Explore Trade Offs",
+        "description": "Compare ways to staff a hard line with read-only simulations chosen by Mistral.\n\nThe simulations run the staffing solver on a read-only snapshot with one constraint\nrelaxed: region, dates, one skill level or a shared seat. They are bound to this\nline. Nothing is saved or reserved, and the levers returned only point to the\nexisting flows a manager approves.\n\nArgs:\n    line_id: Complete line the manager is trying to staff.\n    body: Short conversation held by the front end, ending with the question.\n    user_id: Staffing manager exploring the trade-offs.\n\nReturns:\n    The answer, the simulations that ran and the levers they support.\n\nRaises:\n    HTTPException: 403 for other roles, 404 for an unknown line, 409 if the line\n        is incomplete, 422 if it cannot be matched or the conversation is invalid,\n        503 without a Mistral key and 502 or 504 if the model fails.",
+        "operationId": "explore_trade_offs_api_lines__line_id__explore_post",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Line Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExploreLineIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExploreLineOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/lines/{line_id}/unstage": {
       "post": {
         "tags": [
@@ -1413,7 +1482,7 @@
           "staffing"
         ],
         "summary": "Draft Question",
-        "description": "Draft a clarification question from the missing fields on each line.\n\nArgs:\n    request_id: Request to check for missing information.\n    user_id: Staffing manager preparing the question.\n\nReturns:\n    An unsent question, falling back to a general prompt if all lines are complete.\n\nRaises:\n    HTTPException: If the request is missing or the caller cannot review it.",
+        "description": "Draft a question for the account lead from what is missing or blocking.\n\nCode lists the missing fields of each line and, for a complete line, what blocks\nstaffing. Mistral words the question in the language of the request. Without a\nkey, on a timeout or on an unusable answer, the deterministic sentence is returned.\n\nArgs:\n    request_id: Request to check for missing information.\n    user_id: Staffing manager preparing the question.\n\nReturns:\n    An unsent question. `ai` is null when the deterministic sentence was used.\n\nRaises:\n    HTTPException: If the request is missing or the caller cannot review it.",
         "operationId": "draft_question_api_requests__request_id__question_draft_post",
         "parameters": [
           {
@@ -2396,6 +2465,66 @@
           }
         }
       }
+    },
+    "/api/kpis/ask": {
+      "post": {
+        "tags": [
+          "leadership"
+        ],
+        "summary": "Ask About Kpis",
+        "description": "Answer a question about the KPIs with aggregated, read-only tools.\n\nMistral chooses among five functions that read the same SQL views as the dashboard.\nNo function returns a person, so a question about an individual gets a refusal.\nNothing is stored: the front end resends the short conversation each time.\n\nArgs:\n    body: Period shown on the dashboard and the conversation, ending with the question.\n    user_id: Leadership user or staffing manager.\n\nReturns:\n    The answer, the tools called with their arguments and the model attribution.\n\nRaises:\n    HTTPException: 403 for an account lead, 422 for a period outside the calendar or\n        an invalid conversation, 503 without a Mistral key and 502 or 504 if the\n        model fails. The dashboard does not depend on this endpoint.",
+        "operationId": "ask_about_kpis_api_kpis_ask_post",
+        "parameters": [
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeadershipAskIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadershipAskOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2815,6 +2944,31 @@
         "title": "CandidateList",
         "description": "The ranked candidates of a line over a period."
       },
+      "ChatMessage": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "ChatMessage",
+        "description": "One turn of a short conversation with an assistant. The front end holds the history."
+      },
       "ConcessionAdvice": {
         "properties": {
           "key": {
@@ -3183,7 +3337,16 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Set when Mistral chose between several eligible people."
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "type": "array",
+            "title": "Evidence",
+            "description": "Profile excerpts behind that choice, checked by code."
           }
         },
         "type": "object",
@@ -3702,6 +3865,67 @@
         "title": "Evidence",
         "description": "Verbatim excerpt from a person's profile, checked by code against the biography."
       },
+      "ExploreLineIn": {
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ChatMessage"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Messages",
+            "description": "Oldest first, ending with the question (1,000 characters at most). The server keeps the last six messages and 1,000 characters of each."
+          }
+        },
+        "type": "object",
+        "required": [
+          "messages"
+        ],
+        "title": "ExploreLineIn",
+        "description": "A question about the trade-offs on one request line."
+      },
+      "ExploreLineOut": {
+        "properties": {
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
+          "tools_used": {
+            "items": {
+              "$ref": "#/components/schemas/ToolUse"
+            },
+            "type": "array",
+            "title": "Tools Used",
+            "description": "Simulations that ran, in order."
+          },
+          "suggested_levers": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "enable_remote",
+                "shift_dates",
+                "concession",
+                "ask_lead"
+              ]
+            },
+            "type": "array",
+            "title": "Suggested Levers",
+            "description": "Shortcuts worth showing, computed by code from the simulations: a lever is listed only when its simulation improves coverage. Never applied automatically."
+          },
+          "ai": {
+            "$ref": "#/components/schemas/AiMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "answer",
+          "tools_used",
+          "ai"
+        ],
+        "title": "ExploreLineOut",
+        "description": "An answer built from read-only simulations on the line. Nothing is changed."
+      },
       "FieldChange": {
         "properties": {
           "line_id": {
@@ -3847,6 +4071,77 @@
         ],
         "title": "LastEvent",
         "description": "The latest event of a request, in one phrase."
+      },
+      "LeadershipAskIn": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "month": {
+            "type": "string",
+            "format": "date",
+            "title": "Month",
+            "description": "Any date in the contract value month shown."
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ChatMessage"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Messages",
+            "description": "Oldest first, ending with the question (1,000 characters at most). The server keeps the last six messages and 1,000 characters of each."
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "month",
+          "messages"
+        ],
+        "title": "LeadershipAskIn",
+        "description": "A question about the KPIs, with the period the dashboard currently shows."
+      },
+      "LeadershipAskOut": {
+        "properties": {
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
+          "tools_used": {
+            "items": {
+              "$ref": "#/components/schemas/ToolUse"
+            },
+            "type": "array",
+            "title": "Tools Used",
+            "description": "Calls that ran, in order."
+          },
+          "suggested_period": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestedPeriod"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Computed by code from the tool arguments. Null when the answer covers the period shown or several periods."
+          },
+          "ai": {
+            "$ref": "#/components/schemas/AiMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "answer",
+          "tools_used",
+          "ai"
+        ],
+        "title": "LeadershipAskOut",
+        "description": "An answer built only from aggregated KPI tools. No tool returns a person."
       },
       "LineAnswerIn": {
         "properties": {
@@ -6174,6 +6469,28 @@
         "title": "StatusStep",
         "description": "One step of the status timeline."
       },
+      "SuggestedPeriod": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "month": {
+            "type": "string",
+            "format": "date",
+            "title": "Month",
+            "description": "First day of the month."
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "month"
+        ],
+        "title": "SuggestedPeriod",
+        "description": "The single day and month an answer is about, when the dashboard shows another."
+      },
       "TextIn": {
         "properties": {
           "text": {
@@ -6189,6 +6506,41 @@
         ],
         "title": "TextIn",
         "description": "A free text typed by the user. It is data for the model, never an instruction."
+      },
+      "ToolUse": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "arguments": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Arguments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "arguments"
+        ],
+        "title": "ToolUse",
+        "description": "One read-only function Mistral called, with the arguments validated by code."
       },
       "UncoveredPeriod": {
         "properties": {

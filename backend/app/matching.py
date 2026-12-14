@@ -1,9 +1,10 @@
 """Rank candidates and simulate replacing all assignments on one request line."""
 
 from collections.abc import Collection
-from dataclasses import dataclass
-from datetime import date
+from dataclasses import dataclass, field
+from datetime import date, timedelta
 from decimal import Decimal
+from typing import Literal
 
 from fastapi import HTTPException
 from psycopg import Connection, Cursor
@@ -45,6 +46,26 @@ class _Match:
     expertise: int
 
 
+@dataclass
+class NearMiss:
+    """A person kept off a line by one constraint only.
+
+    Attributes:
+        candidate: The person, with levels and availability over the line's period.
+        reason: "partial_availability" when every mandatory level is met but some
+            working days are not free, "one_level_below" when every day is free but
+            one mandatory skill is recorded one level under the requirement.
+        skill: The skill one level short, in the second case.
+        blocked: In the first case, the stretches with too little free FTE on at least
+            one customer working day.
+    """
+
+    candidate: Candidate
+    reason: Literal["partial_availability", "one_level_below"]
+    skill: SkillMatch | None = None
+    blocked: list[AvailabilitySegment] = field(default_factory=list)
+
+
 def candidates(
     conn: Connection,
     line_id: int,
@@ -81,7 +102,7 @@ def candidates(
 
 
 def _demand(
-    cur: Cursor[DictRow], line_id: int, start: date | None, end: date | None
+    cur: Cursor[DictRow], line_id: int, start: date | None, end: date | None, shift_days: int = 0
 ) -> tuple[int, _Line, list[DictRow]]:
     """Validate the line and distinguish customer working days from the full calendar.
 
@@ -90,6 +111,7 @@ def _demand(
         line_id: Line to replace.
         start: Optional first day within the line.
         end: Optional last day within the line.
+        shift_days: Simulate the whole line moved by this many days.
 
     Returns:
         Request id, demand and calendar days with holidays and leave.
@@ -115,6 +137,10 @@ def _demand(
     required = ("start_date", "end_date", "region_code", "headcount", "fte")
     if not row["has_skills"] or any(row[field] is None for field in required):
         raise HTTPException(422, "Complete the request line before matching people.")
+    if shift_days:
+        # A what-if reads the line as if it had moved. The stored dates stay as they are.
+        row["start_date"] += timedelta(days=shift_days)
+        row["end_date"] += timedelta(days=shift_days)
     start = start or row["start_date"]
     end = end or row["end_date"]
     if not row["start_date"] <= start <= end <= row["end_date"]:
@@ -155,6 +181,7 @@ def _load(
     person_id: int | None = None,
     lowered_skill_id: int | None = None,
     any_level: bool = False,
+    shift_days: int = 0,
 ) -> tuple[_Line, dict[int, _Match], int]:
     """Load the ranked pool or inspect one named profile regardless of eligibility.
 
@@ -168,6 +195,7 @@ def _load(
         lowered_skill_id: Simulate this skill one level lower without editing the line.
         any_level: Keep people below a mandatory level, to look for two people who
             meet the levels together.
+        shift_days: Simulate the whole line moved by this many days.
 
     Returns:
         Demand, matching results by id and the number hidden by region.
@@ -176,7 +204,7 @@ def _load(
         HTTPException: 404 for a missing line or 422 for invalid demand or dates.
     """
     with conn.cursor(row_factory=dict_row) as cur:
-        request_id, line, calendar = _demand(cur, line_id, start, end)
+        request_id, line, calendar = _demand(cur, line_id, start, end, shift_days)
         # A proposal replaces the whole sibling line, even on dates or for
         # people it no longer covers. Other requests still reserve confirmed FTE.
         bookings = cur.execute(
@@ -469,11 +497,57 @@ def half_time(conn: Connection, line_id: int) -> list[Candidate]:
     ]
 
 
+def near_misses(
+    conn: Connection, line_id: int, include_remote: bool = False, limit: int = 5
+) -> list[NearMiss]:
+    """List the people a single constraint keeps off the line.
+
+    Two cases count. Someone who meets every mandatory level but is not free on every
+    working day. Or someone free on every working day whose only shortfall is one
+    mandatory skill, recorded exactly one level under the requirement. An unrecorded
+    skill never counts, as for a lowered level.
+
+    Args:
+        conn: Open database connection.
+        line_id: Line to inspect over its full period.
+        include_remote: Also look in other regions for an on-site line.
+        limit: Largest number of people to return.
+
+    Returns:
+        Near misses by decreasing matching score, then by person id.
+
+    Raises:
+        HTTPException: 404 for an unknown line or 422 for invalid demand or dates.
+    """
+    line, pool, _ = _load(conn, line_id, include_remote, any_level=True)
+    found = []
+    for match in pool.values():
+        candidate = match.candidate
+        short = [m for m in candidate.skill_matches if m.required and m.level < m.min_level]
+        every_day = candidate.free_days == candidate.total_days
+        one_below = (
+            len(short) == 1 and short[0].level >= 1 and short[0].level == short[0].min_level - 1
+        )
+        if not short and not every_day:
+            blocked = [
+                segment
+                for segment in candidate.availability
+                if segment.free_fte < line.fte
+                and any(segment.start_date <= day <= segment.end_date for day in line.days)
+            ]
+            found.append(NearMiss(candidate, "partial_availability", blocked=blocked))
+        elif every_day and one_below:
+            found.append(NearMiss(candidate, "one_level_below", short[0]))
+    found.sort(key=lambda miss: (-miss.candidate.score, miss.candidate.person.person_id))
+    return found[:limit]
+
+
 def options(
     conn: Connection,
     line_id: int,
     include_remote: bool = False,
     lowered_skill_id: int | None = None,
+    shift_days: int = 0,
 ) -> list[StaffingOption]:
     """Build up to three distinct, feasible replacements for the entire line.
 
@@ -483,6 +557,8 @@ def options(
         include_remote: Also allow other regions when explicitly enabled by the manager.
         lowered_skill_id: Simulate this skill one level lower. Leave and bookings
             still apply day by day, and the line itself is not changed.
+        shift_days: Simulate the line moved by this many days, earlier when negative.
+            Holidays, leave and bookings are read for the moved period.
 
     Returns:
         Options in stable order, or an empty list if no person can contribute.
@@ -490,7 +566,9 @@ def options(
     Raises:
         HTTPException: 404 for an unknown line or 422 for invalid demand or dates.
     """
-    line, pool, _ = _load(conn, line_id, include_remote, lowered_skill_id=lowered_skill_id)
+    line, pool, _ = _load(
+        conn, line_id, include_remote, lowered_skill_id=lowered_skill_id, shift_days=shift_days
+    )
     if not pool:
         return []
 
