@@ -82,7 +82,7 @@ def _day_pattern(mention: DateMention) -> str:
     """Match the literal word for a day or its numeric form inside a compact range."""
     if mention.day_quote and not any(c.isdecimal() for c in mention.day_quote):
         return re.escape(mention.day_quote)
-    return rf"0?{mention.day}(?:er|st|nd|rd|th)?"
+    return rf"0?{mention.day}(?:er|st|nd|rd|th|\.)?"
 
 
 def _date_mentions(
@@ -97,25 +97,32 @@ def _date_mentions(
         return start, end
     if first.month != last.month or not first.day or not last.day or bool(start) == bool(end):
         return start, end
-    days = re.search(
-        rf"(?<![\w/.-])({_day_pattern(first)})\s*(?:[^\W\d_]+|[-–—])\s*"
+    ranges = re.finditer(
+        rf"(?<![\w/.-])({_day_pattern(first)})\s*(?:[^\W\d_]+(?:\s+[^\W\d_]+)?|[-–—])\s*"
         rf"({_day_pattern(last)})(?![\w/-])",
         source,
         re.IGNORECASE,
     )
-    if days:
-        # The verified month must belong to this range, not a later mention of that day.
-        if not start and source.startswith(last.excerpt(source), days.start(2)):
+    bound, group = (first, 1) if start else (last, 2)
+    excerpt = bound.excerpt(source)
+    for days in ranges:
+        # Match the verified month at this occurrence, including articles before the day.
+        index = excerpt.find(days[group])
+        if index < 0 or not source.startswith(excerpt, days.start(group) - index):
+            continue
+        if not start:
             start = first.read(
                 source[: days.end(1)] + source[days.end() :], today, shared_month=True
             )
-        elif not end and source[: days.end(1)].endswith(first.excerpt(source)):
+        else:
             end = last.read(
                 source[: days.start()] + source[days.start(2) :],
                 today,
                 last=True,
                 shared_month=True,
             )
+        if start and end:
+            break
     return start, end
 
 
@@ -131,9 +138,10 @@ def _line_evidence(need: Need, lines: list[Need], raw_text: str) -> Need:
         if locations.keys() == {need.region_code}:
             need = need.model_copy(update={"location_quote": locations[need.region_code]})
 
-    # A leading task immediately before the staffing clause can only belong to one line.
-    for skill in need.skills:
-        phrase = skill.matched_from
+    # A task or measurement may introduce the line just before the first comma.
+    phrases = [skill.matched_from for skill in need.skills]
+    phrases.extend(value.quote for value in (need.duration, need.effort) if value)
+    for phrase in phrases:
         if not phrase.strip() or any(phrase in line.source_quote for line in lines):
             continue
         match = re.search(
@@ -230,8 +238,17 @@ def _draft(
     if start and duration and count:
         calculated = duration_end(start, count, duration.unit)
         # A single cited day cannot override a stated length by being returned twice.
-        repeated_start = start == end and start_quote and source.count(start_quote) == 1
+        repeated_start = (
+            (start == end or start_date == end_date)
+            and start_quote
+            and source.count(start_quote) == 1
+        )
         if end is None or repeated_start:
+            if end is None and last:
+                mismatch = (
+                    "The exact end date was unclear. Check the date calculated "
+                    "from the stated duration."
+                )
             end = calculated
         elif end != calculated:
             mismatch = (

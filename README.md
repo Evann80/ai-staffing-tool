@@ -87,7 +87,7 @@ Mistral extracts the original count and unit. Python calculates inclusive dates.
 
 At intake, two explicitly stated dates take precedence over a computed duration. If they disagree, the draft keeps both dates and flags the difference for review. The date warning stays visible until the period is edited. The original message remains available alongside the draft.
 
-“Today”, “tomorrow”, “in three weeks” and “next Monday” use the date shown in the app. A named next weekday means its next occurrence, strictly after that date. Work covering “next week” runs from the following Monday through Friday. A one-hour workshop counts as 0.125 FTE on a single day. If only the week is known, the day needs clarification.
+“Today”, “tomorrow”, “in three weeks” and “next Monday” use the date shown in the app. A named next weekday means its next occurrence, strictly after that date. Work covering “next week” runs from the following Monday through Friday. A one-hour workshop counts as 0.125 FTE on a single day. If only the week is known, the day needs clarification. Rates use a five-day week and an eight-hour day. Three half days per week give 0.3 FTE, while a single 90-minute workshop gives 0.188 FTE after rounding.
 
 For plan changes, Mistral selects one operation per phase. A shift preserves the elapsed days and can be anchored to either boundary. A fixed deadline keeps the end unchanged. A new range replaces both boundaries. Extending **by** a month adds a month to the stored end. A month-end deadline stays at month end, so April 30 becomes May 31. Setting a **total** of one month computes the inclusive end from the original or revised start.
 

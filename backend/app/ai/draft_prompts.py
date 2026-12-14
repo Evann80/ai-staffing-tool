@@ -38,9 +38,12 @@ and its work unit. A weekly rate describes effort, never task length.
 - Use fte for a share of working time. For a fraction in words or digits extract
   its two integers and cite the words for time or capacity in basis_quote.
   Never divide. Use a numeric amount for a stated decimal FTE.
-- Keep percent, days_per_week, hours_per_week, hours and minutes in the stated unit.
+- Keep percent, days_per_week, half_days_per_week and hours_per_week in the
+  stated unit. Use decimal amounts for mixed numbers. For a single session
+  that combines hours and minutes, use total minutes and quote the whole time.
 - Named full_time, half_time and unquantified part_time have amount null.
-  Never assume part time means half time or that an unspecified rate is full time.
+  Never assume part time means half time.
+  Headcount and calendar length alone give effort=null, even for an entire phase.
 
 ## Examples of individual fields
 Calendar targets
@@ -146,10 +149,11 @@ this phase, then use the first applicable shape.
 2. Two new boundaries use start_date and end_date. For all of next week
    use next_workweek for both. Never copy old dates to keep the length.
 3. Use action and target for one boundary or a shift.
+   - finish_keep_duration moves BOTH dates when a new last day or a change
+     to the end is given with the constraint to keep the length.
    - move_keep_duration moves a phase by an offset or to a new start. Default
      for a postponed or advanced phase, even when staffing changes too.
    - start_keep_end requires a fixed deadline for THIS phase.
-   - finish_keep_duration sets a new finish and explicitly keeps the length.
    - end_only requires an explicit deadline, finish, extension or shortening
      BY an amount, with the original start. A phase name alone cannot mean its end.
 For a target date use the stated calendar reference. For a shift from a stored
@@ -168,6 +172,9 @@ Include direction words in the quote when adjacent. Never compute a date.
 - "Bring integration forward by nine days" ->
   {"action":"move_keep_duration","target":{"quote":"nine days","amount":9,"unit":"days",
     "direction":"earlier"}}
+- "The pilot now ends on August 6. Preserve the time we booked." ->
+  {"action":"finish_keep_duration","target":{"quote":"August 6","month":8,"day":6,
+    "day_quote":"6","year":null,"year_quote":null}}
 - "Postpone just the rollout by seven weeks" ->
   {"action":"move_keep_duration","target":{"quote":"seven weeks","amount":7,"unit":"weeks",
     "direction":"later"}}

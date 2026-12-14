@@ -520,6 +520,27 @@ def test_repeated_start_or_length_does_not_replace_a_calculated_end(conn, post, 
     assert draft.warning is None
 
 
+def test_duration_can_precede_the_staffing_clause(conn, post):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    excerpt = DELIVERY.replace(" to 30 April", "")
+    text = "For two weeks, " + excerpt
+    line = need(source_quote=excerpt, duration=TWO_WEEKS, end_date=None)
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert (draft.start_date, draft.end_date) == (date(2027, 3, 1), date(2027, 3, 12))
+    assert draft.source_quote == "two weeks, " + excerpt
+
+
+def test_approximate_end_and_valid_length_produce_a_reviewable_date(conn, post):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    text = DELIVERY.replace("to 30 April", "for two weeks, until mid-March")
+    line = need(source_quote=text, duration=TWO_WEEKS, end_date=mention("mid-March", 3, None))
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert (draft.start_date, draft.end_date) == (date(2027, 3, 1), date(2027, 3, 12))
+    assert "Check" in draft.warning
+
+
 @pytest.mark.parametrize(
     ("quantity", "amount"), [("un mois et demi", 1.5), ("quelques mois", None)]
 )
@@ -641,6 +662,13 @@ def fraction(numerator: int, denominator: int, basis: str) -> dict:
         ("3 quarts de son temps", fraction(3, 4, "temps"), "fte", 0.75),
         ("3 quarts de son temps", fraction(1, 4, "temps"), "fte", None),
         ("1/2 journée par semaine", 0.5, "days_per_week", 0.1),
+        ("2 jours et demi par semaine", 2.5, "days_per_week", 0.5),
+        ("3 demi-journées par semaine", 3, "half_days_per_week", 0.3),
+        ("4 half days per week", 2, "days_per_week", 0.4),
+        ("1h30", 90, "minutes", 0.188),
+        ("2 hours 15 minutes", 2.25, "hours", 0.281),
+        ("1h30", 30, "minutes", None),
+        ("2h90", 210, "minutes", None),
         ("à 1/5e temps", None, "fte", 0.2),
         ("60 %", 60, "minutes", None),
         ("3 jours par semaine", 2, "days_per_week", None),
@@ -1480,6 +1508,34 @@ def test_analysis_resolves_omitted_year_in_python(conn, post, model_year):
             mention("19 February 2027", 2, 19, 2027, "2027"),
             "2027-02-08",
             "2027-02-19",
+        ),
+        (
+            "entre le 2 et le 18 avril 2027",
+            mention("2", 4, 2),
+            mention("18 avril 2027", 4, 18),
+            "2027-04-02",
+            "2027-04-18",
+        ),
+        (
+            "from the 4th to the 22nd of June 2027",
+            mention("the 4th of June 2027", 6, 4),
+            mention("the 22nd of June 2027", 6, 22),
+            "2027-06-04",
+            "2027-06-22",
+        ),
+        (
+            "vom 3. bis 14. Mai 2027",
+            mention("3. Mai 2027", 5, 3),
+            mention("14. Mai 2027", 5, 14),
+            "2027-05-03",
+            "2027-05-14",
+        ),
+        (
+            "3 to 5 consultants from 3 to 5 May 2027",
+            mention("3", 5, 3),
+            mention("5 May 2027", 5, 5),
+            "2027-05-03",
+            "2027-05-05",
         ),
         (
             "March 22–26, 2027",

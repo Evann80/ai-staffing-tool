@@ -41,6 +41,11 @@ def quoted_value(quote: str, source: str, *, calendar: bool = False) -> bool:
     return re.search(left + re.escape(quote) + right, source) is not None
 
 
+def _quantities(quote: str) -> list[Decimal]:
+    """Read the digits in an excerpt, including decimal separators."""
+    return [Decimal(n.replace(",", ".").replace("٫", ".")) for n in QUANTITY.findall(quote)]
+
+
 def agrees_with_amount(quote: str, amount: float | Decimal | None) -> bool:
     """Compare a short measurement with its only numeric literal, if present.
 
@@ -51,13 +56,8 @@ def agrees_with_amount(quote: str, amount: float | Decimal | None) -> bool:
     Returns:
         Whether the digits agree. The model interprets quantities written in words.
     """
-    numbers = QUANTITY.findall(quote)
-    if not numbers:
-        return True
-    if amount is None or len(numbers) != 1:
-        return False
-    literal = numbers[0].replace(",", ".").replace("٫", ".")
-    return Decimal(literal) == Decimal(str(amount))
+    numbers = _quantities(quote)
+    return not numbers or (amount is not None and numbers == [Decimal(str(amount))])
 
 
 def with_trailing_year(quote: str, source: str, *, last: bool = False) -> str:
@@ -297,7 +297,9 @@ class AfterToday(Output):
 class Offset(Duration):
     """How an existing stored boundary moves, relative to its old date."""
 
-    direction: Literal["earlier", "later"]
+    direction: Literal["earlier", "later"] = Field(
+        description="Later for postponements (back on a project timeline), earlier for advances."
+    )
 
     def signed_units(self, source: str) -> int | None:
         """Apply the model's direction once, after checking the magnitude."""
@@ -320,6 +322,7 @@ class Effort(Output):
         "fte",
         "percent",
         "days_per_week",
+        "half_days_per_week",
         "hours_per_week",
         "hours",
         "minutes",
@@ -330,6 +333,23 @@ class Effort(Output):
     def single_session(self) -> bool:
         """A single event needs a specific day, even if the week is known."""
         return self.unit in ("hours", "minutes", "half_day", "full_day")
+
+    def _matches_time(self, amount: Decimal) -> bool:
+        """Allow mixed days and clock times expressed with more than one component."""
+        numbers = _quantities(self.quote)
+        if not numbers or numbers == [amount]:
+            return True
+        if len(numbers) == 1 and self.unit in ("days_per_week", "hours_per_week", "hours"):
+            # Words can supply a fractional remainder or a count of half days.
+            value = numbers[0]
+            return value == int(value) and (
+                value < amount < value + 1 or self.unit == "days_per_week" and 2 * amount == value
+            )
+        if len(numbers) == 2 and self.unit in ("hours", "minutes", "hours_per_week"):
+            hours, minutes = numbers
+            total = amount if self.unit == "minutes" else amount * 60
+            return minutes < 60 and total == 60 * hours + minutes
+        return False
 
     def fte(self, source: str) -> float | None:
         """Convert explicit quantities using a five-day week and eight-hour day.
@@ -361,23 +381,25 @@ class Effort(Output):
             if not ratio or self.amount not in (None, ratio):
                 return None
             return _share(Decimal(str(ratio)), 5) if self.unit == "days_per_week" else ratio
-        if not agrees_with_amount(self.quote, self.amount):
-            return None
-        if self.unit in ("full_time", "full_day"):
-            return 1.0
-        if self.unit in ("half_time", "half_day"):
-            return 0.5
+        if self.unit in ("full_time", "full_day", "half_time", "half_day"):
+            if not agrees_with_amount(self.quote, self.amount):
+                return None
+            return 1.0 if self.unit in ("full_time", "full_day") else 0.5
         if self.amount is None:
+            return None
+        amount = Decimal(str(self.amount))
+        if not self._matches_time(amount):
             return None
         full_time = {
             "fte": 1,
             "percent": 100,
             "days_per_week": 5,
+            "half_days_per_week": 10,
             "hours_per_week": 40,
             "hours": 8,
             "minutes": 480,
         }
-        return _share(Decimal(str(self.amount)), full_time[self.unit])
+        return _share(amount, full_time[self.unit])
 
 
 class SkillMatch(Output):
@@ -442,8 +464,8 @@ class DateChange(Output):
 
     action: Literal["move_keep_duration", "finish_keep_duration", "start_keep_end", "end_only"] = (
         Field(
-            description="Moving a phase keeps its length. End only requires an explicit finish "
-            "change."
+            description="Fixed length and a new last day require finish_keep_duration. "
+            "Use end_only only if the start stays put. A shift moves the whole period."
         )
     )
     target: ChangeTarget
