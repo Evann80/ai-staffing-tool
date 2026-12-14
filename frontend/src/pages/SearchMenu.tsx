@@ -85,7 +85,7 @@ export function SearchMenu({ id, label, placeholder, options, value, onSelect, c
         </svg>
       </button>
       {open && (
-        <div ref={keepInView} className="absolute top-full left-0 z-30 mt-2 w-full min-w-[min(18rem,92vw)] rounded-[15px] border border-line bg-surface p-2 font-normal shadow-[0_8px_30px_#3823091c]">
+        <div ref={keepInView} className="anim-dropdown absolute top-full left-0 z-30 mt-2 w-full min-w-[min(18rem,92vw)] rounded-[14px] border border-line bg-surface p-2 font-normal shadow-[0_12px_32px_-6px_rgba(31,29,26,0.16)]">
           <div className="flex items-center gap-2 rounded-lg border border-input bg-white px-3 text-muted focus-within:border-action">
             <svg aria-hidden="true" width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6">
               <circle cx="7.5" cy="7.5" r="5.5" /><path d="m12 12 4 4" strokeLinecap="round" />

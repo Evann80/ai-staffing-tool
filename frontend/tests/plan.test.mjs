@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { teamsWithPerson } from "../src/pages/workspace/comparison.ts";
+import { mergeContiguous, needState, resolveStep } from "../src/pages/workspace/plan.ts";
+
+test("merges contiguous assignments for the same person across a weekend", () => {
+  const ines = { person_id: 7, full_name: "Inès Marchetti", city: "Paris" };
+  const merged = mergeContiguous([
+    { assignment_id: 1, person: ines, start_date: "2027-04-12", end_date: "2027-04-23", fte: 1, status: "proposed" },
+    { assignment_id: 2, person: ines, start_date: "2027-04-26", end_date: "2027-05-14", fte: 1, status: "proposed" },
+  ]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].start_date, "2027-04-12");
+  assert.equal(merged[0].end_date, "2027-05-14");
+  assert.deepEqual(merged[0].assignment_ids, [1, 2]);
+});
+
+test("uses a single priority-ordered state per need across tabs and summary", () => {
+  const line = {
+    line_id: 10,
+    label: "Delivery",
+    missing_fields: [],
+    staffing: { state: "fully_staffed", seats_filled: 2, seats_total: 2, covered_fte_days: 88, demand_fte_days: 88 },
+    assignments: [
+      { assignment_id: 99, person: { person_id: 1, full_name: "Karim", city: "Paris" }, start_date: "2027-03-15", end_date: "2027-04-23", fte: 1, status: "proposed" },
+    ],
+    uncovered: [],
+  };
+  const request = {
+    status: "proposed",
+    lines: [line],
+    conflicts: [{ assignment_id: 99, person: line.assignments[0].person, start_date: "2027-04-12", end_date: "2027-04-23", conflicting_request_id: null, conflicting_request_title: "Time off", conflicting_line_label: "" }],
+    confirmation_coverage: null,
+  };
+  assert.equal(needState(request, line).key, "conflict");
+  assert.equal(resolveStep(request), 10);
+});
+
+test("finds all team options containing a searched person", () => {
+  const options = [
+    { key: "A", title: "A", rationale: "", coverage_pct: 100, short_days: 0, assignments: [{ person_id: 2, full_name: "Karim", start_date: "2027-03-01", end_date: "2027-04-09", fte: 1 }] },
+    { key: "B", title: "B", rationale: "", coverage_pct: 91, short_days: 7.5, assignments: [{ person_id: 5, full_name: "Hélène", start_date: "2027-03-01", end_date: "2027-03-19", fte: 0.5 }] },
+  ];
+  const matches = teamsWithPerson(options, 2);
+  assert.deepEqual(matches.map((m) => m.team.key), ["A"]);
+});

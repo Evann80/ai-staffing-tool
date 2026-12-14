@@ -1,5 +1,6 @@
 """Leadership reporting from the confirmed plan, at an explicit date."""
 
+from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -13,6 +14,7 @@ from app.api.schemas import (
     Kpis,
     PeopleStaffed,
     RegionDemand,
+    RegionDemandDriver,
     UnfilledDemand,
     UnstaffedContract,
     ValuePerFte,
@@ -105,6 +107,7 @@ def demand(conn: Connection, month: date) -> UnfilledDemand:
         HTTPException: 422 if the month has no weekdays in the reporting calendar.
     """
     days = weekdays(conn, month)
+    next_month = following_month(month)
     # Keep both regions with no shortfall and demand with no region.
     rows = conn.execute(
         """SELECT region_code, name, coalesce(sum(missing_fte), 0) / %s AS fte
@@ -112,15 +115,41 @@ def demand(conn: Connection, month: date) -> UnfilledDemand:
                SELECT region_code, missing_fte FROM unfilled_demand WHERE day >= %s AND day < %s
            ) d USING (region_code)
            GROUP BY region_code, name ORDER BY fte DESC, name""",
-        (days, month, following_month(month)),
-    )
+        (days, month, next_month),
+    ).fetchall()
+    drivers_by_region: dict[str, list[RegionDemandDriver]] = defaultdict(list)
+    with conn.cursor(row_factory=dict_row) as cur:
+        driver_rows = cur.execute(
+            """SELECT u.region_code, r.request_id, r.title, c.name AS customer_name,
+                      sum(u.missing_fte) / %s AS fte
+               FROM unfilled_demand u
+               JOIN request_lines l USING (line_id)
+               JOIN staffing_requests r USING (request_id)
+               JOIN customers c USING (customer_id)
+               WHERE u.day >= %s AND u.day < %s AND u.region_code IS NOT NULL AND u.missing_fte > 0
+               GROUP BY u.region_code, r.request_id, r.title, c.name
+               HAVING sum(u.missing_fte) > 0
+               ORDER BY fte DESC, r.request_id""",
+            (days, month, next_month),
+        ).fetchall()
+    for row in driver_rows:
+        code = row.pop("region_code")
+        drivers_by_region[code].append(RegionDemandDriver(**row))
+
     regions = []
     without_region = Decimal(0)
     for code, name, fte in rows:
         if code is None:
             without_region = fte
         else:
-            regions.append(RegionDemand(region_code=code, name=name, fte=fte))
+            regions.append(
+                RegionDemand(
+                    region_code=code,
+                    name=name,
+                    fte=fte,
+                    drivers=drivers_by_region.get(code, []),
+                )
+            )
     missing = conn.execute(
         """SELECT count(*) FROM request_lines JOIN staffing_requests USING(request_id)
            WHERE status<>'cancelled' AND

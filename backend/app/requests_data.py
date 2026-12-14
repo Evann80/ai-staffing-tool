@@ -33,6 +33,7 @@ from app.request_coverage import (
     line_coverage,
     request_coverage,
 )
+from app.request_dates import contract_warning
 
 
 def missing_fields(line: LineIn) -> list[str]:
@@ -267,9 +268,11 @@ def _requests(
         cur.execute(
             """
             SELECT r.request_id, r.title, r.status, r.created_at, r.engagement_type, r.raw_text,
+                   t.start_date AS contract_start, t.end_date AS contract_end,
                    jsonb_build_object('customer_id', c.customer_id, 'name', c.name) AS customer,
                    CASE WHEN t.contract_id IS NOT NULL THEN jsonb_build_object(
-                       'contract_id', t.contract_id, 'name', t.name, 'value_eur', t.value_eur
+                       'contract_id', t.contract_id, 'name', t.name, 'value_eur', t.value_eur,
+                       'start_date', t.start_date, 'end_date', t.end_date
                    ) END AS contract,
                    jsonb_build_object('user_id', lead.user_id, 'full_name', lead.full_name,
                                       'role', lead.role) AS account_lead,
@@ -298,6 +301,12 @@ def _requests(
     for row in headers:
         rid = row["request_id"]
         status = row["status"]
+        start, end = row.pop("contract_start"), row.pop("contract_end")
+        warnings = []
+        if request_id is not None and row["contract"] and start and end:
+            for line in lines[rid]:
+                if note := contract_warning((start, end), line.start_date, line.end_date):
+                    warnings.append(f"{line.label} — {note}")
         conflicts = flow.conflicts(conn, rid) if status == "proposed" else []
         version = max((event.event_id for event in events[rid]), default=None)
         for line in lines[rid]:
@@ -308,6 +317,7 @@ def _requests(
                 **row,
                 event_id=version,
                 lines=lines[rid],
+                contract_warnings=warnings,
                 staffing=request_coverage([line.staffing for line in lines[rid]]),
                 events=events[rid],
                 status_history=histories[rid],

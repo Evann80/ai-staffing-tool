@@ -1,10 +1,12 @@
-import { useApi } from "../../layout/useApi";
 import { type ReactNode, useState } from "react";
 import { api } from "../../api";
+import { SegmentedControl } from "../../layout/Controls";
+import { useApi } from "../../layout/useApi";
 import type {
   AnswerIn, LineAnswerIn, PlanChangeDraft, ProposalOutcome, Region, RequestDetail,
   RequestLine, Skill,
 } from "../../types";
+import { SearchMenu } from "../SearchMenu";
 import { Discussion, MissingDetails } from "./Discussion";
 import LineFields, { inputSkills, type LineValues } from "./LineFields";
 import {
@@ -22,7 +24,6 @@ type BodyProps = Props & {
   onSend: (answer: AnswerIn) => void;
 };
 
-// Both endpoints take only the fields the account lead actually changed.
 function changedVolumeAndDates(line: RequestLine, edited: LineValues) {
   return {
     line_id: line.line_id,
@@ -31,6 +32,11 @@ function changedVolumeAndDates(line: RequestLine, edited: LineValues) {
     ...(edited.start_date !== line.start_date && { start_date: edited.start_date }),
     ...(edited.end_date !== line.end_date && { end_date: edited.end_date }),
   };
+}
+
+function changesBookings(lines: RequestLine[], diff: PlanChangeDraft["diff"]) {
+  const touched = new Set(diff.map((d) => d.line_id));
+  return lines.some((line) => touched.has(line.line_id) && line.assignments.some((a) => a.status === "confirmed"));
 }
 
 export function RequestBody({ userId, request, regions, regionError, retryRegions, saving, onSend, children }: BodyProps) {
@@ -59,7 +65,6 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
   const lines = changedLines();
   const reply = note.trim();
   const action = lines.length ? (reply ? "Save and send reply" : "Save details") : "Send reply";
-
   const incomplete = request.lines.some((line) => line.missing_fields.length);
 
   function detailEditor() {
@@ -67,24 +72,24 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
       <div className="space-y-4">
         {regionError && <LoadError message={regionError} retry={retryRegions} />}
         {skills.error && <LoadError message={skills.error} retry={skills.retry} />}
-        {(!regions || !skills.data) && !regionError && !skills.error && <p role="status">Loading fields…</p>}
+        {(!regions || !skills.data) && !regionError && !skills.error && <p role="status" className="text-muted">Loading fields…</p>}
         {regions && skills.data && request.lines.map((line) => (
-          <details key={line.line_id} open={line.missing_fields.length > 0 || !incomplete}>
+          <details key={line.line_id} open={line.missing_fields.length > 0 || !incomplete} className="rounded-xl border border-line-soft bg-page/50 p-4">
             <summary className="cursor-pointer font-semibold">
               {line.label}
               {line.missing_fields.length > 0 && (
-                <span className="ml-2 text-[13px] font-normal text-needs-info">{line.missing_fields.join(", ")}</span>
+                <span className="ml-2 text-xs font-normal text-needs-info">{line.missing_fields.join(", ")}</span>
               )}
             </summary>
-            <div className="mt-3 flex flex-col gap-3">
+            <div className="mt-3">
               <LineFields mode="answer" line={values[line.line_id] ?? line} regions={regions} skills={skills.data}
                 onChange={(edited) => setValues({ ...values, [line.line_id]: edited })} />
             </div>
           </details>
         ))}
         <label className={label}>
-          Reply to staffing
-          <textarea dir="auto" className={`${input} bg-white py-2 text-sm`} rows={2} placeholder="Add a note (optional)"
+          <span className="text-xs">Your reply (optional)</span>
+          <textarea dir="auto" className={`${input} py-2 text-sm`} rows={2} placeholder="Add a note for Staffing…"
             value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
       </div>
@@ -92,7 +97,7 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
   }
 
   const composer = (
-    <form className={editing ? "surface scroll-mt-4 p-5" : ""}
+    <form className={editing ? "surface-elevated scroll-mt-4 p-5" : ""}
       ref={editing ? scrollToEditor : undefined}
       onSubmit={(event) => {
         event.preventDefault();
@@ -101,23 +106,25 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
       <fieldset disabled={saving !== null} className="flex min-w-0 flex-col gap-3">
         {editing ? (
           <>
-            <legend className="mb-3 text-lg font-semibold">Update details</legend>
+            <legend className="mb-2 text-base font-semibold">Update missing details</legend>
             {detailEditor()}
           </>
         ) : (
           <label className="block">
-            <span className="sr-only">Reply to staffing</span>
-            <textarea dir="auto" className="field w-full resize-none rounded-xl px-3 py-2.5" rows={3}
-              placeholder="Write a message…" value={note} onChange={(e) => setNote(e.target.value)} />
+            <span className="sr-only">Your reply</span>
+            <textarea dir="auto" className="field w-full resize-none py-2.5" rows={3}
+              placeholder="Write a reply…" value={note} onChange={(e) => setNote(e.target.value)} />
             {incomplete && <span className="mt-1 block text-xs text-muted">You can reply now and complete the details later.</span>}
           </label>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <button type="button" className={textButton} aria-expanded={editing}
-            onClick={() => { setEditing(!editing); setValues({}); }}>
-            {editing ? (lines.length ? "Discard edits" : "Back to message") : "Update details"}
-          </button>
-          <button type="submit" disabled={!lines.length && !reply} className={primary}>
+          {(editing || !incomplete) && (
+            <button type="button" className={textButton + " text-xs"} aria-expanded={editing}
+              onClick={() => { setEditing(!editing); setValues({}); }}>
+              {editing ? (lines.length ? "Discard edits" : "Back to message") : "Update details"}
+            </button>
+          )}
+          <button type="submit" disabled={!lines.length && !reply} className={primary + " ml-auto"}>
             {saving === "answers" ? "Sending…" : action}
           </button>
         </div>
@@ -127,18 +134,28 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
 
   return (
     <>
-      <Discussion request={request} viewer="account_lead">
-        {canReply && !editing && composer}
-      </Discussion>
+      <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        <Discussion request={request} viewer="account_lead">
+          {canReply && !editing && composer}
+        </Discussion>
+      </div>
       <div className="flex min-w-0 flex-col gap-4">
-        {editing ? composer : <MissingDetails request={request} />}
+        {editing ? composer : (
+          <MissingDetails request={request}>
+            {canReply && (
+              <button type="button" className={primary} disabled={!!saving} onClick={() => setEditing(true)}>
+                Update details
+              </button>
+            )}
+          </MissingDetails>
+        )}
         {children}
       </div>
     </>
   );
 }
 
-function scrollToEditor(form: HTMLFormElement | null) {
+function scrollToEditor(form: HTMLElement | null) {
   if (!form) return;
   const top = form.getBoundingClientRect().top;
   if (top < 0 || top > window.innerHeight / 2) {
@@ -146,28 +163,38 @@ function scrollToEditor(form: HTMLFormElement | null) {
   }
 }
 
+function focusPlanHeading(heading: HTMLHeadingElement | null) {
+  heading?.focus({ preventScroll: true });
+  scrollToEditor(heading);
+}
+
 function Review({ draft }: { draft: PlanChangeDraft }) {
   return (
     <>
-      {draft.warning && <p role="alert" className="rounded border border-[#ffdd73] bg-[#fffaea] p-3 text-needs-info">{draft.warning}</p>}
+      {draft.warning && (
+        <div id="change-warning" role="alert" className="rounded-xl border border-[#f2cc5a] bg-[#fffaeb] p-3.5 text-xs text-needs-info sm:text-[13px]">
+          <div className="font-semibold">{draft.warning}</div>
+          <p className="mt-1">Staffing will also see this warning. Sending this plan change will <strong>not</strong> extend the contract dates.</p>
+        </div>
+      )}
       {draft.diff.length ? (
-        <div className="overflow-x-auto rounded border border-line">
-          <table className="w-full min-w-[480px] text-left">
-            <thead className={`${tableHeading} bg-page`}>
-              <tr><th>Line · field</th><th className="w-1/3">Before</th><th className="w-1/3">After</th></tr>
+        <div className="overflow-hidden rounded-xl border border-line">
+          <table className="w-full table-fixed text-left text-xs sm:text-sm">
+            <thead className={`${tableHeading} bg-page font-mono text-[11px] uppercase`}>
+              <tr><th>Need & field</th><th className="w-[30%]">Current</th><th className="w-[30%]">Requested</th></tr>
             </thead>
-            <tbody className="divide-y divide-line-soft [&_td]:px-3.5 [&_td]:py-2.5">
+            <tbody className="divide-y divide-line-soft [&_td]:px-4 [&_td]:py-2.5">
               {draft.diff.map((item, index) => (
                 <tr key={index}>
-                  <th scope="row" className="px-3.5 py-2.5 font-medium">{changeLabel(item)}</th>
-                  <td className="text-muted line-through">{changeValue(item.before)}</td>
-                  <td className="font-semibold text-action">{changeValue(item.after)}</td>
+                  <th scope="row" className="px-4 py-2.5 font-medium">{changeLabel(item)}</th>
+                  <td className="font-mono text-muted line-through">{changeValue(item.before)}</td>
+                  <td className="font-mono font-semibold text-action">{changeValue(item.after)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      ) : <p>No changes were found. Reject this draft and try again.</p>}
+      ) : <p className="text-sm text-muted">No changes were found. Discard this draft and try again.</p>}
     </>
   );
 }
@@ -220,39 +247,57 @@ export function ChangePlan({ userId, request, onDone, onClose }: Props & { onDon
     }
   }
 
+  const affectsBooked = draft ? changesBookings(request.lines, draft.diff) : false;
+
   return (
-    <section className="rounded-[15px] border-2 border-action bg-surface p-5">
-      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base font-semibold">Change plan</h2>
+    <section className="surface-elevated border-action p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 key={draft ? "review" : "edit"} tabIndex={-1} ref={focusPlanHeading} className="scroll-mt-16 text-base font-semibold">
+          {draft ? "Review plan change" : "Change plan"}
+        </h2>
         {draft?.ai && <AiBadge ai={draft.ai} />}
-        {!draft && <button className={textButton} disabled={!!busy}
-          onClick={() => { setManual(!manual); setError(""); }}>
-          {manual ? "Describe the change" : "Enter changes manually"}
-        </button>}
+        {!draft && (
+          <SegmentedControl
+            ariaLabel="Plan change input method"
+            size="sm"
+            value={manual ? "manual" : "text"}
+            onChange={(val) => { setManual(val === "manual"); setError(""); }}
+            options={[
+              { value: "text", label: "Describe change" },
+              { value: "manual", label: "Edit manually" },
+            ]}
+          />
+        )}
       </div>
+
       {draft ? (
         <div className="flex flex-col gap-3.5">
           {!manual && (
-            <div className={label}>
-              What changed?
-              <p dir="auto" className="min-h-[63px] rounded-lg border border-input bg-white px-3 py-2.5 text-sm whitespace-pre-wrap">{text}</p>
+            <div className="rounded-xl border border-line bg-page px-3.5 py-2.5 text-sm">
+              <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-muted">Your update</div>
+              <p dir="auto" className="whitespace-pre-wrap">{text}</p>
             </div>
           )}
           <Review draft={draft} />
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[13px] text-muted">
-              {request.status === "confirmed"
-                ? <>Only changes to staffed needs move the request back to <strong className="text-proposed">Proposed</strong> for review.</>
-                : "Confirm to apply these changes to your request."}
+          {draft.diff.length > 0 && (
+            <p id="change-effect" className="text-xs leading-relaxed text-ink-soft sm:text-[13px]">
+              {affectsBooked ? (
+                <>
+                  <strong>Current bookings stay in place</strong> until Staffing confirms the revised schedule.
+                  You cannot edit the plan again while this review is open.
+                </>
+              ) : "Only unstaffed needs change. You can still edit the plan after sending."}
             </p>
-            <div className="flex flex-wrap gap-2">
-              <button className={secondary} disabled={!!busy} onClick={() => decide("reject")}>
-                {busy === "reject" ? "Rejecting…" : "Reject change"}
-              </button>
-              <button className={primary} disabled={!!busy || !draft.diff.length} onClick={() => decide("apply")}>
-                {busy === "apply" ? "Confirming…" : "Confirm change"}
-              </button>
-            </div>
+          )}
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <button type="button" className={secondary} disabled={!!busy} onClick={() => decide("reject")}>
+              {busy === "reject" ? "Discarding…" : "Discard draft"}
+            </button>
+            <button type="button" className={primary} disabled={!!busy || !draft.diff.length}
+              aria-describedby={draft.diff.length ? (draft.warning ? "change-warning change-effect" : "change-effect") : undefined}
+              onClick={() => decide("apply")}>
+              {busy === "apply" ? "Sending…" : affectsBooked ? "Send change to staffing →" : "Update open need →"}
+            </button>
           </div>
         </div>
       ) : (
@@ -260,38 +305,42 @@ export function ChangePlan({ userId, request, onDone, onClose }: Props & { onDon
           <fieldset disabled={!!busy} className="flex min-w-0 flex-col gap-3.5">
             {manual ? (
               <>
-                <label className={label}>
-                  Which need changed?
-                  <select className={input} value={line.line_id} onChange={(e) => {
-                    const next = request.lines[e.target.selectedIndex];
-                    setLine(next);
-                    setEdited(next);
-                    setError("");
-                  }}>
-                    {request.lines.map((item) => <option key={item.line_id} value={item.line_id}>{item.label}</option>)}
-                  </select>
-                </label>
+                <div className="flex flex-col gap-1.5 text-xs font-medium text-ink-soft">
+                  <span>Which need changed?</span>
+                  <SearchMenu label="Need" placeholder="Choose a need" value={String(line.line_id)}
+                    options={request.lines.map((item) => ({ value: String(item.line_id), label: item.label }))}
+                    onSelect={(value) => {
+                      const next = request.lines.find((item) => item.line_id === Number(value));
+                      if (!next) return;
+                      setLine(next);
+                      setEdited(next);
+                      setError("");
+                    }} />
+                </div>
                 <LineFields mode="plan" line={edited} onChange={setEdited} />
               </>
             ) : (
               <label className={label}>
-                What changed?
-                <textarea dir="auto" className={`${input} resize-y bg-white px-3 py-2.5 text-sm`} rows={2} maxLength={4000}
+                <span className="text-xs">What changed?</span>
+                <textarea dir="auto" className={`${input} resize-y py-2.5 text-sm`} rows={3} maxLength={4000}
+                  placeholder="e.g. Please push the delivery back by two weeks, keeping the duration and leaving scoping unchanged."
                   required value={text} onChange={(e) => setText(e.target.value)} />
               </label>
             )}
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" className={secondary} onClick={onClose}>Cancel</button>
-              <button type="submit" className={secondary} disabled={!manual && !text.trim()}>
-                {!manual && <Spark />} {busy ? "Preparing…" : "Review changes"}
+              <button type="submit" className={primary} disabled={!manual && !text.trim()}>
+                {!manual && <Spark size={14} />} {busy ? "Preparing…" : "Review changes"}
               </button>
             </div>
           </fieldset>
         </form>
       )}
-      {error && <p role="alert" className="mt-3 text-conflict">
-        {error} {!draft && !manual && "Try again or enter changes manually."}
-      </p>}
+      {error && (
+        <p role="alert" className="mt-3 text-xs text-conflict">
+          {error} {!draft && !manual && "Try again or switch to Edit manually."}
+        </p>
+      )}
     </section>
   );
 }

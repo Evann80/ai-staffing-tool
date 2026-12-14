@@ -31,7 +31,9 @@ def test_contract_value_and_gap(conn):
     assert report.avg_fte == 0.5
     assert report.eur_per_fte == 46000
     assert [r.contract_name for r in report.unstaffed_contracts] == ["Two"]
-    assert demand(conn, MARCH).by_region[0].fte == 1.5
+    france = demand(conn, MARCH).by_region[0]
+    assert france.fte == 1.5
+    assert [(d.request_id, d.title, d.fte) for d in france.drivers] == [(1, "Pilot", 1.5)]
     conn.execute("UPDATE assignments SET status='released'")
     assert value_per_fte(conn, MARCH).eur_per_fte is None
 
@@ -64,7 +66,9 @@ def test_unfilled_demand_moves_to_france_when_the_region_is_set(conn):
     after = demand(conn, MARCH)
     assert after.fte_without_region == 0
     assert (after.by_region[0].region_code, after.by_region[0].fte) == ("FR", 1)
-    assert all(region.fte == 0 for region in after.by_region[1:])
+    assert len(after.by_region[0].drivers) == 1
+    assert after.by_region[0].drivers[0].title == "Pilot"
+    assert all(region.fte == 0 and not region.drivers for region in after.by_region[1:])
     assert after.lines_without_volume == 2
 
 

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { api } from "../../api";
-import { staffingLabel } from "../../layout/format";
+import { skillLabel, staffingLabel } from "../../layout/format";
+import { Avatar } from "../../layout/icons";
 import type { DraftText, Region, RequestDetail, RequestLine, Staffing } from "../../types";
-import { card, dateLabel, errorMessage, tableHeading, textButton } from "./RequestUi";
+import { card, dateLabel, errorMessage, textButton } from "./RequestUi";
 
 function period(start: string | null, end: string | null, showYear = true) {
   if (start && start === end) return dateLabel(start, showYear);
@@ -25,13 +26,13 @@ export function CoverageBadge({ staffing }: { staffing: Staffing }) {
   return (
     <span className="inline-flex items-center gap-2 text-xs text-ink-soft">
       {total !== null && total > 0 && (
-        <span aria-hidden="true" className="flex h-1.5 w-8 shrink-0 overflow-hidden rounded-xs bg-line-soft">
+        <span aria-hidden="true" className="flex h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-subtle">
           <span className={staffing.state === "fully_staffed" ? "bg-confirmed" : "bg-leave"}
-            style={{ width: `${100 * filled / total}%` }} />
+            style={{ width: `${Math.min(100, (100 * filled) / total)}%` }} />
         </span>
       )}
       <span className="font-medium">{names[staffing.state]}</span>
-      {(days || total !== null) && <span className="font-mono">· {staffingLabel(staffing)}</span>}
+      {(days || total !== null) && <span className="font-mono text-muted">· {staffingLabel(staffing)}</span>}
     </span>
   );
 }
@@ -54,18 +55,18 @@ function Gap({ userId, requestId }: { userId: number; requestId: number }) {
   }
 
   return (
-    <section className="flex items-start gap-3 rounded-[15px] border border-[#ffdd73] bg-[#fffaea] px-4 py-3.5">
+    <section className="flex items-start gap-3 rounded-xl border border-[#f2dc8c] bg-[#fffaeb] px-4 py-3 text-xs sm:text-sm">
       <span className="text-needs-info" aria-hidden="true">ⓘ</span>
       <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
         {explanation ? (
           <>
-            <p>{explanation.text}</p>
-            <span className="text-xs text-muted">Coverage calculated from confirmed assignments.</span>
+            <p className="text-ink-soft">{explanation.text}</p>
+            <span className="text-xs text-muted">Calculated from confirmed bookings.</span>
           </>
         ) : (
           <>
-            <p>Some work still needs coverage. Only confirmed assignments count.</p>
-            <button disabled={loading} onClick={explain} className={textButton}>
+            <p className="text-needs-info">Some work still needs coverage. Only confirmed bookings count.</p>
+            <button type="button" disabled={loading} onClick={explain} className={textButton + " text-xs"}>
               {loading ? "Explaining…" : "Explain gap"}
             </button>
             {error && <p role="alert" className="text-conflict">{error}</p>}
@@ -77,46 +78,76 @@ function Gap({ userId, requestId }: { userId: number; requestId: number }) {
 }
 
 function CoverageLine({ line, region }: { line: RequestLine; region?: string }) {
-  const assignments = line.assignments.filter((item) => item.status !== "released");
+  const confirmed = line.assignments.filter((item) => item.status === "confirmed");
+  const proposed = line.assignments.filter((item) => item.status === "proposed");
+  // Show confirmed bookings primarily; clearly separate any in-review draft changes.
+  const shown = confirmed.length ? confirmed : proposed;
+  const pendingReview = proposed.length > 0;
   const oneHour = line.fte === 0.125 && line.start_date && line.start_date === line.end_date;
+
   return (
     <section className={`${card} overflow-hidden`}>
-      <div className="flex flex-wrap justify-between gap-3 border-b border-line-soft px-4 py-3.5">
-        <h2 className="text-lg font-semibold tracking-[-0.02em]">{line.label}</h2>
-        <span className="font-mono text-[13px] text-muted">
-          {line.headcount ?? "—"} × {oneHour ? "1 hour" : `${allocation(line.fte)} FTE`} · {period(line.start_date, line.end_date)}
-          {" · "}{region ?? line.region_code ?? "Region missing"}{line.remote_ok && " (remote OK)"}
-          {line.skills.map((skill) => <span key={skill.skill_id}> · {skill.name}{!skill.required && " (nice to have)"}</span>)}
-        </span>
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line-soft px-5 py-3.5">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-[15px] font-semibold tracking-tight">{line.label}</h2>
+            {pendingReview ? (
+              <span className="rounded-full bg-proposed-bg px-2.5 py-0.5 text-xs font-semibold text-proposed">
+                {confirmed.length ? "Update in staffing review" : "In staffing review"}
+              </span>
+            ) : confirmed.length > 0 ? (
+              <span className="rounded-full bg-confirmed-bg px-2.5 py-0.5 text-xs font-semibold text-confirmed">Booked</span>
+            ) : (
+              <span className="rounded-full bg-subtle px-2.5 py-0.5 text-xs font-semibold text-muted">Open</span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            <span className="font-mono">
+              {line.headcount ?? "—"} × {oneHour ? "1 hour" : `${allocation(line.fte)} FTE`} · {period(line.start_date, line.end_date)} · {region ?? line.region_code ?? "Region missing"}
+              {line.remote_ok ? " · Remote OK" : " · On site"}
+            </span>
+          </div>
+          {line.skills.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {line.skills.map((skill) => (
+                <span key={skill.skill_id} className="rounded-md bg-subtle px-2 py-0.5 text-[11px] font-medium text-ink-soft">
+                  {skillLabel(skill)}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
-      {!assignments.length && !line.uncovered.length ? (
-        <p className="px-4 py-3 text-[13px] text-muted">No active assignments.</p>
+
+      {!shown.length && !line.uncovered.length ? (
+        <p className="px-5 py-3.5 text-xs text-muted">No active bookings yet.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[480px] text-left">
-            <thead className={tableHeading}>
-              <tr><th className="w-[44%]">Person</th><th>Period</th><th className="text-right">FTE</th></tr>
-            </thead>
-            <tbody className="divide-y divide-line-soft [&_td]:px-4 [&_td]:py-2.5 [&_td]:font-mono [&_th]:px-4 [&_th]:py-2.5 [&_th]:font-medium">
-              {assignments.map((item) => (
-                <tr key={item.assignment_id}>
-                  <th scope="row">
-                    {item.person.full_name} <span className="font-normal text-muted">· {item.person.city}</span>
-                    {item.status === "proposed" && <span className="ml-2 rounded-sm bg-proposed-bg px-1.5 py-0.5 text-xs text-proposed">Proposed</span>}
-                  </th>
-                  <td>{period(item.start_date, item.end_date, false)}</td>
-                  <td className="text-right">{allocation(item.fte)}</td>
-                </tr>
-              ))}
-              {line.uncovered.map((gap, index) => (
-                <tr key={index} className="bg-[#fffaea]">
-                  <th scope="row" className="text-needs-info">ⓘ Not covered</th>
-                  <td>{period(gap.start_date, gap.end_date, false)}</td>
-                  <td className="text-right">{allocation(gap.fte)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="divide-y divide-line-soft">
+          {shown.map((item) => (
+            <div key={item.assignment_id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
+              <div className="flex items-center gap-2.5">
+                <Avatar name={item.person.full_name} tone={item.status === "proposed" ? "lilac" : "blue"} />
+                <div>
+                  <div className="font-semibold">{item.person.full_name}</div>
+                  <div className="text-xs text-muted">{item.person.city}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <span className={`text-xs font-medium ${item.status === "confirmed" ? "text-confirmed" : "text-proposed"}`}>
+                  {item.status === "confirmed" ? "Booked" : "In draft"}
+                </span>
+                <span className="font-mono text-xs text-ink-soft">
+                  {period(item.start_date, item.end_date, false)} · {allocation(item.fte)} FTE
+                </span>
+              </div>
+            </div>
+          ))}
+          {line.uncovered.map((gap, index) => (
+            <div key={index} className="flex flex-wrap items-center justify-between gap-2 bg-[#fffaeb] px-5 py-2.5 text-xs text-needs-info">
+              <span className="font-semibold">Open gap</span>
+              <span className="font-mono">{period(gap.start_date, gap.end_date, false)} · {allocation(gap.fte)} FTE</span>
+            </div>
+          ))}
         </div>
       )}
     </section>
@@ -131,10 +162,10 @@ export default function RequestCoverage({ userId, request, regions }: Props) {
     && request.lines.some((line) => line.uncovered.length > 0);
 
   return (
-    <>
+    <div className="space-y-4">
       {request.conflicts.length > 0 && (
-        <section className="space-y-1 rounded-[15px] border border-conflict-line bg-conflict-bg px-4 py-3.5 text-conflict">
-          <h2 className="font-semibold">Staffing conflicts</h2>
+        <section className="space-y-1 rounded-xl border border-conflict-line bg-conflict-bg px-4 py-3 text-xs text-conflict sm:text-sm">
+          <h2 className="font-semibold">Scheduling conflicts under staffing review</h2>
           {request.conflicts.map((item, index) => (
             <p key={index}>
               {item.person.full_name} · {period(item.start_date, item.end_date)} · {item.conflicting_request_title}
@@ -147,7 +178,7 @@ export default function RequestCoverage({ userId, request, regions }: Props) {
       {request.lines.map((line) => (
         <CoverageLine key={line.line_id} line={line} region={regions.find((r) => r.region_code === line.region_code)?.name} />
       ))}
-      {!request.lines.length && <p>No needs on this request.</p>}
-    </>
+      {!request.lines.length && <p className="text-sm text-muted">No needs on this request.</p>}
+    </div>
   );
 }

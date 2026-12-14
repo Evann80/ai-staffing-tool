@@ -11,11 +11,20 @@ export function updateQueueParam(params: URLSearchParams, key: string, value: st
 
 /** Narrow the visible queue without changing the server's status counts or tie order. */
 export function visibleRequests(
-  rows: RequestSummary[], regions: ReadonlySet<string>, leads: ReadonlySet<string>, latest: boolean,
+  rows: RequestSummary[],
+  regions: ReadonlySet<string>,
+  leads: ReadonlySet<string>,
+  latest: boolean,
+  query = "",
 ) {
+  const q = query.trim().toLowerCase();
   const matches = rows.filter((row) =>
     (!regions.size || row.regions.some((region) => regions.has(region))) &&
-    (!leads.size || leads.has(String(row.account_lead.user_id)))
+    (!leads.size || leads.has(String(row.account_lead.user_id))) &&
+    (!q || row.title.toLowerCase().includes(q)
+      || row.customer.name.toLowerCase().includes(q)
+      || row.account_lead.full_name.toLowerCase().includes(q)
+      || String(row.request_id).includes(q.replace(/^#/, "")))
   );
   return matches.sort((a, b) => {
     // ISO calendar dates sort alphabetically. Undated requests stay last either way.

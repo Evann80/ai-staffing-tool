@@ -1,4 +1,11 @@
-import type { RequestSummary, Staffing } from "../types";
+import type { LineSkill, RequestSummary, Staffing } from "../types";
+
+export const levels = ["None", "Working", "Advanced", "Expert"];
+
+export function skillLabel(skill: Pick<LineSkill, "name" | "min_level" | "required">) {
+  const level = levels[skill.min_level] ?? `Level ${skill.min_level}`;
+  return `${skill.name} · ${level}${skill.required ? "" : " (preferred)"}`;
+}
 
 /** Use the calendar date from the API, independent of the browser's time zone. */
 export function formatDate(iso: string, withYear = true) {

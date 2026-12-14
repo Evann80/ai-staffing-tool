@@ -11,79 +11,93 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "DM Mono", ui-monospace, monospace;
 
-  /* Surfaces, borders and text */
-  --color-page: #f8f7f2;
-  --color-surface: #fffefa;
-  --color-line: #e6e2d9;
-  --color-line-soft: #ece9e2;
-  --color-input: #d8d3c9;
-  --color-ink: #25221e;
-  --color-ink-soft: #3b3931;
-  --color-muted: #6b655d;
+  /* Surfaces, borders and text — Editorial Mistral palette */
+  --color-page: #f7f6f1;
+  --color-surface: #ffffff;
+  --color-surface-warm: #fffefa;
+  --color-subtle: #f2f0e8;
+  --color-line: #e5e1d8;
+  --color-line-soft: #eeebe3;
+  --color-input: #d6d1c6;
+  --color-ink: #1f1d1a;
+  --color-ink-soft: #434039;
+  --color-muted: #706b62;
 
-  /* Brand: orange for marks and bars, a darker orange for buttons and links */
+  /* Brand: orange for marks and bars, darker orange for committing actions & links */
   --color-brand: #fa500f;
   --color-action: #bb390d;
-  --color-action-hover: #9e2d00;
-  --color-action-tint: #fff5e9;
+  --color-action-hover: #9a2c07;
+  --color-action-tint: #fff6ee;
 
   /* Request statuses: background and text */
-  --color-needs-info-bg: #fff4d2;
-  --color-needs-info: #7b5401;
-  --color-ready-bg: #e8f0fd;
-  --color-ready: #25548b;
-  --color-proposed-bg: #f3e8fa;
-  --color-proposed: #794a86;
-  --color-confirmed-bg: #ddf8ee;
-  --color-confirmed: #19664c;
-  --color-cancelled-bg: #ece9e2;
-  --color-cancelled: #6b655d;
-  --color-conflict-bg: #fff1f0;
-  --color-conflict: #ad0e00;
-  --color-conflict-line: #ffbeb9;
+  --color-needs-info-bg: #fff5d6;
+  --color-needs-info: #855800;
+  --color-ready-bg: #eaf1fd;
+  --color-ready: #204e87;
+  --color-proposed-bg: #f4eafb;
+  --color-proposed: #723e85;
+  --color-confirmed-bg: #e3f7ee;
+  --color-confirmed: #126146;
+  --color-cancelled-bg: #eeebe3;
+  --color-cancelled: #706b62;
+  --color-conflict-bg: #fff2f0;
+  --color-conflict: #b41608;
+  --color-conflict-line: #f9c2bc;
 
   /* Availability bar */
-  --color-free: #87c6fd;
-  --color-partly: #bfbcac;
-  --color-booked: #3b3931;
-  --color-leave: #ffaf01;
+  --color-free: #7ec0fa;
+  --color-partly: #c2beb0;
+  --color-booked: #3d3a33;
+  --color-leave: #f7ad00;
   --color-holiday: #ffe8a2;
 }
 
 @layer base {
+  html {
+    scrollbar-gutter: stable;
+  }
+
   body {
-    @apply bg-page font-sans text-[15px] leading-normal text-ink antialiased tabular-nums;
+    @apply bg-page font-sans text-[14px] leading-normal text-ink antialiased tabular-nums;
   }
 
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-action;
   }
 
-  button:enabled, summary, select:enabled {
+  button:enabled, summary {
     cursor: pointer;
   }
 
   button, a {
-    transition: color 140ms, background-color 140ms, border-color 140ms;
+    transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 180ms ease, transform 120ms ease;
+  }
+
+  input[type="search"]::-webkit-search-cancel-button {
+    display: none;
   }
 }
 
 @layer components {
   .page-title {
-    @apply text-[clamp(28px,3vw,39px)] leading-[1.16] font-semibold tracking-[-0.043em];
+    @apply text-[clamp(26px,2.8vw,34px)] leading-[1.15] font-semibold tracking-[-0.038em];
   }
   .request-title {
-    @apply text-[27px] leading-tight font-semibold tracking-[-0.035em] sm:text-[32px];
+    @apply text-[24px] leading-tight font-semibold tracking-[-0.035em] sm:text-[30px];
   }
   .section-title {
-    @apply text-xl font-semibold tracking-[-0.025em];
+    @apply text-lg font-semibold tracking-[-0.025em];
   }
   .surface {
-    @apply rounded-[15px] border border-line bg-surface;
-    box-shadow: 0 2px 3px #30210803, 0 6px 18px #3d2c0f03;
+    @apply rounded-[14px] border border-line bg-surface;
+    box-shadow: 0 1px 2px rgba(31, 29, 26, 0.03);
+  }
+  .surface-elevated {
+    @apply rounded-[14px] border border-line bg-surface;
+    box-shadow: 0 1px 3px rgba(31, 29, 26, 0.04), 0 10px 26px -12px rgba(31, 29, 26, 0.08);
   }
   .request-columns {
-    @apply grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_clamp(300px,25vw,360px)] lg:grid-rows-[auto_1fr] xl:gap-x-6;
+    @apply grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_clamp(300px,26vw,360px)] lg:grid-rows-[auto_1fr];
   }
   .discussion {
     @apply flex min-w-0 flex-col overflow-hidden text-sm lg:top-5 lg:col-start-2 lg:row-span-2 lg:row-start-1;
@@ -93,43 +107,161 @@
     }
   }
   .btn {
-    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-[9px] px-4 py-2 text-sm font-semibold;
+    @apply inline-flex min-h-9 items-center justify-center gap-2 rounded-[9px] px-4 py-2 text-sm font-semibold;
+  }
+  .btn:active:enabled {
+    transform: scale(0.98);
   }
   .btn-primary {
-    @apply bg-action text-white shadow-sm enabled:hover:bg-action-hover;
+    @apply bg-action text-white enabled:hover:bg-action-hover;
+    box-shadow: 0 1px 2px rgba(187, 57, 13, 0.16);
+  }
+  .btn-primary:hover:enabled {
+    box-shadow: 0 3px 10px rgba(187, 57, 13, 0.22);
   }
   a.btn-primary:hover {
     @apply bg-action-hover;
   }
+  .btn-dark {
+    @apply bg-ink text-white enabled:hover:bg-ink-soft;
+  }
   .btn-secondary {
-    @apply border border-input bg-surface enabled:hover:bg-page;
+    @apply border border-input bg-surface text-ink enabled:hover:border-[#b7b1a4] enabled:hover:bg-page;
   }
   .btn:disabled {
-    @apply bg-line-soft text-muted shadow-none;
+    @apply border-transparent bg-subtle text-[#9b958a] shadow-none;
   }
   .text-action-link {
     @apply text-sm font-semibold text-action hover:text-action-hover hover:underline disabled:text-muted disabled:no-underline;
   }
   .field {
-    @apply min-h-[42px] min-w-0 rounded-lg border border-input bg-white px-2.5 text-sm font-normal text-ink disabled:bg-page disabled:text-muted;
+    @apply min-h-[40px] min-w-0 rounded-[10px] border border-input bg-white px-3 text-sm font-normal text-ink transition focus:border-action focus:ring-3 focus:ring-action/12 focus:outline-none disabled:bg-page disabled:text-muted;
   }
+  .counter {
+    @apply grid size-7 shrink-0 place-items-center rounded-md text-base font-medium text-ink-soft hover:bg-action-tint hover:text-action disabled:bg-transparent disabled:text-input;
+  }
+  input[type="number"] {
+    appearance: textfield;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    appearance: none;
+  }
+
+  /* Sliding pill indicator used across all segmented controls & role switchers */
+  .st-pill-track {
+    position: relative;
+  }
+  .st-pill-slider {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border-radius: 8px;
+    pointer-events: none;
+    transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), width 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+    will-change: transform, width;
+  }
+
+  /* True 60fps smooth accordion (0fr <-> 1fr) */
+  .st-collapse {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease;
+  }
+  .st-collapse.is-open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  .st-collapse > .st-collapse-inner {
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  .st-chevron {
+    display: inline-block;
+    transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .st-chevron.is-open {
+    transform: rotate(90deg);
+  }
+
+  /* Mistral 5-stripe accent rail for AI rationales */
+  .mistral-rail {
+    width: 3px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #ffd800 0%, #ffaf00 25%, #ff8205 50%, #fa500f 75%, #e10500 100%);
+  }
+
+  /* Editorial dashed Gantt track */
+  .gantt-track {
+    background-color: #f9f8f4;
+    background-image: linear-gradient(to right, rgba(214, 209, 198, 0.55) 1px, transparent 1px);
+    background-size: 25% 100%;
+    border: 1px solid var(--color-line-soft);
+  }
+
+  .conflict-hatch {
+    background: repeating-linear-gradient(
+      -45deg,
+      #fff1ef,
+      #fff1ef 5px,
+      #ffdcd8 5px,
+      #ffdcd8 10px
+    );
+  }
+
+  .st-team-card {
+    transition: border-color 180ms ease, box-shadow 220ms ease, transform 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease;
+  }
+  .st-team-card:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 22px -10px rgba(31, 29, 26, 0.11);
+  }
+
+  .anim-screen {
+    animation: stScreenIn 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .anim-pop {
+    animation: stCheckPop 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  .anim-dropdown {
+    animation: stPopIn 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    transform-origin: top center;
+  }
+  .pulse-conflict {
+    animation: stPulseDot 2s ease-in-out infinite;
+  }
+
   .filter {
-    @apply flex items-center gap-2 border-b-2 border-transparent py-3 text-sm font-medium whitespace-nowrap text-muted hover:text-ink;
-    @apply aria-pressed:border-action aria-pressed:font-semibold aria-pressed:text-action;
+    @apply relative flex items-center gap-2 py-3 text-sm font-semibold whitespace-nowrap text-muted hover:text-ink;
+    @apply aria-pressed:text-action;
   }
+  .st-tab-indicator {
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    height: 2px;
+    border-radius: 9999px;
+    pointer-events: none;
+    transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), width 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+    will-change: transform, width;
+  }
+
   .request-table {
     @apply w-full border-separate border-spacing-0 text-left text-sm;
   }
   .request-table thead th {
-    @apply px-5 py-3.5 text-[13px] font-medium text-muted;
+    @apply bg-page px-3 py-3 font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-muted xl:px-4;
   }
   .request-table tbody tr {
-    @apply relative hover:bg-action-tint focus-within:bg-action-tint;
+    @apply relative transition-colors hover:bg-action-tint focus-within:bg-action-tint;
+    transform: translate(0);
   }
   .request-table tbody :is(th, td) {
-    @apply border-t border-line-soft px-5 py-3.5 align-middle font-normal wrap-anywhere;
+    @apply border-t border-line-soft px-3 py-3.5 align-middle font-normal wrap-anywhere xl:px-4;
   }
-  @media (width < 80rem) {
+  @media (width < 64rem) {
     .request-table, .request-table tbody {
       @apply block;
     }
@@ -137,7 +269,7 @@
       @apply sr-only;
     }
     .request-table tbody tr {
-      @apply grid gap-x-4 gap-y-1 px-4 py-4 sm:grid-cols-2;
+      @apply grid gap-x-4 gap-y-1.5 px-4 py-4 sm:grid-cols-2;
     }
     .request-table tbody tr + tr {
       @apply border-t border-line-soft;
@@ -148,5 +280,37 @@
     .request-table tbody th {
       @apply mb-1 sm:col-span-2;
     }
+    .request-table tbody td:last-child {
+      @apply sm:col-span-2;
+    }
   }
+}
+
+@keyframes stScreenIn {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes stPopIn {
+  from { opacity: 0; transform: translateY(-5px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes stCheckPop {
+  0% { transform: scale(0.75); opacity: 0.6; }
+  65% { transform: scale(1.07); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes stPulseDot {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(180, 22, 8, 0.45); }
+  55% { box-shadow: 0 0 0 6px rgba(180, 22, 8, 0); }
+}
+@keyframes stDrawerSlideIn {
+  from { opacity: 0.4; transform: translateX(100%); }
+  to { opacity: 1; transform: translateX(0); }
+}
+dialog.st-drawer[open] {
+  animation: stDrawerSlideIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+dialog.st-drawer::backdrop {
+  background: rgba(31, 29, 26, 0.3);
+  backdrop-filter: blur(2px);
 }

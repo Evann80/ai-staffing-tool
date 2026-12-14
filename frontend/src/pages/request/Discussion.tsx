@@ -91,16 +91,19 @@ export function Discussion({ request, viewer, children }: Props) {
   );
 }
 
-export function MissingDetails({ request }: { request: RequestDetail }) {
+export function MissingDetails({ request, children }: { request: RequestDetail; children?: ReactNode }) {
   const incomplete = request.lines.filter((line) => line.missing_fields.length);
   if (!incomplete.length || request.status === "cancelled") return null;
   return (
-    <div className="space-y-1 rounded-lg bg-needs-info-bg px-4 py-3 text-sm text-needs-info">
-      {incomplete.map((line) => (
-        <p key={line.line_id}>
-          <strong className="font-semibold">{line.label}</strong> · Still needed: {line.missing_fields.join(", ")}
-        </p>
-      ))}
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f2dc8c] bg-[#fffaeb] px-4 py-3 text-xs text-needs-info sm:text-sm">
+      <div className="space-y-1">
+        {incomplete.map((line) => (
+          <p key={line.line_id}>
+            <strong className="font-semibold">{line.label}</strong> · Still needed: {line.missing_fields.join(", ")}
+          </p>
+        ))}
+      </div>
+      {children}
     </div>
   );
 }

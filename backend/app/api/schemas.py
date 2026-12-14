@@ -175,6 +175,8 @@ class ContractRef(BaseModel):
     contract_id: int
     name: str
     value_eur: float
+    start_date: date | None = None
+    end_date: date | None = None
 
 
 class Contract(ContractRef):
@@ -470,11 +472,18 @@ class StatusStep(BaseModel):
     at: datetime
 
 
+class ConfirmationGap(UncoveredPeriod):
+    """Work that would still be open on one need after confirmation."""
+
+    line_id: int
+
+
 class ConfirmationCoverage(BaseModel):
     """Coverage across all lines if the manager confirms the proposed assignments."""
 
     covered_fte_days: float
     remaining_fte_days: float
+    gaps: list[ConfirmationGap] = Field(default_factory=list)
 
 
 class RequestDetail(BaseModel):
@@ -486,6 +495,10 @@ class RequestDetail(BaseModel):
     account_lead: User = Field(description="Current customer owner, who can answer questions.")
     customer: CustomerRef
     contract: ContractRef | None = Field(description="Null for pre-sales work.")
+    contract_warnings: list[str] = Field(
+        default_factory=list,
+        description="Current needs outside the contract. Advisory only, including after booking.",
+    )
     engagement_type: EngagementType
     requested_by: User
     raw_text: str
@@ -833,6 +846,17 @@ class ConflictFixDraft(BaseModel):
     ai: AiMeta | None
 
 
+class ConflictReplaceIn(BaseModel):
+    """Manual replacement chosen by the manager for one conflicting date window."""
+
+    event_id: int = Field(strict=True, gt=0)
+    assignment_id: int = Field(strict=True, gt=0)
+    start_date: date
+    end_date: date
+    person_id: int = Field(strict=True, gt=0)
+    include_remote: bool = False
+
+
 # Leadership -----------------------------------------------------------------------------
 
 
@@ -866,12 +890,22 @@ class ValuePerFte(BaseModel):
     unstaffed_contracts: list[UnstaffedContract]
 
 
+class RegionDemandDriver(BaseModel):
+    """One active request contributing to a region's unfilled FTE in the reporting month."""
+
+    request_id: int
+    title: str
+    customer_name: str
+    fte: float
+
+
 class RegionDemand(BaseModel):
     """Unfilled demand of one region, in FTE."""
 
     region_code: str
     name: str
     fte: float
+    drivers: list[RegionDemandDriver] = Field(default_factory=list)
 
 
 class UnfilledDemand(BaseModel):
