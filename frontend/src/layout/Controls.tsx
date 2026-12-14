@@ -69,7 +69,7 @@ export function SegmentedControl<T extends string>({
       ref={trackRef}
       role="group"
       aria-label={ariaLabel}
-      className={`st-pill-track inline-flex items-center gap-0.5 rounded-[10px] bg-subtle p-1 ${fullWidth ? "grid w-full" : ""} ${className}`}
+      className={`st-pill-track ${fullWidth ? "grid w-full" : "inline-flex"} ${size === "md" ? "min-h-[40px]" : ""} items-center gap-0.5 rounded-[10px] bg-subtle p-1 ${className}`}
       style={fullWidth ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` } : undefined}
     >
       <span
@@ -96,7 +96,7 @@ export function SegmentedControl<T extends string>({
             disabled={opt.disabled}
             aria-pressed={selected}
             onClick={() => onChange(opt.value)}
-            className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold whitespace-nowrap transition-colors ${pad} ${selected ? activeColor : "text-muted hover:text-ink"} disabled:opacity-50`}
+            className={`relative z-10 inline-flex h-full items-center justify-center gap-1.5 rounded-lg font-semibold whitespace-nowrap transition-colors ${fullWidth ? "w-full" : ""} ${pad} ${selected ? activeColor : "text-muted hover:text-ink"} disabled:opacity-50`}
           >
             {opt.label}
             {opt.badge}
