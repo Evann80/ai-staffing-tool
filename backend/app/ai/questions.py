@@ -1,8 +1,8 @@
 """Word the staffing manager's question to the account lead from facts computed by code.
 
 Code decides what is missing on each line and what blocks staffing. Mistral only turns
-those facts into a short message in the account lead's language. Without a usable
-answer, the manager gets the deterministic sentence instead.
+those facts into a short message in English, the language every manager can review.
+Without a usable answer, the manager gets the deterministic sentence instead.
 """
 
 import psycopg
@@ -27,7 +27,7 @@ there is one. Each entry of "lines" is one need, with facts computed by the appl
 - "conflicts" lists periods where a proposed person is no longer available.
 
 Write one message of at most three sentences.
-- Ask for every missing item, naming each need the way the account lead described it.
+- Ask for every missing item, naming each need by its "label".
 - When nothing is missing, state what blocks staffing with the figures and dates given,
   then ask which constraint the customer can relax. Suggest remote work only when
   qualified_people_in_other_regions is above zero. Otherwise ask about the dates or
@@ -36,16 +36,16 @@ Write one message of at most three sentences.
 - When nothing is missing and nothing blocks, ask whether any staffing constraint has
   changed.
 
-This task is the one exception to the English rule: write the message in the main
-language of raw_text and match its register. Do not greet, sign or use Markdown. State
-no fact that is not in the data, and never propose people, dates or figures yourself.
+Write the message in English, whatever the language of raw_text, and match the
+register of raw_text. Do not greet, sign or use Markdown. State no fact that is not in
+the data, and never propose people, dates or figures yourself.
 """
 
 
 class Question(Output):
     """The model only words the question. Every fact in it comes from the data."""
 
-    text: str = Field(description="Message to the account lead, in the language of raw_text.")
+    text: str = Field(description="Message to the account lead, in English.")
 
 
 def template(request: s.RequestDetail) -> str:

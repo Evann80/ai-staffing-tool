@@ -199,8 +199,9 @@ def draft_question(request_id: int, user_id: UserId) -> s.DraftText:
     """Draft a question for the account lead from what is missing or blocking.
 
     Code lists the missing fields of each line and, for a complete line, what blocks
-    staffing. Mistral words the question in the language of the request. Without a
-    key, on a timeout or on an unusable answer, the deterministic sentence is returned.
+    staffing. Mistral words the question in English, whatever the language of the
+    request. Without a key, on a timeout or on an unusable answer, the deterministic
+    sentence is returned.
 
     Args:
         request_id: Request to check for missing information.

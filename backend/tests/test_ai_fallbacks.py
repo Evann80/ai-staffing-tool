@@ -23,7 +23,7 @@ lead = TestClient(app, headers={"X-User-Id": "6"})
 # A request waiting for its volume, and one that is complete but short of people.
 INCOMPLETE = "Tessaly Bank: ML engineers"
 BLOCKED = "Sandmoor Pharma: prototype on Agent design"
-ASKED = "Bonjour, pourriez-vous préciser le nombre de personnes et le taux pour ML engineering ?"
+ASKED = "Could you confirm the headcount, allocation and end date for ML engineering?"
 RATIONALE = "The quoted work matches a retail assistant pilot."
 BIO = "Built a store assistant for a grocery chain and trained its floor teams to use it."
 
@@ -92,7 +92,7 @@ def test_mistral_words_the_question_from_those_facts(conn, audit, mistral):
     payload = sent(mistral)
     assert payload["model"] == "mistral-medium-2604" and payload["reasoning_effort"] == "none"
     assert payload["response_format"]["json_schema"]["name"] == "question_draft"
-    assert "exception to the English rule" in payload["messages"][0]["content"]
+    assert "Write the message in English" in payload["messages"][0]["content"]
     assert json.loads(payload["messages"][1]["content"]) == facts(conn, request)
     row = audit.call_args.args[1]
     assert (row[0], row[1], row[7]) == (request.request_id, "question_draft", True)

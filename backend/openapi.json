@@ -1482,7 +1482,7 @@
           "staffing"
         ],
         "summary": "Draft Question",
-        "description": "Draft a question for the account lead from what is missing or blocking.\n\nCode lists the missing fields of each line and, for a complete line, what blocks\nstaffing. Mistral words the question in the language of the request. Without a\nkey, on a timeout or on an unusable answer, the deterministic sentence is returned.\n\nArgs:\n    request_id: Request to check for missing information.\n    user_id: Staffing manager preparing the question.\n\nReturns:\n    An unsent question. `ai` is null when the deterministic sentence was used.\n\nRaises:\n    HTTPException: If the request is missing or the caller cannot review it.",
+        "description": "Draft a question for the account lead from what is missing or blocking.\n\nCode lists the missing fields of each line and, for a complete line, what blocks\nstaffing. Mistral words the question in English, whatever the language of the\nrequest. Without a key, on a timeout or on an unusable answer, the deterministic\nsentence is returned.\n\nArgs:\n    request_id: Request to check for missing information.\n    user_id: Staffing manager preparing the question.\n\nReturns:\n    An unsent question. `ai` is null when the deterministic sentence was used.\n\nRaises:\n    HTTPException: If the request is missing or the caller cannot review it.",
         "operationId": "draft_question_api_requests__request_id__question_draft_post",
         "parameters": [
           {
