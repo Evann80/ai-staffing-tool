@@ -17,9 +17,12 @@ Distinguish four meanings, even if they occur in one sentence.
   for both dates but copy each endpoint literally, without repeating missing words.
   Copy an explicit year or year phrase to year_quote. Use an integer for a stated
   year and previous/current/next for relative years. Omitted years and quotes are null.
-- A named day relative to today uses an anchor. Use next_workweek for a whole
-  upcoming working week. An unspecified day within a week needs clarification.
-- A wait from today until a date uses after_today. It is separate from task length.
+- A named day relative to today uses an anchor. Reserve next_workweek for the
+  following week relative to today. A week identified by its starting date is
+  one week of work. Supply its start and duration, omit the end. Cite the unit.
+- A count from today until a date always uses after_today, even when written in
+  words. Keep this wait separate from the task length. The anchor today means
+  immediate, with no delay.
 - A duration is the total length of a task. Quote the count AND its unit together.
   Keep the original days, weeks or months. Preserve the entire quantity, including
   any fractional part as a decimal. Use amount=null for vague or mixed-unit spans.
@@ -48,7 +51,7 @@ Calendar targets
 - "le onze septembre" -> {"quote":"le onze septembre","month":9,"day":11,
   "day_quote":"onze","year":null,"year_quote":null}
 - "el próximo sábado" -> {"quote":"el próximo sábado","anchor":"next_saturday"}
-- "dans huit jours" -> {"after_today":{"quote":"huit jours","amount":8,"unit":"days"}}
+- "dans onze jours" -> {"after_today":{"quote":"onze jours","amount":11,"unit":"days"}}
 
 Measurements
 - "trois quarts de son temps" -> {"effort":{"quote":"trois quarts de son temps",
@@ -79,8 +82,8 @@ Copy each stated fact, including a duration even alongside an explicit range.
 If only a start and length are given, leave the end null. If only a range
 is given, leave duration null. A named next weekday specifies an exact day.
 For a single event on a known day, repeat it in BOTH dates, even for an anchor.
-Work covering a whole week uses next_workweek for both boundaries. An event
-with no specified day that week keeps its effort and leaves both dates null.
+Work covering all of next week uses next_workweek for both boundaries. An event
+with no specified day within a week keeps its effort and leaves both dates null.
 
 ## Location and skills
 Carry the shared project region across phases unless another is stated. Copy
@@ -109,23 +112,30 @@ implementation refer to the main work. Treat each named line as a period.
 Limiting a move to one phase selects WHICH line moves. Both of its dates
 move together unless the user specifically mentions a boundary or a new length.
 Exclude phases mentioned only to keep them intact. A whole-plan instruction
-affects every line. Repeat its
-entire source_quote for each affected line. Include constraints in later sentences.
+affects every line. Repeat its entire source_quote for each affected line.
+Include constraints in later sentences.
 Keep untouched fields null. Preserve all requested changes together. For a new
 total use headcount and for additions or removals use headcount_delta.
 Use effort only for an explicit new rate per person. For an approximate month
-keep the month with day=null. If any target, direction or quantity is ambiguous
-or conflicting, return no edits. Never drop one part of a change.
+keep the month with day=null.
+
+## Can every requested change be proposed?
+First check ALL requested values, including staffing. A null field means the
+user wants to keep it. If even one requested value is undecided, conflicting or
+ambiguous, return {"edits":[]} for the whole message. This includes alternative
+lengths, an unspecified rate and a single session without a specific day.
+Example: "Three designers, either 40 or 70 percent" -> {"edits":[]}
 
 ## Schedule operation per line
 Use dates=null for no schedule change. Otherwise read ALL constraints for
 this phase, then use the first applicable shape.
 1. A NEW explicit length, even for a short booking on a named day, takes priority over
    a move. Put the entire new length in total_duration and the new start in
-   start_date (null keeps the old start). Never put extra time or an unchanged
+   start_date (null keeps the old start). A workweek with a given start date
+   is a new length of one week. Never put extra time or an unchanged
    duration in total_duration. Keeping the same length requires a move.
-2. Two new boundaries use start_date and end_date. A replacement workweek
-   uses next_workweek for both. Never copy old dates to keep the length.
+2. Two new boundaries use start_date and end_date. For all of next week
+   use next_workweek for both. Never copy old dates to keep the length.
 3. Use action and target for one boundary or a shift.
    - move_keep_duration moves a phase by an offset or to a new start. Default
      for a postponed or advanced phase, even when staffing changes too.
@@ -134,8 +144,9 @@ this phase, then use the first applicable shape.
    - end_only requires an explicit deadline, finish, extension or shortening
      BY an amount, with the original start. A phase name alone cannot mean its end.
 For a target date use the stated calendar reference. For a shift from a stored
-date use a positive amount in the original unit with direction. Postponement
-and extension mean later. Bringing forward and shortening mean earlier.
+date use a positive amount in the original unit with direction. On project
+timelines, moving a phase or deadline back postpones it (later), bringing it
+forward advances it (earlier). Extensions end later, shortenings end earlier.
 Include direction words in the quote when adjacent. Never compute a date.
 
 ## Examples of the dates field
@@ -154,6 +165,12 @@ Include direction words in the quote when adjacent. Never compute a date.
 - "Prolonger le déploiement de sept semaines" ->
   {"action":"end_only","target":{"quote":"sept semaines","amount":7,"unit":"weeks",
     "direction":"later"}}
+- "Use the week commencing 6 November for testing" ->
+  {"start_date":{"quote":"6 November","month":11,"day":6,"day_quote":"6",
+    "year":null,"year_quote":null},"total_duration":{"quote":"week","amount":1,"unit":"weeks"}}
+- "Begin in twelve days and run for one month" ->
+  {"start_date":{"after_today":{"quote":"twelve days","amount":12,"unit":"days"}},
+   "total_duration":{"quote":"one month","amount":1,"unit":"months"}}
 - "Limiter la mission à sept semaines dès lundi prochain" ->
   {"start_date":{"quote":"lundi prochain","anchor":"next_monday"},
    "total_duration":{"quote":"sept semaines","amount":7,"unit":"weeks"}}

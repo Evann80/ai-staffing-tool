@@ -444,8 +444,8 @@ def test_leading_task_and_shared_location_are_recovered_from_the_request(conn, p
     assert draft.start_date is draft.end_date is None
 
 
-@pytest.mark.parametrize(("weeks", "expected"), [(2, date(2027, 3, 12)), (3, None)])
-def test_explicit_range_must_agree_with_the_duration(conn, post, weeks, expected):
+@pytest.mark.parametrize(("weeks", "warn"), [(2, False), (3, True)])
+def test_explicit_range_survives_a_conflicting_duration(conn, post, weeks, warn):
     conn.execute.side_effect = [REGIONS, SKILLS]
     text = DELIVERY.replace("30 April", f"12 March for {weeks} weeks")
     line = need(
@@ -456,8 +456,24 @@ def test_explicit_range_must_agree_with_the_duration(conn, post, weeks, expected
     post.return_value = reply({"title": "Forecast", "lines": [line]})
     [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
     assert draft.start_date == date(2027, 3, 1)
-    assert draft.end_date == expected
-    assert ("End date" in draft.missing_fields) == (expected is None)
+    assert draft.end_date == date(2027, 3, 12)
+    assert "End date" not in draft.missing_fields
+    assert bool(draft.warning) == warn
+    if warn:
+        assert "3 weeks" in draft.warning
+
+
+@pytest.mark.parametrize(
+    "end", [mention("1 March", 3, 1), mention("two weeks from 1 March", 3, 12)]
+)
+def test_repeated_start_or_length_does_not_replace_a_calculated_end(conn, post, end):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    text = DELIVERY.replace("from 1 March to 30 April", "two weeks from 1 March")
+    line = need(source_quote=text, duration=TWO_WEEKS, end_date=end)
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": text}), TODAY).lines
+    assert (draft.start_date, draft.end_date) == (date(2027, 3, 1), date(2027, 3, 12))
+    assert draft.warning is None
 
 
 @pytest.mark.parametrize(
@@ -518,6 +534,7 @@ def test_months_run_until_the_next_period_or_month_end(conn, post, start, months
         ("March 1 for 3 weeks", "March 1", "3 weeks", None),
         ("March 1 for 12 weeks", "March 1", "2 weeks", None),
         ("March 1 for 1.2 weeks", "March 1", "2 weeks", None),
+        ("March 1 for 1-2 weeks", "March 1", "2 weeks", None),
         ("March 1 for 2 months", "March 1", "2", None),
         ("March 1 for 2 months", "March 1", "2 months", None),
         ("March 1 for deux mois", "March 1", "deux mois", None),
@@ -527,6 +544,7 @@ def test_months_run_until_the_next_period_or_month_end(conn, post, start, months
         ("March 1 for a few weeks", "March 1", "a few weeks", None),
         ("March 1 for several weeks", "March 1", "several weeks", None),
         ("March 1 for two weeks", "March 1", "two weeks", date(2027, 3, 12)),
+        ("March 1 から２週間", "March 1", "２週間", date(2027, 3, 12)),
         ("2027-03-01 for 2 weeks", "2027-03-01", "2 weeks", date(2027, 3, 12)),
     ],
 )
@@ -578,6 +596,13 @@ def fraction(numerator: int, denominator: int, basis: str) -> dict:
         ("1 jour par semaine", 1, "days_per_week", 0.2),
         ("٦٠ ٪", 60, "percent", 0.6),
         ("60 %", 80, "percent", None),
+        ("à 60 %", 0.6, "fte", 0.6),
+        ("à 60 %", 0.4, "fte", None),
+        ("4 jours sur 5", fraction(4, 5, "jours"), "fte", 0.8),
+        ("3 quarts de son temps", fraction(3, 4, "temps"), "fte", 0.75),
+        ("3 quarts de son temps", fraction(1, 4, "temps"), "fte", None),
+        ("1/2 journée par semaine", 0.5, "days_per_week", 0.1),
+        ("à 1/5e temps", None, "fte", 0.2),
         ("60 %", 60, "minutes", None),
         ("3 jours par semaine", 2, "days_per_week", None),
         ("à temps partiel", 0.2, "part_time", None),
@@ -737,12 +762,25 @@ def test_bad_duration_or_wait_cannot_apply_a_partial_change(conn, post, detail, 
     post.assert_awaited_once()
 
 
+def test_single_session_edit_needs_a_day_within_the_week(conn, post, detail):
+    text = "Move the one-hour delivery session to next week."
+    dates = move({"anchor": "next_workweek", "quote": "next week"})
+    effort = {"quote": "one-hour", "amount": 1, "unit": "hours"}
+    post.return_value = reply({"edits": [edit(source_quote=text, dates=dates, effort=effort)]})
+    with pytest.raises(HTTPException) as error:
+        ai.plan_change(conn, detail, text, TODAY)
+    assert error.value.status_code == 422
+    assert "day" in error.value.detail
+
+
 @pytest.mark.parametrize(
     ("text", "quantity"),
     [
         ("Delivery for three people at 2,5 days a week.", ("5 days a week", 5, "days_per_week")),
         ("Delivery for three people at 12 hours.", ("12 hours", 12, "hours")),
         ("Delivery for three people at 11/50 FTE.", ("1/50 FTE", fraction(1, 50, "FTE"), "fte")),
+        ("Delivery for three people at 1.5 FTE.", (".5 FTE", 0.5, "fte")),
+        ("Trois personnes le 1/5/2027.", ("le 1/5", fraction(1, 5, "le"), "fte")),
     ],
 )
 def test_bad_workload_blocks_a_simultaneous_headcount_edit(conn, post, detail, text, quantity):
@@ -1365,6 +1403,27 @@ def test_analysis_resolves_omitted_year_in_python(conn, post, model_year):
             mention("4 April 2027", 4, 4, 2027, "2027"),
             None,
             "2027-04-04",
+        ),
+        (
+            "2 to 4 people, ending on 4 April 2027",
+            mention("2", 4, 2, day_quote="2"),
+            mention("4 April 2027", 4, 4, 2027, "2027"),
+            None,
+            "2027-04-04",
+        ),
+        (
+            "del 9 al 27 de agosto de 2027",
+            mention("9 de agosto de 2027", 8, 9),
+            mention("27 de agosto de 2027", 8, 27),
+            "2027-08-09",
+            "2027-08-27",
+        ),
+        (
+            "March 22–26, 2027",
+            mention("March 22, 2027", 3, 22),
+            mention("March 26, 2027", 3, 26),
+            "2027-03-22",
+            "2027-03-26",
         ),
         (
             "2026-03-01 to 2026-04-30",

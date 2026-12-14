@@ -28,12 +28,17 @@ def quoted_value(quote: str, source: str) -> bool:
     """Keep the original numeric boundaries, e.g. no '5%' cut out of '35%'."""
     if not quoted(quote, source):
         return False
-    left = r"(?<!\d)(?<!\d[.,٫])" if quote[0].isdecimal() else ""
-    right = r"(?!\d|[.,٫]\d)" if quote[-1].isdecimal() else ""
+    left = right = ""
+    if quote[0].isdecimal():
+        left = r"(?<!\d)(?<!\d[.,٫/–—-])"
+    elif re.match(r"[.,٫]\d", quote):
+        left = r"(?<!\d)"
+    if quote[-1].isdecimal():
+        right = r"(?!\d|[.,٫/]\d)"
     return re.search(left + re.escape(quote) + right, source) is not None
 
 
-def agrees_with_amount(quote: str, amount: float | None) -> bool:
+def agrees_with_amount(quote: str, amount: float | Decimal | None) -> bool:
     """Compare a short measurement with its only numeric literal, if present.
 
     Args:
@@ -97,14 +102,13 @@ class WorkFraction(Output):
         basis = self.basis_quote
         if not quoted(basis, quote) or not any(c.isalpha() for c in basis) or NUMBERS.search(basis):
             return None
-        # A slash pair alone may be a date. Check both digits and the separate unit.
-        if NUMBERS.search(quote):
-            pair = RATIO.search(quote)
-            if not pair or len(NUMBERS.findall(quote)) != 2:
-                return None
-            if (int(pair[1]), int(pair[2])) != (self.numerator, self.denominator):
-                return None
-        elif not any(c.isalpha() for c in quote.replace(basis, "", 1)):
+        # A fraction can mix digits and words or use a ratio written without a slash.
+        digits = [int(n) for n in NUMBERS.findall(quote)]
+        if len(digits) > 1 and digits != [self.numerator, self.denominator]:
+            return None
+        if len(digits) == 1 and digits[0] not in (self.numerator, self.denominator):
+            return None
+        if not digits and not any(c.isalpha() for c in quote.replace(basis, "", 1)):
             return None
         return _share(Decimal(self.numerator), self.denominator)
 
@@ -118,6 +122,12 @@ class DateMention(Output):
     day_quote: str | None = Field(description="Exact day in digits or words. Null if no day.")
     year: int | Literal["previous", "current", "next"] | None
     year_quote: str | None
+
+    def excerpt(self, source: str) -> str:
+        """Allow the model to repeat a shared year on the first boundary of a range."""
+        if quoted_value(self.quote, source):
+            return self.quote
+        return re.sub(r",?\s+\d{4}$", "", self.quote)
 
     def read(
         self, source: str, today: date, *, last: bool = False, shared_month: bool = False
@@ -135,12 +145,9 @@ class DateMention(Output):
         """
         if not 1 <= self.month <= 12:
             return None
-        quote = self.quote
+        quote = self.excerpt(source)
         if not quoted_value(quote, source):
-            # A model may repeat the range's shared year on the first boundary.
-            quote = re.sub(r",?\s+\d{4}$", "", quote)
-            if not quote.strip() or not re.search(rf"(?<!\d){re.escape(quote)}(?!\d)", source):
-                return None
+            return None
         numbers = NUMBERS.findall(with_trailing_year(quote, source, last=last))
         if not self._consistent(numbers, shared_month):
             return None
@@ -179,6 +186,10 @@ class DateMention(Output):
             return True
         parts = [int(n) for n in numbers if len(n) <= 2]
         if parts:
+            if not shared_month and re.fullmatch(
+                r"\d{1,2}(?:er|st|nd|rd|th)?(?:,?\s+\d{4})?", self.quote, re.IGNORECASE
+            ):
+                return False
             return self.day in parts
         return quoted(self.day_quote, self.quote) and (shared_month or self.day_quote != self.quote)
 
@@ -312,6 +323,11 @@ class Effort(Output):
     ]
     amount: float | WorkFraction | None
 
+    @property
+    def single_session(self) -> bool:
+        """A single event needs a specific day, even if the week is known."""
+        return self.unit in ("hours", "minutes", "half_day", "full_day")
+
     def fte(self, source: str) -> float | None:
         """Convert explicit quantities using a five-day week and eight-hour day.
 
@@ -320,17 +336,28 @@ class Effort(Output):
         if not quoted_value(self.quote, source) or self.unit == "part_time":
             return None
         if self.unit != "percent" and any(symbol in self.quote for symbol in "%٪％"):
+            # Accept a rate already expressed in FTE when it matches the cited percent.
+            if self.unit == "fte" and isinstance(self.amount, float) and NUMBERS.search(self.quote):
+                share = Decimal(str(self.amount))
+                if agrees_with_amount(self.quote, share * 100):
+                    return _share(share, 1)
             return None
         if isinstance(self.amount, WorkFraction):
             return self.amount.fte(self.quote) if self.unit == "fte" else None
-        if self.unit == "fte" and (pair := RATIO.match(self.quote)):
+        if self.unit in ("fte", "days_per_week") and (pair := RATIO.search(self.quote)):
             # The model can cite the fraction without returning both components. A bare
             # pair could be a date, so require a separate unit after any ordinal suffix.
             basis = re.fullmatch(r"[^\W\d_]*\s+([^\d]+)", self.quote[pair.end() :])
-            if not basis or not any(c.isalpha() for c in basis[1]):
+            if (
+                not basis
+                or not any(c.isalpha() for c in basis[1])
+                or len(NUMBERS.findall(self.quote)) != 2
+            ):
                 return None
-            value = _share(Decimal(pair[1]), int(pair[2]))
-            return value if self.amount is None or self.amount == value else None
+            ratio = _share(Decimal(pair[1]), int(pair[2]))
+            if not ratio or self.amount not in (None, ratio):
+                return None
+            return _share(Decimal(str(ratio)), 5) if self.unit == "days_per_week" else ratio
         if not agrees_with_amount(self.quote, self.amount):
             return None
         if self.unit in ("full_time", "full_day"):

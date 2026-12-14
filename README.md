@@ -85,6 +85,8 @@ Review the new dates, 15 to 26 March. Staffstral accepts multilingual briefs and
 
 Mistral extracts the original count and unit. Python calculates inclusive dates. For two calendar months starting on March 1, the last day is April 30. Starting on March 8 gives May 7. If the next month has no matching day, a one-month request starting on January 31 runs through the last day of February. Month ends can fall on weekends. For a staffing request expressed in whole weeks starting on a Monday, the last day is Friday.
 
+At intake, two explicitly stated dates take precedence over a computed duration. If they disagree, the draft keeps both dates and flags the difference for review. The date warning stays visible until the period is edited. The original message remains available alongside the draft.
+
 “Today”, “tomorrow”, “in three weeks” and “next Monday” use the date shown in the app. A named next weekday means its next occurrence, strictly after that date. Work covering “next week” runs from the following Monday through Friday. A one-hour workshop counts as 0.125 FTE on a single day. If only the week is known, the day needs clarification.
 
 For plan changes, Mistral selects one operation per phase. A shift preserves the elapsed days and can be anchored to either boundary. A fixed deadline keeps the end unchanged. A new range replaces both boundaries. Extending **by** a month adds a month to the stored end. A month-end deadline stays at month end, so April 30 becomes May 31. Setting a **total** of one month computes the inclusive end from the original or revised start.

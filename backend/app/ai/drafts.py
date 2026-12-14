@@ -98,18 +98,18 @@ def _date_mentions(
     if first.month != last.month or not first.day or not last.day or bool(start) == bool(end):
         return start, end
     days = re.search(
-        rf"(?<![\w/.-])({_day_pattern(first)})\s*(?:au|to|through|[-–—])\s*"
+        rf"(?<![\w/.-])({_day_pattern(first)})\s*(?:[^\W\d_]+|[-–—])\s*"
         rf"({_day_pattern(last)})(?![\w/-])",
         source,
         re.IGNORECASE,
     )
     if days:
-        # Drop only the other day and separator, so "2 to 4 people" cannot supply a month.
-        if not start:
+        # The verified month must belong to this range, not a later mention of that day.
+        if not start and source.startswith(last.excerpt(source), days.start(2)):
             start = first.read(
                 source[: days.end(1)] + source[days.end() :], today, shared_month=True
             )
-        else:
+        elif not end and source[: days.end(1)].endswith(first.excerpt(source)):
             end = last.read(
                 source[: days.start()] + source[days.start(2) :],
                 today,
@@ -202,26 +202,23 @@ def _draft(
 
     source = with_trailing_year(need.source_quote, raw_text)
     end_date = need.end_date
-    # One duration after a stated start cannot also be a second offset from today.
-    if (
-        isinstance(end_date, AfterToday)
-        and need.start_date
-        and need.duration == end_date.after_today
-        and source.count(end_date.after_today.quote) == 1
-    ):
-        end_date = None
     first, last = _date_mentions(need.start_date, end_date, source, dates.today)
+    if first and need.duration and source.count(need.duration.quote) == 1:
+        # A duration repeated as the end cannot supply a year for the start.
+        if (
+            isinstance(end_date, AfterToday)
+            and end_date.after_today == need.duration
+            or isinstance(end_date, DateMention)
+            and not last
+            and need.duration.quote in end_date.quote
+        ):
+            end_date = last = None
     # A one-hour event sometime next week must not consume one hour on all five days.
     whole_week = any(
         isinstance(bound, RelativeDay) and bound.anchor == "next_workweek"
         for bound in (need.start_date, end_date)
     )
-    single_session = need.effort is not None and need.effort.unit in (
-        "hours",
-        "minutes",
-        "half_day",
-        "full_day",
-    )
+    single_session = need.effort is not None and need.effort.single_session
     if whole_week and single_session:
         first = last = None
     start, end = dates.resolve(first, last)
@@ -229,10 +226,18 @@ def _draft(
         need.start_date.quote if start and isinstance(need.start_date, DateMention) else None
     )
     count = need.duration.whole_units(source, start_quote=start_quote) if need.duration else None
+    mismatch = None
     if start and need.duration and count:
         calculated = duration_end(start, count, need.duration.unit)
-        # If both facts were given they must agree. Ask for clarification on a conflict.
-        end = calculated if end_date is None or end == calculated else None
+        # A single cited day cannot override a stated length by being returned twice.
+        repeated_start = start == end and start_quote and source.count(start_quote) == 1
+        if end_date is None or repeated_start:
+            end = calculated
+        elif end and end != calculated:
+            mismatch = (
+                f"The stated duration “{need.duration.quote}” does not match these dates. "
+                "Check the end date."
+            )
     elif single_session and end_date is None and need.duration is None:
         end = start
     region = need.region_code if quoted(need.location_quote, raw_text) else None
@@ -258,7 +263,7 @@ def _draft(
         source_quote=source,
         missing_fields=missing,
         question=question,
-        warning=dates.warning(start, end),
+        warning=" ".join(filter(None, [mismatch, dates.warning(start, end)])) or None,
     )
 
 
@@ -350,6 +355,15 @@ def _changed_period(
         first, last = None, change.target
     else:
         first, last = change.target, None
+    if (
+        edit.effort
+        and edit.effort.single_session
+        and any(
+            isinstance(bound, RelativeDay) and bound.anchor == "next_workweek"
+            for bound in (first, last)
+        )
+    ):
+        raise HTTPException(422, "Specify the day of the session.")
     start_day, end_day = _date_mentions(first, last, source, dates.today)
     for mention in (start_day, end_day):
         if mention and mention.day is None:
