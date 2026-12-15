@@ -1493,6 +1493,38 @@ def test_a_reply_can_change_a_listed_skill(conn, detail, post, target, level, re
     assert rag.min_level == 2 and rag.required
 
 
+LATER = {"quote": "two weeks", "amount": 2, "unit": "weeks", "direction": "later"}
+PERCENT = {"quote": "60%", "unit": "percent", "amount": 60}
+
+
+@pytest.mark.parametrize(
+    "question, change, expected",
+    [
+        (
+            "Could we start two weeks later?",
+            {"dates": {"action": "move_keep_duration", "target": LATER}},
+            {"start_date": "2027-03-15", "end_date": "2027-05-14"},
+        ),
+        ("Could they work at 60%?", {"effort": PERCENT}, {"fte": "0.6"}),
+        # Neither message mentions these values, so nothing is proposed.
+        ("Could we start later?", {"dates": {"action": "end_only", "target": LATER}}, {}),
+        ("Could they work part time?", {"effort": PERCENT}, {}),
+    ],
+)
+def test_a_short_yes_agrees_to_the_values_of_the_question(
+    conn, detail, post, question, change, expected
+):
+    conn.execute.return_value = [("FR", "France"), ("DACH", "DACH")]
+    detail.pending_question = s.PendingQuestion.model_construct(text=question)
+    answer = edit(source_quote="Yes no pb", skills=[], **change)
+    post.return_value = reply({"edits": [answer], "needs_more_time": False})
+
+    draft = ai.answer_draft(conn, detail, "Yes no pb", TODAY)
+
+    assert {c.field: c.after for c in draft.diff} == expected
+    assert (draft.ai is not None) == bool(expected)
+
+
 def test_a_reply_never_leaves_the_scale_or_adds_a_skill(conn, detail, post):
     conn.execute.return_value = [("FR", "France"), ("DACH", "DACH")]
     detail.lines[0].skills = [s.LineSkill(skill_id=5, name="RAG", required=True, min_level=1)]

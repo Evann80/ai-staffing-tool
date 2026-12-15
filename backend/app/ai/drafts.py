@@ -422,7 +422,12 @@ def _changed_period(
 
 
 def _diff(
-    line: s.RequestLine, edit: Edit, regions: dict[str, str], text: str, dates: RequestDates
+    line: s.RequestLine,
+    edit: Edit,
+    regions: dict[str, str],
+    text: str,
+    dates: RequestDates,
+    question: str = "",
 ) -> list[s.FieldChange]:
     """Compute one line's changes from the current values, never from model-supplied totals.
 
@@ -432,6 +437,8 @@ def _diff(
         regions: Allowed staffing regions.
         text: User instructions supporting the proposed changes.
         dates: Calendar for absolute dates in the change request.
+        question: Question the text replies to. A short "yes" agrees to values that only
+            the question spells out, so they can be quoted from either one.
 
     Returns:
         The changed fields only, with ISO dates and lowercase booleans.
@@ -442,8 +449,10 @@ def _diff(
     source = edit.source_quote
     if not sentences_quoted(source, text):
         raise ValueError("Invalid change quote")
+    # The separator prevents a quote or a year from running across the two messages.
+    asked = f" | {question}" if question else ""
     # A preserved phase may be present with all fields null. It contributes no changes.
-    start, end = _changed_period(line, edit, dates, with_trailing_year(source, text))
+    start, end = _changed_period(line, edit, dates, with_trailing_year(source, text) + asked)
 
     count = edit.headcount if edit.headcount is not None else line.headcount
     if edit.headcount_delta is not None:
@@ -451,7 +460,7 @@ def _diff(
             raise HTTPException(422, "Specify the new total number of people.")
         count = line.headcount + edit.headcount_delta
 
-    fte = edit.effort.fte(source) if edit.effort else line.fte
+    fte = edit.effort.fte(source + asked) if edit.effort else line.fte
     if edit.effort and fte is None:
         raise HTTPException(422, "Specify the new allocation per person.")
     proposed = s.LineIn(
@@ -616,10 +625,11 @@ def answer_draft(
     regions = _regions(conn)
     lines = {line.line_id: line for line in detail.lines}
     pending = getattr(detail, "pending_question", None)
+    question = pending.text if pending else None
     data = {
         "today": today.isoformat(),
         "contract_period": [day.isoformat() for day in contract] if contract else None,
-        "pending_question": pending.text if pending else None,
+        "pending_question": question,
         "reply": text,
         "title": detail.title,
         "regions": regions,
@@ -637,7 +647,9 @@ def answer_draft(
                 if edit.line_id not in lines:
                     continue
                 line = lines.pop(edit.line_id)
-                line_changes = _diff(line, edit, regions, single_spaced(text), dates)
+                line_changes = _diff(
+                    line, edit, regions, single_spaced(text), dates, single_spaced(question or "")
+                )
                 skills = _changed_skills(line, edit.skills)
                 skill_changes = flow.skill_changes(line.line_id, line.label, line.skills, skills)
                 if line_changes or skill_changes:
