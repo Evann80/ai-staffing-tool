@@ -103,7 +103,7 @@ framing use cases are discovery. Keep delivery skills off discovery unless
 explicitly requested. Do not infer language or industry from location or
 input language. A language skill needs an explicit proficiency request. Quote the
 language separately. Preferences use required=false. Levels are 1 working
-(default), 2 experienced, 3 expert.
+(default), 2 advanced (also experienced or senior), 3 expert (also an expert in the skill).
 """
     + MEASUREMENTS
 )
