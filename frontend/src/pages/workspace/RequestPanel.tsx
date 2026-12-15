@@ -97,8 +97,18 @@ function Question({ request, userId, save, prefillNote }: PanelProps) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState<string>();
   const lastPrefill = useRef(0);
+  const latestAskedId = request.events.filter((e) => e.type === "question_asked").at(-1)?.event_id ?? 0;
+  const lastAskedRef = useRef(latestAskedId);
   const path = `/requests/${request.request_id}`;
   const draft = useDraft<DraftText>(userId, path + "/question-draft");
+
+  useEffect(() => {
+    if (latestAskedId !== lastAskedRef.current) {
+      lastAskedRef.current = latestAskedId;
+      setText(undefined);
+      setEditing(false);
+    }
+  }, [latestAskedId]);
 
   useEffect(() => {
     if (!prefillNote || prefillNote.id === lastPrefill.current) return;
