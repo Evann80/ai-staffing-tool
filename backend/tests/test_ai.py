@@ -1340,6 +1340,41 @@ def test_no_profile_evidence_is_explicit(conn, detail, post, options):
     assert choice()["rationale"] not in ranked[0].rationale
 
 
+def test_recommendation_reviews_alternative_options_and_keeps_fallback_on_bad_quote(
+    conn, detail, post, options
+):
+    post.return_value = reply(
+        choice(
+            alternatives=[
+                {
+                    "key": "A",
+                    "rationale": "Alternative A brings store-sales forecasting experience from Jo.",
+                    "evidence": [{"person_id": 7, "quote": "Forecast store sales"}],
+                }
+            ]
+        )
+    )
+    ranked, meta = ai.recommend(conn, detail, 10, options)
+    assert meta and [o.key for o in ranked] == ["B", "A"]
+    assert ranked[1].rationale == "Alternative A brings store-sales forecasting experience from Jo."
+    assert ranked[1].evidence == [s.Evidence(person_id=7, quote="Forecast store sales")]
+
+    # An unverified quote on an alternative falls back to the solver rationale without failing.
+    post.return_value = reply(
+        choice(
+            alternatives=[
+                {
+                    "key": "A",
+                    "rationale": "Invented claim.",
+                    "evidence": [{"person_id": 7, "quote": "Not in bio"}],
+                }
+            ]
+        )
+    )
+    ranked2, meta2 = ai.recommend(conn, detail, 10, options)
+    assert meta2 and ranked2[1] == options[0]
+
+
 def test_sdk_sends_one_bounded_chat_request(conn, post, detail, audit):
     post.return_value = reply({"edits": [edit(dates=move(DELAY), source_quote="two weeks")]})
     ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)

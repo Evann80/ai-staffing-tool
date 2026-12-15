@@ -346,7 +346,7 @@ export function TeamOptions(props: Props) {
                 <div className="mistral-rail my-0.5 shrink-0" aria-hidden="true" />
                 <div className="min-w-0 flex-1 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    {isAiRanked && data.ai ? (
+                    {(isAiRanked || (team.evidence?.length ?? 0) > 0) && data.ai ? (
                       <AiBadge ai={data.ai} />
                     ) : (
                       <span className="text-xs font-semibold text-ink">Schedule summary</span>

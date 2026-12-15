@@ -7,19 +7,24 @@ from pydantic import Field
 from app.ai.client import Output, completion
 from app.api import schemas as s
 
-RECOMMEND = """Choose one existing option key for the specified line of this project.
+RECOMMEND = """Choose one existing option key for the specified line of this project,
+and review every other feasible option so the staffing manager can compare them.
 Consider coverage, continuity and handovers. Prefer relevant project experience when
 coverage is comparable. Use only professional experience in the supplied biographies.
 Do not infer skills from names or treat absence of evidence as a lack of ability.
 Support each experience claim with an exact contiguous quote copied from that person's
-bio, including original case and punctuation. Cite only people assigned to your chosen
-option. If no relevant experience is documented, return empty evidence and state the gap.
-After selecting evidence, write the rationale in English in at most two sentences.
-Explain the coverage or continuity trade-off and the specific work each cited person
-did. When the chosen option leaves open work (short_days > 0), state that coverage gap
-first and do not present a low-coverage team as a strong recommendation. Attribute each
-example separately. Focus on project tasks. Omit locations and language skills, which
-are handled by the staffing filters.
+bio, including original case and punctuation. Cite only people assigned to the option
+being reviewed. If no relevant experience is documented for an option, return empty
+evidence and state the gap.
+For the chosen option (key, evidence, rationale), write the rationale in English in at
+most two sentences. Explain the coverage or continuity trade-off and the specific work
+each cited person did. When the chosen option leaves open work (short_days > 0), state
+that coverage gap first and do not present a low-coverage team as a strong recommendation.
+For every remaining option, add one entry in `alternatives` with its key, exact verified
+bio quotes from its members, and a concise 1-2 sentence English rationale explaining why
+that team is relevant and its main trade-off compared with the top option.
+Attribute each example separately. Focus on project tasks. Omit locations and language
+skills, which are handled by the staffing filters.
 Never change assignments, coverage or short_days. Do not invent other options.
 """
 
@@ -31,20 +36,36 @@ class Quote(Output):
     quote: str
 
 
+class OptionReview(Output):
+    """Verified rationale and profile quotes for one alternative option."""
+
+    key: str
+    evidence: list[Quote]
+    rationale: str = Field(
+        description="Explain in English why this alternative is relevant and its main trade-off."
+    )
+
+
 class Choice(Output):
-    """The model may explain a choice, but cannot supply assignments or scores."""
+    """Pick the top option and review every alternative without altering solver figures."""
 
     key: str
     evidence: list[Quote]
     rationale: str = Field(description="Explain the choice in English using the cited work.")
+    alternatives: list[OptionReview] = Field(
+        default_factory=list,
+        description="One concise review per remaining option so the manager can compare all teams.",
+    )
 
 
-def _explain(option: s.StaffingOption, choice: Choice, bios: dict[int, str]) -> s.StaffingOption:
+def _explain(
+    option: s.StaffingOption, review: Choice | OptionReview, bios: dict[int, str]
+) -> s.StaffingOption:
     """Attach an explanation only if every excerpt checks out.
 
     Args:
         option: The feasible option selected by key.
-        choice: Model output to verify.
+        review: Model output to verify for this option.
         bios: Original profile text by person id.
 
     Returns:
@@ -56,13 +77,13 @@ def _explain(option: s.StaffingOption, choice: Choice, bios: dict[int, str]) -> 
     """
     members = {assignment.person_id for assignment in option.assignments}
     evidence = []
-    for item in choice.evidence:
+    for item in review.evidence:
         if item.person_id not in members or not item.quote.strip():
             raise ValueError("Invalid source")
         if item.quote not in bios[item.person_id]:
             raise ValueError("Unverified quote")
         evidence.append(s.Evidence(person_id=item.person_id, quote=item.quote))
-    rationale = choice.rationale.strip()
+    rationale = review.rationale.strip()
     if not rationale:
         raise ValueError("Missing explanation")
     if not evidence:
@@ -70,10 +91,31 @@ def _explain(option: s.StaffingOption, choice: Choice, bios: dict[int, str]) -> 
     return option.model_copy(update={"rationale": rationale, "evidence": evidence})
 
 
+def _explain_alternative(
+    option: s.StaffingOption, review: OptionReview | None, bios: dict[int, str]
+) -> s.StaffingOption:
+    """Attach a verified review to a non-top option, falling back cleanly if invalid.
+
+    Args:
+        option: Feasible alternative option computed by the solver.
+        review: Optional AI review produced for this alternative.
+        bios: Original profile text by person id.
+
+    Returns:
+        The reviewed alternative when valid, otherwise the original solver option.
+    """
+    if review is None:
+        return option
+    try:
+        return _explain(option, review, bios)
+    except (KeyError, ValueError):
+        return option
+
+
 def recommend(
     conn: psycopg.Connection, detail: s.RequestDetail, line_id: int, options: list[s.StaffingOption]
 ) -> tuple[list[s.StaffingOption], s.AiMeta | None]:
-    """Put the recommended option first, preserving every feasible alternative.
+    """Put the recommended option first and attach verified reviews to every option.
 
     Args:
         conn: Read connection for the shortlisted people's biographies.
@@ -110,10 +152,20 @@ def recommend(
         }
         schema = Choice.model_json_schema()
         schema["properties"]["key"]["enum"] = list(by_key)
+        alt_def = schema.get("$defs", {}).get("OptionReview", {})
+        if "properties" in alt_def and "key" in alt_def["properties"]:
+            alt_def["properties"]["key"]["enum"] = list(by_key)
         with completion(
             "staffing_options", detail.request_id, RECOMMEND, data, Choice, schema=schema
         ) as (choice, ai):
             best = _explain(by_key.pop(choice.key), choice, bios)
-            return [best, *by_key.values()], ai
+            alt_by_key = {
+                review.key: review for review in choice.alternatives if review.key in by_key
+            }
+            others = [
+                _explain_alternative(option, alt_by_key.get(key), bios)
+                for key, option in by_key.items()
+            ]
+            return [best, *others], ai
     except (HTTPException, psycopg.Error):
         return options, None
