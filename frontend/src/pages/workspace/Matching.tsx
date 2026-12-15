@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ConflictError } from "../../api";
 import { CopilotPanel } from "../../layout/CopilotPanel";
 import { Collapse, SegmentedControl, ToggleSwitch } from "../../layout/Controls";
-import { skillLabel } from "../../layout/format";
 import { useApi } from "../../layout/useApi";
 import type { Conflict, ExploreLineOut, RequestDetail, RequestLine, StaffingOptions } from "../../types";
 import { ConcessionStatus } from "../request/Concession";
 import { Spark } from "../request/RequestUi";
 import { Alternatives } from "./Alternatives";
-import { type Actions, Failure, link, messageOf, period, primary, secondary, volume } from "./common";
+import { type Actions, Failure, link, messageOf, period, primary, secondary } from "./common";
 import { FindPerson } from "./FindPerson";
+import { NeedSummary } from "./NeedSummary";
 import { hasDraft, nextOpenLine } from "./plan";
 import { TeamOptions, type TeamLookup } from "./TeamOptions";
 
@@ -215,26 +215,7 @@ export function Matching({
     <div className="surface space-y-5 p-5">
       {/* Clean Single Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft pb-4">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-soft">
-            <span className="text-sm font-semibold text-ink">{volume(line)}</span>
-            <span className="text-line">|</span>
-            <span className="font-mono">
-              {period(line, true)}{line.working_days != null && ` · ${line.working_days} working ${line.working_days === 1 ? "day" : "days"}`}
-            </span>
-            <span className="text-line">|</span>
-            <span>{region}{line.remote_ok ? " · Remote OK" : " · On site"}</span>
-          </div>
-          {line.skills.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {line.skills.map((skill) => (
-                <span key={skill.skill_id} className="rounded-md bg-subtle px-2 py-0.5 text-[11px] font-medium text-ink-soft">
-                  {skillLabel(skill)}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
+        <NeedSummary line={line} region={region} />
 
         {complete && (
           <div className="flex flex-wrap items-center gap-3">

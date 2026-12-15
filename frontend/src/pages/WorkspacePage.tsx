@@ -6,6 +6,7 @@ import { useApi } from "../layout/useApi";
 import type { Conflict, Region, RequestDetail } from "../types";
 import { MissingDetails } from "./request/Discussion";
 import { changeLabel, changeValue } from "./request/RequestUi";
+import { BookedTeam } from "./workspace/BookedTeam";
 import { BookingSummary } from "./workspace/BookingSummary";
 import { day, Failure, link, messageOf } from "./workspace/common";
 import { Matching } from "./workspace/Matching";
@@ -61,7 +62,10 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
     try {
       await api(userId, path, body);
       // Stay in place after selecting a team/person (never violently teleport!); only reset on full confirm.
-      if (path.endsWith("/confirm")) setSelected(undefined);
+      if (path.endsWith("/confirm")) {
+        setSelected(undefined);
+        setReplaceLineId(null);
+      }
       reload();
       setNotice(message);
     } catch (reason) {
@@ -99,7 +103,12 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const lineHasAnyAssignment = !!line && line.assignments.some((a) => a.status === "proposed" || a.status === "confirmed");
   // A need whose bookings no longer fit goes straight to the search for a new team.
   const needsNewTeam = !!line && awaitsRelease(line);
-  const showMatching = !isPlanChangeReview || !lineHasAnyAssignment || needsNewTeam || replaceLineId === line?.line_id;
+  const region = regions?.find((item) => item.region_code === line?.region_code)?.name ?? line?.region_code ?? "Region pending";
+  const replacing = !!line && replaceLineId === line.line_id;
+  const toggleReplace = () => setReplaceLineId(replacing || !line ? null : line.line_id);
+  // Once a need is fully booked, show the team in place instead of searching for others.
+  const showBooked = !!line && !isPlanChangeReview && needState(request, line).key === "booked";
+  const showMatching = replacing || (!showBooked && (!isPlanChangeReview || !lineHasAnyAssignment || needsNewTeam));
 
   return (
     <div aria-busy={saving || undefined} className="min-w-0 space-y-5 wrap-anywhere">
@@ -204,9 +213,13 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
                   change={change}
                   save={save}
                   selectLine={(lineId) => select(lineId)}
-                  replacingTeam={replaceLineId === line.line_id}
-                  onToggleReplace={() => setReplaceLineId(replaceLineId === line.line_id ? null : line.line_id)}
+                  replacingTeam={replacing}
+                  onToggleReplace={toggleReplace}
                 />
+              )}
+
+              {showBooked && (
+                <BookedTeam userId={userId} line={line} region={region} replacing={replacing} onToggleReplace={toggleReplace} />
               )}
 
               {showMatching && (
@@ -217,7 +230,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
                   save={(path, body, message) => save(path, body, message, line.line_id)}
                   clearProposalError={saveError?.optionLine === line.line_id ? () => setSaveError(undefined) : undefined}
                   line={line}
-                  region={regions?.find((item) => item.region_code === line.region_code)?.name ?? line.region_code ?? "Region pending"}
+                  region={region}
                   awaitingInfo={needsInfo}
                   conflict={conflict}
                   clearPeriod={() => setConflict(null)}
