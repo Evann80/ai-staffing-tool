@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import date
 from unittest.mock import MagicMock, Mock
 
 import httpx2
@@ -12,7 +13,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from psycopg import Connection
 
-from app import db, planning, requests_data, suggestions
+from app import db, matching, planning, requests_data, suggestions
 from app.ai.fixes import FixAdvice, choose_replacement
 from app.ai.questions import MAX_CHARS, draft_question, facts, template
 from app.api import schemas as s
@@ -387,3 +388,54 @@ def test_an_advised_pick_is_rechecked_when_the_fix_is_built(database, pilot, riv
         (second.person_id, shortlist.gap.start_date, shortlist.gap.start_date),
     )
     assert planning.advised_fix(database, request, advice) is None
+
+
+def test_a_replacement_leaves_no_booking_without_a_working_day(conn):
+    request_id = conn.execute(
+        """INSERT INTO staffing_requests
+               (customer_id, contract_id, engagement_type, requested_by, title, raw_text, status)
+           SELECT customer_id, contract_id, 'delivery', account_lead_id, 'Search', 'Search',
+                  'proposed'
+           FROM customers JOIN contracts USING (customer_id)
+           WHERE country_code = 'DE' ORDER BY contract_id LIMIT 1 RETURNING request_id"""
+    ).fetchone()[0]
+    line_id = conn.execute(
+        """INSERT INTO request_lines
+               (request_id, label, headcount, fte, start_date, end_date, region_code)
+           VALUES (%s, 'Search', 1, 1, '2027-03-01', '2027-03-26', 'DACH') RETURNING line_id""",
+        (request_id,),
+    ).fetchone()[0]
+    conn.execute(
+        """INSERT INTO line_skills(line_id, skill_id, required, min_level)
+           SELECT %s, skill_id, false, 1 FROM skills ORDER BY skill_id LIMIT 1""",
+        (line_id,),
+    )
+    first = matching.replacements(conn, line_id, date(2027, 3, 1), date(2027, 3, 26), 1)[0].person
+    conn.execute(
+        """INSERT INTO assignments(line_id, person_id, start_date, end_date, fte, status)
+           VALUES (%s, %s, '2027-03-01', '2027-03-26', 1, 'proposed')""",
+        (line_id, first.person_id),
+    )
+    # The leave runs to Friday 26 March, Good Friday in Germany: work stops on the 25th.
+    conn.execute(
+        "INSERT INTO time_off(person_id, start_date, end_date) VALUES (%s, %s, %s)",
+        (first.person_id, date(2027, 3, 15), date(2027, 3, 26)),
+    )
+    request = requests_data.detail(conn, request_id)
+    (gap,) = request.conflicts
+    assert (gap.start_date, gap.end_date) == (date(2027, 3, 15), date(2027, 3, 25))
+
+    fix = planning.propose_fix(conn, request)
+    second = fix["changes"][1]["person"]["person_id"]
+    expected = [
+        (first.person_id, date(2027, 3, 1), date(2027, 3, 14)),
+        (second, date(2027, 3, 15), date(2027, 3, 25)),
+    ]
+    _, team, *_ = planning.replace_conflict(
+        conn, request, gap.assignment_id, gap.start_date, gap.end_date, second
+    )
+    assert [(a.person_id, a.start_date, a.end_date) for a in team] == expected
+    assert [
+        (a["person_id"], date.fromisoformat(a["start_date"]), date.fromisoformat(a["end_date"]))
+        for a in fix["assignments"]
+    ] == expected
