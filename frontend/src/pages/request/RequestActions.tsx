@@ -53,6 +53,7 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
       if (!edited) continue;
       const changes: LineAnswerIn = changedVolumeAndDates(line, edited);
       if (edited.region_code !== line.region_code) changes.region_code = edited.region_code;
+      if (edited.remote_ok !== line.remote_ok) changes.remote_ok = edited.remote_ok;
       if (edited.skills !== line.skills) {
         const updated = inputSkills(edited.skills);
         if (JSON.stringify(updated) !== JSON.stringify(inputSkills(line.skills))) changes.skills = updated;

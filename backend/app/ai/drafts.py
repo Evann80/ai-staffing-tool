@@ -7,6 +7,7 @@ from typing import LiteralString
 from fastapi import HTTPException
 from psycopg import Connection, Error
 
+from app import flow
 from app.ai.client import completion
 from app.ai.draft_prompts import ANALYZE, CHANGE
 from app.ai.intents import (
@@ -466,20 +467,11 @@ def _diff(
                     line_id=line.line_id,
                     line_label=line.label,
                     field=field,
-                    before=_display(before),
-                    after=_display(after),
+                    before=flow.diff_text(before),
+                    after=flow.diff_text(after),
                 )
             )
     return changes
-
-
-def _display(value: date | float | int | str | None) -> str | None:
-    """Serialize a diff value without adding JSON quotes around strings or dates."""
-    if value is None:
-        return None
-    if isinstance(value, bool):
-        return str(value).lower()
-    return str(value)
 
 
 def plan_change(

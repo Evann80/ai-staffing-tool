@@ -296,6 +296,7 @@ export type LineAnswerIn = {
   start_date?: string | null;
   end_date?: string | null;
   region_code?: string | null;
+  remote_ok?: boolean;
 };
 
 export type LineAssignment = {

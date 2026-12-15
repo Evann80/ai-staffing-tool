@@ -266,8 +266,8 @@ def answer(conn: Connection, request_id: int, user_id: int, body: AnswerIn) -> R
                         "line_id": edit.line_id,
                         "line_label": original.label,
                         "field": field,
-                        "before": str(before) if before is not None else None,
-                        "after": str(after) if after is not None else None,
+                        "before": flow.diff_text(before),
+                        "after": flow.diff_text(after),
                     }
                 )
         edits[edit.line_id] = updated
@@ -279,7 +279,8 @@ def answer(conn: Connection, request_id: int, user_id: int, body: AnswerIn) -> R
         conn.execute(
             """
             UPDATE request_lines
-            SET headcount = %s, fte = %s, start_date = %s, end_date = %s, region_code = %s
+            SET headcount = %s, fte = %s, start_date = %s, end_date = %s, region_code = %s,
+                remote_ok = %s
             WHERE request_id = %s AND line_id = %s
             """,
             (
@@ -288,6 +289,7 @@ def answer(conn: Connection, request_id: int, user_id: int, body: AnswerIn) -> R
                 line.start_date,
                 line.end_date,
                 line.region_code,
+                line.remote_ok,
                 request_id,
                 line_id,
             ),

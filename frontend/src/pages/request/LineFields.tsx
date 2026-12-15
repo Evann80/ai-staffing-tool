@@ -129,13 +129,11 @@ export default function LineFields({ line, regions = [], skills = [], matches, m
         )}
       </div>
 
-      {mode !== "answer" && (
-        <ToggleSwitch
-          checked={line.remote_ok}
-          onChange={(remote_ok) => onChange({ ...line, remote_ok })}
-          label="Allow remote work from other regions"
-        />
-      )}
+      <ToggleSwitch
+        checked={line.remote_ok}
+        onChange={(remote_ok) => onChange({ ...line, remote_ok })}
+        label="Allow remote work from other regions"
+      />
 
       {!plan && (
         <div className="space-y-2.5">

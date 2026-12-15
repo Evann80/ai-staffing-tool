@@ -4214,6 +4214,11 @@
               }
             ],
             "title": "Region Code"
+          },
+          "remote_ok": {
+            "type": "boolean",
+            "title": "Remote Ok",
+            "default": false
           }
         },
         "type": "object",

@@ -37,6 +37,22 @@ def record(
     )
 
 
+def diff_text(value: object) -> str | None:
+    """Write one side of a field change the way the history stores it.
+
+    Args:
+        value: Value of the field before or after the change.
+
+    Returns:
+        None for a missing value, "true" or "false" for a flag, the plain text otherwise.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return str(value).lower()
+    return str(value)
+
+
 def version(conn: Connection, request_id: int) -> int | None:
     """Capture the request version before preparing a proposal.
 
