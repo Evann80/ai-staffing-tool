@@ -11,9 +11,11 @@ RECOMMEND = """Choose one existing option key for the specified line of this pro
 Consider coverage, continuity and handovers. Prefer relevant project experience when
 coverage is comparable. Use only professional experience in the supplied biographies.
 Do not infer skills from names or treat absence of evidence as a lack of ability.
-Support each experience claim with an exact contiguous quote copied from that person's
-bio, including original case and punctuation. Cite only people assigned to your chosen
-option. If no relevant experience is documented, return empty evidence and state the gap.
+Support each experience claim with a quote copied from that person's bio, including
+original case and punctuation. A quote is exactly one sentence of the bio, from its
+first word to its period: never join sentences, leave words out or use an ellipsis.
+Cite only people assigned to your chosen option. If no relevant experience is
+documented, return empty evidence and state the gap.
 After selecting evidence, write the rationale in English in at most two sentences.
 Explain the coverage or continuity trade-off and the specific work each cited person
 did. Attribute each example separately. Focus on project tasks. Omit locations and
