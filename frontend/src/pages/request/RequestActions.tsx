@@ -252,7 +252,7 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
           <label className="block">
             <span className="sr-only">Your reply</span>
             <textarea dir="auto" className="field w-full resize-y py-2.5 text-sm leading-relaxed" rows={3}
-              placeholder={canEdit ? "Write a reply (e.g. “OK for remote work”)…" : "Add a follow-up note for Staffing…"}
+              placeholder={canEdit ? "Write a reply…" : "Add a follow-up note for Staffing…"}
               value={note} onChange={(e) => setNote(e.target.value)} />
             {canEdit && incomplete && <span className="mt-1 block text-xs text-muted">You can reply now and complete the details later.</span>}
           </label>
