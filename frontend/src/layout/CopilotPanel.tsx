@@ -149,7 +149,7 @@ export function CopilotPanel<TExtra = unknown>({
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setOpen(defaultOpen);
+    if (defaultOpen) setOpen(true);
   }, [defaultOpen]);
 
   useEffect(() => {

@@ -50,6 +50,7 @@ export function Matching({
   const [optError, setOptError] = useState("");
   const [diagnoseTrigger, setDiagnoseTrigger] = useState<{ id: number; prompt: string } | null>(null);
   const [explorerActive, setExplorerActive] = useState(false);
+  const [explorerPinnedTop, setExplorerPinnedTop] = useState(false);
   const saved = useApi<StaffingOptions | null>(userId, !complete || remote || manualOptions !== undefined ? null : base);
   const data = manualOptions === undefined ? saved.data : manualOptions;
   const failure = optError || saved.error;
@@ -137,6 +138,14 @@ export function Matching({
   const leadFirstName = request.account_lead.full_name.split(" ")[0];
   const isHardNeed = !awaitingInfo && !waiting && (!!empty || !!alternatives || !!conflict || (available && bestCoverage < 100));
 
+  // Keep the trade-off explorer pinned at the top once shown for a hard need or used,
+  // so toggling "Include remote" recomputes teams without moving or wiping the chat.
+  useEffect(() => {
+    if (isHardNeed || explorerActive) setExplorerPinnedTop(true);
+  }, [isHardNeed, explorerActive]);
+
+  const showExplorerTop = explorerPinnedTop || isHardNeed;
+
   const explorerPanel = !awaitingInfo && (
     <CopilotPanel<ExploreLineOut["suggested_levers"]>
       key={line.line_id}
@@ -145,9 +154,9 @@ export function Matching({
       placeholder="Ask e.g. compare remote vs +2 weeks vs lowering a skill level…"
       toolLabel="simulation"
       loadingLabel="Running deterministic simulations with Mistral…"
-      tone={isHardNeed ? "accent" : "default"}
+      tone={showExplorerTop ? "accent" : "default"}
       collapsible
-      defaultOpen={isHardNeed}
+      defaultOpen={showExplorerTop}
       trigger={diagnoseTrigger}
       onActiveChange={setExplorerActive}
       suggestions={[
@@ -251,17 +260,17 @@ export function Matching({
           Missing details ({line.missing_fields.join(", ")}). Use the <strong>Discussion</strong> tab on the right to ask {request.account_lead.full_name}.
         </div>
       ) : (
-        <>
+        <div className="flex flex-col gap-5">
           {awaitingInfo && (
-            <p className="rounded-lg bg-needs-info-bg px-3.5 py-2 text-xs text-needs-info">
+            <p className="order-1 rounded-lg bg-needs-info-bg px-3.5 py-2 text-xs text-needs-info">
               Preview only while other details on this request are missing. You can select once the request is ready.
             </p>
           )}
 
-          {/* Proactive AI Diagnosis Banner (collapses smoothly once diagnosis starts) & Top Explorer */}
-          {isHardNeed && (
-            <div className="space-y-3">
-              <Collapse open={!explorerActive}>
+          {/* Single stable slot for diagnosis banner & trade-off explorer (never unmounts on remote toggle) */}
+          {!awaitingInfo && (
+            <div className={`${showExplorerTop ? "order-1" : "order-3"} space-y-3`}>
+              <Collapse open={isHardNeed && !explorerActive}>
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f0c7a8] bg-[#fffaf4] px-4 py-3">
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink sm:text-sm">
@@ -290,6 +299,7 @@ export function Matching({
             </div>
           )}
 
+          <div className="order-2 space-y-5">
           {concession && (
             <div className="space-y-2">
               <ConcessionStatus concession={concession} line={line} lead={request.account_lead.full_name} />
@@ -402,13 +412,11 @@ export function Matching({
               )}
             </section>
           )}
-
-          {/* Quiet bottom explorer when 100% coverage is already available */}
-          {!isHardNeed && explorerPanel}
+          </div>
 
           {/* Gentle Natural Flow Nudge to the Next Open Need (never forcefully teleports!) */}
           {nextNeed && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f4ccb4] bg-action-tint px-4 py-3">
+            <div className="order-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f4ccb4] bg-action-tint px-4 py-3">
               <span className="text-xs font-medium text-ink">
                 ✓ Selection staged for <strong>{line.label}</strong>.
               </span>
@@ -417,7 +425,7 @@ export function Matching({
               </button>
             </div>
           )}
-        </>
+        </div>
       )}
     </div>
   );
