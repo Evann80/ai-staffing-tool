@@ -42,6 +42,12 @@ export type AnalyzeIn = {
   raw_text: string;
 };
 
+export type AnswerDraft = {
+  lines?: Array<LineAnswerIn>;
+  diff?: Array<FieldChange>;
+  ai?: AiMeta | null;
+};
+
 export type AnswerIn = {
   lines: Array<LineAnswerIn>;
   note?: string | null;

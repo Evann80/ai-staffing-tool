@@ -244,7 +244,10 @@ def answer(conn: Connection, request_id: int, user_id: int, body: AnswerIn) -> R
     Raises:
         HTTPException: 409 for a stale answer, 422 for invalid edits.
     """
-    if flow.lock_request(conn, request_id) != "needs_info":
+    current_status = flow.lock_request(conn, request_id)
+    if current_status != "needs_info" and not (
+        current_status == "ready_to_staff" and not body.lines
+    ):
         raise HTTPException(409, "This request is not awaiting information.")
     current = detail(conn, request_id)
     lines = {line.line_id: LineIn.model_validate(line.model_dump()) for line in current.lines}
@@ -307,7 +310,7 @@ def answer(conn: Connection, request_id: int, user_id: int, body: AnswerIn) -> R
         request_id,
         user_id,
         "question_answered",
-        "Answered the question",
+        "Added a follow-up note" if current_status == "ready_to_staff" else "Answered the question",
         text=note,
         diff=diff,
     )

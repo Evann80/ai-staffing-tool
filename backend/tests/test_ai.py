@@ -1375,6 +1375,32 @@ def test_recommendation_reviews_alternative_options_and_keeps_fallback_on_bad_qu
     assert meta2 and ranked2[1] == options[0]
 
 
+def test_answer_draft_detects_remote_and_stays_empty_for_conversational_reply(conn, detail, post):
+    conn.execute.return_value = [("FR", "France"), ("DACH", "DACH")]
+    post.return_value = reply(
+        {"edits": [edit(line_id=10, source_quote="Ok for remote work", remote_ok=True)]}
+    )
+    detected = ai.answer_draft(conn, detail, "Ok for remote work, go ahead!", TODAY)
+    assert detected.ai is not None
+    assert len(detected.diff) == 1
+    assert (detected.diff[0].line_id, detected.diff[0].field, detected.diff[0].after) == (
+        10,
+        "remote_ok",
+        "true",
+    )
+    assert len(detected.lines) == 1 and detected.lines[0].remote_ok is True
+
+    # Conversational reply returns empty lists without raising.
+    post.return_value = reply({"edits": []})
+    no_change = ai.answer_draft(conn, detail, "I will check with the client tomorrow.", TODAY)
+    assert no_change.ai is not None and no_change.diff == [] and no_change.lines == []
+
+    # Model outage falls back cleanly to empty draft so the reply can still be sent.
+    post.side_effect = TimeoutError()
+    fallback = ai.answer_draft(conn, detail, "Ok for remote work", TODAY)
+    assert fallback.ai is None and fallback.diff == [] and fallback.lines == []
+
+
 def test_sdk_sends_one_bounded_chat_request(conn, post, detail, audit):
     post.return_value = reply({"edits": [edit(dates=move(DELAY), source_quote="two weeks")]})
     ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)

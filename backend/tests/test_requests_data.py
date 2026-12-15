@@ -251,6 +251,11 @@ def test_one_answer_updates_two_lines_and_records_one_diff(
         ("end_date", None, "2027-03-05"),
     }
     assert client.post(f"{url}/answers", headers=CLAIRE, json=answer).status_code == 409
+    follow_up = client.post(
+        f"{url}/answers", headers=CLAIRE, json={"lines": [], "note": "Client also approved remote."}
+    )
+    assert follow_up.status_code == 200 and follow_up.json()["status"] == "ready_to_staff"
+    assert detail(conn, rid).events[-1].summary == "Added a follow-up note"
 
 
 def test_an_answer_can_allow_remote_work_on_a_complete_need(

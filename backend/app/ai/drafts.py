@@ -9,7 +9,7 @@ from psycopg import Connection, Error
 
 from app import flow
 from app.ai.client import completion
-from app.ai.draft_prompts import ANALYZE, CHANGE
+from app.ai.draft_prompts import ANALYZE, ANSWER, CHANGE
 from app.ai.intents import (
     AfterToday,
     ChangeTarget,
@@ -519,3 +519,86 @@ def plan_change(
         if not changes:
             raise HTTPException(422, "Specify which line should change and give its new values.")
         return changes, ai
+
+
+def _line_answer(line_id: int, changes: list[s.FieldChange]) -> s.LineAnswerIn:
+    """Build a partial LineAnswerIn from validated field changes on one line.
+
+    Args:
+        line_id: Target request line.
+        changes: Validated field changes produced by _diff().
+
+    Returns:
+        A LineAnswerIn carrying only the changed fields.
+    """
+    payload: dict[str, object] = {"line_id": line_id}
+    for change in changes:
+        val = change.after
+        if val is None:
+            continue
+        if change.field in {"start_date", "end_date"}:
+            payload[change.field] = date.fromisoformat(val)
+        elif change.field == "headcount":
+            payload["headcount"] = int(val)
+        elif change.field == "fte":
+            payload["fte"] = float(val)
+        elif change.field == "remote_ok":
+            payload["remote_ok"] = val == "true"
+        elif change.field == "region_code":
+            payload["region_code"] = val
+    return s.LineAnswerIn.model_validate(payload)
+
+
+def answer_draft(
+    conn: Connection,
+    detail: s.RequestDetail,
+    text: str,
+    today: date,
+    contract: ContractPeriod | None = None,
+) -> s.AnswerDraft:
+    """Detect optional line updates in an account lead's reply without writing to the database.
+
+    Args:
+        conn: Read connection for valid region codes.
+        detail: Current request awaiting information, including the pending question.
+        text: Free-text reply typed by the account lead.
+        today: Reference date shown in the application.
+        contract: Inclusive bounds of the selected contract, absent for pre-sales.
+
+    Returns:
+        Proposed line updates and field diffs, or empty lists when no update is implied
+        or when the model is unavailable.
+    """
+    if not text.strip():
+        return s.AnswerDraft()
+    regions = _regions(conn)
+    lines = {line.line_id: line for line in detail.lines}
+    pending = getattr(detail, "pending_question", None)
+    data = {
+        "today": today.isoformat(),
+        "contract_period": [day.isoformat() for day in contract] if contract else None,
+        "pending_question": pending.text if pending else None,
+        "reply": text,
+        "title": detail.title,
+        "regions": regions,
+        "lines": [
+            line.model_dump(mode="json", include={"line_id", "label", "skills", *FIELDS})
+            for line in detail.lines
+        ],
+    }
+    try:
+        with completion("answer_draft", detail.request_id, ANSWER, data, Plan) as (plan, ai):
+            dates = RequestDates(today, contract)
+            all_changes: list[s.FieldChange] = []
+            line_edits: list[s.LineAnswerIn] = []
+            for edit in plan.edits:
+                if edit.line_id not in lines:
+                    continue
+                line = lines.pop(edit.line_id)
+                line_changes = _diff(line, edit, regions, text, dates)
+                if line_changes:
+                    all_changes.extend(line_changes)
+                    line_edits.append(_line_answer(line.line_id, line_changes))
+            return s.AnswerDraft(lines=line_edits, diff=all_changes, ai=ai)
+    except (HTTPException, Error, KeyError, ValueError):
+        return s.AnswerDraft()

@@ -1,16 +1,18 @@
 """Staffing request queues, request pages and account lead actions."""
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 
-from app import access, concessions, db, request_actions, requests_data, suggestions
+from app import access, ai, concessions, db, request_actions, requests_data, suggestions
 from app.api.identity import UserId
 from app.api.schemas import (
+    AnswerDraft,
     AnswerIn,
     NewRequestIn,
     Queue,
     RequestDetail,
     RequestList,
     RequestStatusChange,
+    TextIn,
 )
 
 router = APIRouter(tags=["requests"])
@@ -81,6 +83,36 @@ def get_request(request_id: int, user_id: UserId) -> RequestDetail:
         request = requests_data.detail(conn, request_id)
         concessions.check_availability(conn, request)
         return request
+
+
+@router.post("/requests/{request_id}/answers/draft")
+def draft_answer(request_id: int, body: TextIn, user_id: UserId) -> AnswerDraft:
+    """Detect structured line updates implied by an account lead's reply before approval.
+
+    Args:
+        request_id: Request awaiting information.
+        body: Free-text reply typed by the account lead.
+        user_id: The customer's account lead.
+
+    Returns:
+        Proposed line updates and diffs when the reply implies changes, or empty lists
+        when the reply is purely conversational.
+
+    Raises:
+        HTTPException: If access is denied or the request is not awaiting information.
+    """
+    with db.connect(snapshot=True) as conn:
+        access.request_role(conn, user_id, request_id, "account_lead")
+        detail = requests_data.detail(conn, request_id)
+        if detail.status != "needs_info":
+            raise HTTPException(409, "This request is not awaiting information.")
+        today = db.today(conn)
+        contract = (
+            (detail.contract.start_date, detail.contract.end_date)
+            if detail.contract and detail.contract.start_date and detail.contract.end_date
+            else None
+        )
+        return ai.answer_draft(conn, detail, body.text, today, contract)
 
 
 @router.post("/requests/{request_id}/answers")

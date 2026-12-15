@@ -649,6 +649,14 @@ class AnswerIn(BaseModel):
     note: str | None = None
 
 
+class AnswerDraft(BaseModel):
+    """Structured field edits detected in an account lead's reply, awaiting confirmation."""
+
+    lines: list[LineAnswerIn] = Field(default_factory=list)
+    diff: list[FieldChange] = Field(default_factory=list)
+    ai: AiMeta | None = None
+
+
 class ManualPlanChange(BaseModel):
     """Reviewed line edits also work without a model key."""
 

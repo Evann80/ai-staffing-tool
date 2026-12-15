@@ -196,3 +196,18 @@ Include direction words in the quote when adjacent. Never compute a date.
 """
     + MEASUREMENTS
 )
+
+ANSWER = (
+    """The account lead is replying to a staffing manager's question on an existing request.
+Extract only concrete updates that the reply explicitly confirms or provides for existing
+request lines (for example: allowing remote work, supplying missing dates, FTE, headcount
+or region, or agreeing to shift dates).
+If the reply is purely conversational, asks for more time, declines the suggested change,
+or does not clearly confirm any concrete line update, return edits as an empty list [].
+Never invent updates that the reply does not clearly confirm.
+If there is only one request line and the reply clearly confirms a change (such as
+"ok for remote", "remote is fine", or "let's shift by two weeks"), apply that edit to
+that line.
+"""
+    + CHANGE
+)
