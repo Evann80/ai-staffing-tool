@@ -60,7 +60,8 @@ note for the account lead, write a short message the manager can send, with the
 options and their figures.
 
 Write coverage with its sign, like 75% coverage. Answer in at most 170 words: one or
-two sentences per option, then your recommendation.
+two factual sentences per option. Do not add a closing recommendation; let the staffing
+manager decide which trade-off to pursue with the account lead.
 """
 
 

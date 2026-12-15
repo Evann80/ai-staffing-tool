@@ -31,6 +31,7 @@ type Props<TExtra> = {
   toolLabel?: string;
   loadingLabel?: string;
   trigger?: { id: number; prompt: string } | null;
+  onActiveChange?: (active: boolean) => void;
   ask: (messages: ChatMessage[]) => Promise<AskResult<TExtra>>;
   renderActions?: (turn: CopilotTurn<TExtra>) => ReactNode;
 };
@@ -131,6 +132,7 @@ export function CopilotPanel<TExtra = unknown>({
   toolLabel = "tool",
   loadingLabel = "Running checks with Mistral…",
   trigger = null,
+  onActiveChange,
   ask,
   renderActions,
 }: Props<TExtra>) {
@@ -154,6 +156,10 @@ export function CopilotPanel<TExtra = unknown>({
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [turns, busy]);
+
+  useEffect(() => {
+    onActiveChange?.(turns.length > 0 || busy);
+  }, [turns.length, busy, onActiveChange]);
 
   // Cancel stale in-flight replies on unmount
   useEffect(() => () => { activeReq.current += 1; }, []);

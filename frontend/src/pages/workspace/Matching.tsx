@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ConflictError } from "../../api";
 import { CopilotPanel } from "../../layout/CopilotPanel";
-import { SegmentedControl, ToggleSwitch } from "../../layout/Controls";
+import { Collapse, SegmentedControl, ToggleSwitch } from "../../layout/Controls";
 import { skillLabel } from "../../layout/format";
 import { useApi } from "../../layout/useApi";
 import type { Conflict, ExploreLineOut, RequestDetail, RequestLine, StaffingOptions } from "../../types";
@@ -49,6 +49,7 @@ export function Matching({
   const [compared, setCompared] = useState(false);
   const [optError, setOptError] = useState("");
   const [diagnoseTrigger, setDiagnoseTrigger] = useState<{ id: number; prompt: string } | null>(null);
+  const [explorerActive, setExplorerActive] = useState(false);
   const saved = useApi<StaffingOptions | null>(userId, !complete || remote || manualOptions !== undefined ? null : base);
   const data = manualOptions === undefined ? saved.data : manualOptions;
   const failure = optError || saved.error;
@@ -148,10 +149,11 @@ export function Matching({
       collapsible
       defaultOpen={isHardNeed}
       trigger={diagnoseTrigger}
+      onActiveChange={setExplorerActive}
       suggestions={[
-        "Compare remote, a +2 week shift, and lowering a skill level",
+        "Compare remote work, a +2 week shift, and lowering a skill level",
         "Who are the closest near-miss candidates and what blocks them?",
-        "What is the safest trade-off to propose to the account lead?",
+        "Check if a +1 week or +4 week shift unlocks full coverage",
       ]}
       ask={async (messages) => {
         const res = await api<ExploreLineOut>(userId, `/lines/${line.line_id}/explore`, { messages });
@@ -256,32 +258,34 @@ export function Matching({
             </p>
           )}
 
-          {/* Proactive AI Diagnosis Banner & Top Explorer when coverage is incomplete or blocked */}
+          {/* Proactive AI Diagnosis Banner (collapses smoothly once diagnosis starts) & Top Explorer */}
           {isHardNeed && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f0c7a8] bg-[#fffaf4] px-4 py-3">
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink sm:text-sm">
-                    <span className="inline-flex items-center gap-1 text-action"><Spark size={12} /></span>
-                    {available && bestOption
-                      ? `Current constraints cap coverage at ${bestCoverage}% (${bestOption.short_days} FTE-days open)`
-                      : "No full-coverage team under current constraints"}
+              <Collapse open={!explorerActive}>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f0c7a8] bg-[#fffaf4] px-4 py-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink sm:text-sm">
+                      <span className="inline-flex items-center gap-1 text-action"><Spark size={12} /></span>
+                      {available && bestOption
+                        ? `Current constraints cap coverage at ${bestCoverage}% (${bestOption.short_days} FTE-days open)`
+                        : "No full-coverage team under current constraints"}
+                    </div>
+                    <p className="text-xs text-ink-soft">
+                      Before confirming an incomplete schedule, ask Mistral to compare remote work, date shifts, and skill concessions.
+                    </p>
                   </div>
-                  <p className="text-xs text-ink-soft">
-                    Before confirming an incomplete schedule, ask Mistral to compare remote work, date shifts, and skill concessions.
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setDiagnoseTrigger({
+                      id: Date.now(),
+                      prompt: "Compare remote work, a +2 week shift, and lowering a skill level",
+                    })}
+                    className="btn btn-primary min-h-0 shrink-0 px-3.5 py-2 text-xs"
+                  >
+                    <Spark size={12} /> Diagnose & compare trade-offs
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setDiagnoseTrigger({
-                    id: Date.now(),
-                    prompt: "Compare remote, a +2 week shift, and lowering a skill level. What is the safest trade-off for this client?",
-                  })}
-                  className="btn btn-primary min-h-0 shrink-0 px-3.5 py-2 text-xs"
-                >
-                  <Spark size={12} /> Diagnose & compare trade-offs
-                </button>
-              </div>
+              </Collapse>
               {explorerPanel}
             </div>
           )}
