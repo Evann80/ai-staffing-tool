@@ -771,6 +771,9 @@ class StaffingOption(BaseModel):
     key: str
     title: str
     rationale: str
+    handover: str = Field(
+        default="", description="Who takes over from whom, computed by code. Empty if nobody."
+    )
     coverage_pct: int
     short_days: float = Field(description="FTE-days of the line that stay uncovered.")
     uncovered: list[UncoveredPeriod] = Field(default_factory=list)

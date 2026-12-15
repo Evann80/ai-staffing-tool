@@ -608,7 +608,8 @@ def options(
             StaffingOption(
                 key="ABC"[len(plans)],
                 title=title,
-                rationale=handover or rationale,
+                rationale=rationale,
+                handover=handover,
                 coverage_pct=min(99, percent) if short else 100,
                 short_days=float(short),
                 uncovered=uncovered_periods(line.headcount * line.fte, booked),

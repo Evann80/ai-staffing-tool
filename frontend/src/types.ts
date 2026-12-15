@@ -660,6 +660,7 @@ export type StaffingOption = {
   key: string;
   title: string;
   rationale: string;
+  handover?: string;
   coverage_pct: number;
   short_days: number;
   uncovered?: Array<UncoveredPeriod>;

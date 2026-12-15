@@ -6444,6 +6444,12 @@
             "type": "string",
             "title": "Rationale"
           },
+          "handover": {
+            "type": "string",
+            "title": "Handover",
+            "description": "Who takes over from whom, computed by code. Empty if nobody.",
+            "default": ""
+          },
           "coverage_pct": {
             "type": "integer",
             "title": "Coverage Pct"

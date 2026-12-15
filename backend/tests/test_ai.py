@@ -1375,6 +1375,57 @@ def test_recommendation_reviews_alternative_options_and_keeps_fallback_on_bad_qu
     assert meta2 and ranked2[1] == options[0]
 
 
+def test_an_explanation_naming_someone_from_another_team_is_rejected(conn, detail, post, options):
+    sam = options[0].assignments[0].model_copy(update={"person_id": 9, "full_name": "Sam"})
+    options.append(options[0].model_copy(update={"key": "C", "assignments": [sam]}))
+
+    # Jo belongs to team A only: the sentence cannot explain why team B was chosen.
+    post.return_value = reply(choice(rationale="Alex and Jo have both worked on grid load."))
+    assert ai.recommend(conn, detail, 10, options) == (options, None)
+
+    def review_of_a(rationale: str) -> s.StaffingOption:
+        quote = {"person_id": 7, "quote": "Forecast store sales"}
+        review = {"key": "A", "evidence": [quote], "rationale": rationale}
+        post.return_value = reply(choice(alternatives=[review]))
+        ranked, meta = ai.recommend(conn, detail, 10, options)
+        assert meta and [option.key for option in ranked] == ["B", "A", "C"]
+        return ranked[1]
+
+    # An alternative may be compared with the chosen team, not with a third one.
+    compared = "Jo knows store sales, while Alex knows grid load."
+    assert review_of_a(compared).rationale == compared
+    assert review_of_a("Jo and Sam know store sales.") == options[0]
+
+
+def test_a_first_name_shared_with_a_member_is_not_an_outsider(conn, detail, post, options):
+    options[0].assignments[0].full_name = "Alex Morel"
+    options[1].assignments[0].full_name = "Alex Roy"
+    post.return_value = reply(choice())
+    ranked, meta = ai.recommend(conn, detail, 10, options)
+    assert meta and ranked[0].rationale == choice()["rationale"]
+
+
+def test_the_schedule_is_computed_and_the_model_never_reads_its_dates(conn, detail, post, options):
+    options[1].handover = "Alex covers 1 FTE through 19 Mar. Jo takes over at 1 FTE on 22 Mar."
+    post.return_value = reply(choice())
+    ranked, _ = ai.recommend(conn, detail, 10, options)
+    assert ranked[0].handover == options[1].handover
+    inputs = json.loads(sent_payload(post)["messages"][1]["content"])
+    assert inputs["options"][1] == {
+        "key": "B",
+        "title": "Option B",
+        "handover": options[1].handover,
+        "coverage_pct": 100,
+        "short_days": 0,
+        "members": [{"person_id": 8, "name": "Alex"}],
+    }
+    assert inputs["profiles"][1] == {
+        "person_id": 8,
+        "name": "Alex",
+        "bio": "Forecast grid load in winter.",
+    }
+
+
 def test_answer_draft_detects_remote_and_stays_empty_for_conversational_reply(conn, detail, post):
     conn.execute.return_value = [("FR", "France"), ("DACH", "DACH")]
     post.return_value = reply(

@@ -98,6 +98,7 @@ def test_english_recommendation(message: str) -> None:
         2: "A piloté des projets de prévision des ventes hebdomadaires.",
         3: "A conçu des tableaux de bord financiers.",
     }
+    names = {1: "Inès Marchetti", 2: "Karim Haddad", 3: "Chloé Martin"}
     teams = {"A": [1, 2], "B": [2, 3]}
     data = {
         "title": "Demand forecasting in France",
@@ -108,11 +109,13 @@ def test_english_recommendation(message: str) -> None:
                 "key": key,
                 "coverage_pct": 100,
                 "short_days": 0,
-                "assignments": [{"person_id": pid} for pid in people],
+                "members": [{"person_id": pid, "name": names[pid]} for pid in people],
             }
             for key, people in teams.items()
         ],
-        "profiles": [{"person_id": pid, "bio": bio} for pid, bio in bios.items()],
+        "profiles": [
+            {"person_id": pid, "name": names[pid], "bio": bio} for pid, bio in bios.items()
+        ],
     }
     schema = Choice.model_json_schema()
     schema["properties"]["key"]["enum"] = list(teams)

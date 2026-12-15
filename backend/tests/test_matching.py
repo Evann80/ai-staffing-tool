@@ -108,8 +108,10 @@ def test_continuity_and_early_handover_are_distinct_full_plans(
     assert not first.uncovered and not early.uncovered
     [gap] = specialist.uncovered
     assert (gap.start_date, gap.end_date, gap.fte) == (date(2027, 3, 1), date(2027, 3, 19), 0.5)
-    assert "Hélène Carpentier covers 0.5 FTE through 19 Mar" in specialist.rationale
-    assert "Inès Marchetti takes over at 1 FTE on 22 Mar" in specialist.rationale
+    assert specialist.handover == (
+        "Hélène Carpentier covers 0.5 FTE through 19 Mar. "
+        "Inès Marchetti takes over at 1 FTE on 22 Mar."
+    )
     assert specialist.short_days == 7.5
     assert specialist.coverage_pct == 91
     assert any(a.fte == 0.5 for a in specialist.assignments)

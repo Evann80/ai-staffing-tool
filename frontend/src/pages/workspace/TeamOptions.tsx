@@ -354,6 +354,9 @@ export function TeamOptions(props: Props) {
                     <span className="text-[11px] text-muted">Click any name for bio & weekly load</span>
                   </div>
                   <p className="text-xs leading-relaxed text-ink-soft">{team.rationale}</p>
+                  {team.handover && (
+                    <p className="text-xs leading-relaxed text-ink-soft"><strong>Handover:</strong> {team.handover}</p>
+                  )}
                   <div className="grid gap-2 sm:grid-cols-3">
                     {uniquePeople.map((person) => {
                       const excerpt = team.evidence?.find((ev) => ev.person_id === person.person_id);
