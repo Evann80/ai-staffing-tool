@@ -547,3 +547,11 @@ class Plan(Output):
     """Only the lines affected by the new instruction."""
 
     edits: list[Edit]
+
+
+class Reply(Plan):
+    """Changes confirmed by an account lead's reply, and whether the answer is still to come."""
+
+    needs_more_time: bool = Field(
+        description="True only if the reply postpones the answer, for example to ask the client."
+    )

@@ -45,12 +45,14 @@ export type AnalyzeIn = {
 export type AnswerDraft = {
   lines?: Array<LineAnswerIn>;
   diff?: Array<FieldChange>;
+  keep_open?: boolean;
   ai?: AiMeta | null;
 };
 
 export type AnswerIn = {
   lines: Array<LineAnswerIn>;
   note?: string | null;
+  keep_open?: boolean;
 };
 
 export type ApplyProposalIn = {
@@ -235,7 +237,7 @@ export type DraftText = {
 
 export type Event = {
   event_id: number;
-  type: "submitted" | "question_asked" | "question_answered" | "proposed" | "confirmed" | "plan_changed" | "status_changed" | "cancelled" | "concession_proposed" | "concession_accepted" | "concession_declined" | "concession_reverted";
+  type: "submitted" | "question_asked" | "question_answered" | "answer_pending" | "proposed" | "confirmed" | "plan_changed" | "status_changed" | "cancelled" | "concession_proposed" | "concession_accepted" | "concession_declined" | "concession_reverted";
   actor: Actor | null;
   at: string;
   summary: string;
@@ -275,7 +277,7 @@ export type Kpis = {
 };
 
 export type LastEvent = {
-  type: "submitted" | "question_asked" | "question_answered" | "proposed" | "confirmed" | "plan_changed" | "status_changed" | "cancelled" | "concession_proposed" | "concession_accepted" | "concession_declined" | "concession_reverted";
+  type: "submitted" | "question_asked" | "question_answered" | "answer_pending" | "proposed" | "confirmed" | "plan_changed" | "status_changed" | "cancelled" | "concession_proposed" | "concession_accepted" | "concession_declined" | "concession_reverted";
   actor_name: string;
   summary: string;
   at: string;

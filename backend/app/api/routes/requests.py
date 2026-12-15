@@ -96,7 +96,7 @@ def draft_answer(request_id: int, body: TextIn, user_id: UserId) -> AnswerDraft:
 
     Returns:
         Proposed line updates and diffs when the reply implies changes, or empty lists
-        when the reply is purely conversational.
+        when it implies none, and whether the lead will answer later.
 
     Raises:
         HTTPException: If access is denied or the request is not awaiting information.

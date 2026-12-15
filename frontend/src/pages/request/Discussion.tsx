@@ -4,7 +4,7 @@ import type { Event, RequestDetail } from "../../types";
 import { changeLabel, changeValue, dateLabel } from "./RequestUi";
 
 export function isDiscussion(event: Event) {
-  return event.type === "question_asked" || event.type === "question_answered";
+  return event.type === "question_asked" || event.type === "question_answered" || event.type === "answer_pending";
 }
 
 type Viewer = "account_lead" | "staffing_manager";

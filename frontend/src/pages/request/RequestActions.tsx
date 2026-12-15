@@ -146,7 +146,8 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
   const [note, setNote] = useState("");
   const [checking, setChecking] = useState(false);
   const [pendingDraft, setPendingDraft] = useState<{ draft: AnswerDraft; note: string } | null>(null);
-  const latestAnsweredId = request.events.filter((e) => e.type === "question_answered").at(-1)?.event_id ?? 0;
+  const latestAnsweredId = request.events
+    .filter((e) => e.type === "question_answered" || e.type === "answer_pending").at(-1)?.event_id ?? 0;
   const lastAnsweredRef = useRef(latestAnsweredId);
 
   useEffect(() => {
@@ -217,7 +218,9 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
       return;
     }
     if (!reply) return;
-    // In needs_info, ask Mistral whether the reply implies structured field updates (e.g. "ok for remote").
+    // In needs_info, ask Mistral whether the reply implies structured field updates (e.g. "ok for remote")
+    // or only postpones the answer (e.g. "let me check with my client").
+    let keepOpen = false;
     if (canEdit) {
       setChecking(true);
       try {
@@ -226,13 +229,14 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
           setPendingDraft({ draft, note: reply });
           return;
         }
+        keepOpen = draft.keep_open ?? false;
       } catch {
         // Silent fallback: never block sending a plain reply when AI is unavailable.
       } finally {
         setChecking(false);
       }
     }
-    onSend({ lines: [], note: reply });
+    onSend({ lines: [], note: reply, keep_open: keepOpen });
   }
 
   const composer = (
@@ -280,9 +284,9 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
           saving={saving === "answers"}
           onClose={() => setPendingDraft(null)}
           onTextOnly={() => {
-            const text = pendingDraft.note;
+            const { draft, note: text } = pendingDraft;
             setPendingDraft(null);
-            onSend({ lines: [], note: text });
+            onSend({ lines: [], note: text, keep_open: draft.keep_open });
           }}
           onApply={() => {
             const payload: AnswerIn = { lines: pickDiffLines(pendingDraft.draft), note: pendingDraft.note };

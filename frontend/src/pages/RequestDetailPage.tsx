@@ -137,7 +137,8 @@ function RequestView({ userId, id }: { userId: number; id: string }) {
       const saved = await api<RequestStatusChange>(userId, `/requests/${id}/${action}`, answer ?? {});
       if (answer) {
         const sent = answer.lines.length ? (answer.note ? "Details saved and reply sent." : "Details saved.") : "Reply sent.";
-        setNotice(sent + (saved.status === "needs_info" ? " More details are still needed." : ""));
+        const next = answer.keep_open ? " Staffing is still waiting for your answer." : " More details are still needed.";
+        setNotice(sent + (saved.status === "needs_info" ? next : ""));
       }
       reload();
     } catch (reason) {

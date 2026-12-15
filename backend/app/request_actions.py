@@ -232,11 +232,13 @@ def create(conn: Connection, user_id: int, body: NewRequestIn) -> RequestStatusC
 def answer(conn: Connection, request_id: int, user_id: int, body: AnswerIn) -> RequestStatusChange:
     """Apply a single answer across the request and record just the changed fields.
 
+    A note that only postpones the answer is recorded without closing the question.
+
     Args:
         conn: Open database connection.
         request_id: Authorized request to complete.
         user_id: Account lead answering the question.
-        body: Partial line edits and optional note.
+        body: Partial line edits and optional note, which may announce a later answer.
 
     Returns:
         Status after rechecking every line.
@@ -277,6 +279,9 @@ def answer(conn: Connection, request_id: int, user_id: int, body: AnswerIn) -> R
     note = (body.note or "").strip() or None
     if not note and not diff:
         raise HTTPException(422, "Add a note or complete at least one field.")
+    if body.keep_open and not diff and current_status == "needs_info":
+        flow.record(conn, request_id, user_id, "answer_pending", "Will answer later", text=note)
+        return RequestStatusChange(request_id=request_id, status="needs_info")
 
     for line_id, line in edits.items():
         conn.execute(

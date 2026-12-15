@@ -30,6 +30,7 @@ EventType = Literal[
     "submitted",
     "question_asked",
     "question_answered",
+    "answer_pending",
     "proposed",
     "confirmed",
     "plan_changed",
@@ -650,6 +651,9 @@ class AnswerIn(BaseModel):
 
     lines: list[LineAnswerIn]
     note: str | None = None
+    keep_open: bool = Field(
+        default=False, description="The note postpones the answer. Ignored if a field changes."
+    )
 
 
 class AnswerDraft(BaseModel):
@@ -657,6 +661,7 @@ class AnswerDraft(BaseModel):
 
     lines: list[LineAnswerIn] = Field(default_factory=list)
     diff: list[FieldChange] = Field(default_factory=list)
+    keep_open: bool = Field(default=False, description="The lead will answer later.")
     ai: AiMeta | None = None
 
 

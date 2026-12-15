@@ -23,6 +23,7 @@ from app.ai.intents import (
     Offset,
     Plan,
     RelativeDay,
+    Reply,
     quoted,
     sentences_quoted,
     single_spaced,
@@ -562,7 +563,7 @@ def answer_draft(
     today: date,
     contract: ContractPeriod | None = None,
 ) -> s.AnswerDraft:
-    """Detect optional line updates in an account lead's reply without writing to the database.
+    """Read what an account lead's reply changes or postpones, without writing to the database.
 
     Args:
         conn: Read connection for valid region codes.
@@ -572,8 +573,9 @@ def answer_draft(
         contract: Inclusive bounds of the selected contract, absent for pre-sales.
 
     Returns:
-        Proposed line updates and field diffs, or empty lists when no update is implied
-        or when the model is unavailable.
+        Proposed line updates and field diffs, or empty lists when no update is implied.
+        `keep_open` tells that the lead will answer later. If the model is unavailable,
+        nothing is proposed and the reply counts as an answer, so staffing is never blocked.
     """
     if not text.strip():
         return s.AnswerDraft()
@@ -593,11 +595,11 @@ def answer_draft(
         ],
     }
     try:
-        with completion("answer_draft", detail.request_id, ANSWER, data, Plan) as (plan, ai):
+        with completion("answer_draft", detail.request_id, ANSWER, data, Reply) as (reply, ai):
             dates = RequestDates(today, contract)
             all_changes: list[s.FieldChange] = []
             line_edits: list[s.LineAnswerIn] = []
-            for edit in plan.edits:
+            for edit in reply.edits:
                 if edit.line_id not in lines:
                     continue
                 line = lines.pop(edit.line_id)
@@ -605,6 +607,8 @@ def answer_draft(
                 if line_changes:
                     all_changes.extend(line_changes)
                     line_edits.append(_line_answer(line.line_id, line_changes))
-            return s.AnswerDraft(lines=line_edits, diff=all_changes, ai=ai)
+            return s.AnswerDraft(
+                lines=line_edits, diff=all_changes, keep_open=reply.needs_more_time, ai=ai
+            )
     except (HTTPException, Error, KeyError, ValueError):
         return s.AnswerDraft()

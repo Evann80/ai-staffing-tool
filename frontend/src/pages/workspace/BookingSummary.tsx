@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isDiscussion } from "../request/Discussion";
 import { SegmentedControl } from "../../layout/Controls";
 import type { RequestDetail } from "../../types";
 import { type Actions, period } from "./common";
@@ -34,7 +35,7 @@ export function BookingSummary({
   const releaseOnly = !!projection && !request.lines.some(hasDraft);
   const canConfirm = request.status === "proposed" && !blocked && request.event_id !== null && !!projection;
   const isConfirmed = request.status === "confirmed";
-  const discussionCount = request.events.filter((e) => e.type === "question_asked" || e.type === "question_answered").length;
+  const discussionCount = request.events.filter(isDiscussion).length;
 
   return (
     <aside className="lg:sticky lg:top-20">

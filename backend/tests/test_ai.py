@@ -1429,10 +1429,13 @@ def test_the_schedule_is_computed_and_the_model_never_reads_its_dates(conn, deta
 def test_answer_draft_detects_remote_and_stays_empty_for_conversational_reply(conn, detail, post):
     conn.execute.return_value = [("FR", "France"), ("DACH", "DACH")]
     post.return_value = reply(
-        {"edits": [edit(line_id=10, source_quote="Ok for remote work", remote_ok=True)]}
+        {
+            "edits": [edit(line_id=10, source_quote="Ok for remote work", remote_ok=True)],
+            "needs_more_time": False,
+        }
     )
     detected = ai.answer_draft(conn, detail, "Ok for remote work, go ahead!", TODAY)
-    assert detected.ai is not None
+    assert detected.ai is not None and not detected.keep_open
     assert len(detected.diff) == 1
     assert (detected.diff[0].line_id, detected.diff[0].field, detected.diff[0].after) == (
         10,
@@ -1441,15 +1444,21 @@ def test_answer_draft_detects_remote_and_stays_empty_for_conversational_reply(co
     )
     assert len(detected.lines) == 1 and detected.lines[0].remote_ok is True
 
-    # Conversational reply returns empty lists without raising.
-    post.return_value = reply({"edits": []})
-    no_change = ai.answer_draft(conn, detail, "I will check with the client tomorrow.", TODAY)
-    assert no_change.ai is not None and no_change.diff == [] and no_change.lines == []
+    # A postponed answer changes nothing and keeps the question open.
+    post.return_value = reply({"edits": [], "needs_more_time": True})
+    later = ai.answer_draft(conn, detail, "I will check with the client tomorrow.", TODAY)
+    assert later.ai is not None and later.diff == [] and later.lines == [] and later.keep_open
 
-    # Model outage falls back cleanly to empty draft so the reply can still be sent.
+    # A refusal changes nothing either, but it answers the question.
+    post.return_value = reply({"edits": [], "needs_more_time": False})
+    refusal = ai.answer_draft(conn, detail, "No, on-site only.", TODAY)
+    assert refusal.ai is not None and refusal.diff == [] and not refusal.keep_open
+
+    # During a model outage the reply can still be sent, and it counts as an answer.
     post.side_effect = TimeoutError()
     fallback = ai.answer_draft(conn, detail, "Ok for remote work", TODAY)
     assert fallback.ai is None and fallback.diff == [] and fallback.lines == []
+    assert not fallback.keep_open
 
 
 def test_analyze_accepts_source_quote_when_model_flattens_newlines(conn, post, missing_fields):

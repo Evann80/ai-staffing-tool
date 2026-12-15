@@ -321,7 +321,7 @@ def test_answer_draft_route_detects_remote_update_without_writing(
                             f'{{"edits":[{{"line_id":{line.line_id},'
                             '"source_quote":"Ok for remote work","dates":null,"effort":null,'
                             '"headcount":null,"headcount_delta":null,"region_code":null,'
-                            '"remote_ok":true}]}'
+                            '"remote_ok":true}],"needs_more_time":false}'
                         ),
                     },
                 }
@@ -371,6 +371,31 @@ def test_message_only_answer_closes_question_without_editing_fields(
     assert client.get(f"/requests/{rid}", headers=SOFIA).json()["events"][-1]["text"] == (
         saved.events[-1].text
     )
+
+
+def test_a_postponed_answer_keeps_the_question_open_until_the_real_one(
+    conn: Connection, client: TestClient, delivery: dict
+) -> None:
+    rid = client.post("/requests", headers=CLAIRE, json=delivery).json()["request_id"]
+    conn.execute("UPDATE staffing_requests SET status='needs_info' WHERE request_id=%s", (rid,))
+    flow.record(conn, rid, 1, "question_asked", "Asked a question", text="Can it be remote?")
+    before = detail(conn, rid)
+    path = f"/requests/{rid}/answers"
+
+    later = {"lines": [], "note": "Let me check with my client", "keep_open": True}
+    assert client.post(path, headers=CLAIRE, json=later).json()["status"] == "needs_info"
+    saved = detail(conn, rid)
+    assert saved.status == "needs_info"
+    assert saved.pending_question == before.pending_question
+    assert (saved.events[-1].type, saved.events[-1].text) == ("answer_pending", later["note"])
+
+    # A confirmed field change is an answer, whatever the flag says.
+    line = {"line_id": saved.lines[0].line_id, "remote_ok": not saved.lines[0].remote_ok}
+    final = {"lines": [line], "note": "Remote is ok", "keep_open": True}
+    assert client.post(path, headers=CLAIRE, json=final).json()["status"] == "ready_to_staff"
+    answered = detail(conn, rid)
+    assert answered.pending_question is None
+    assert answered.events[-1].type == "question_answered"
 
 
 def test_invalid_answer_preserves_all_lines_and_activity(

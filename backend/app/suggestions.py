@@ -102,7 +102,8 @@ def schedule(
     if result.status == "confirmed" and event.type not in DEMAND_EDITS:
         return
     # Discussion advances the version, but only field edits warrant a new ranking.
-    if request.pending_question or (event.type == "question_answered" and not event.diff):
+    messages = {"question_answered", "answer_pending"}
+    if request.pending_question or (event.type in messages and not event.diff):
         return
     if request.conflicts:
         rows = conn.execute(
