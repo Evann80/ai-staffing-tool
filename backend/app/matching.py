@@ -721,7 +721,7 @@ def _member_warnings(
     member_fte_days: Decimal,
     seat_demand: Decimal,
 ) -> tuple[list[ManualWarning], bool]:
-    """Build non-blocking warnings for one person in a manual team preview.
+    """Build the warnings for one person in a manual team preview.
 
     Args:
         line: Complete line demand and region policy.
@@ -784,7 +784,7 @@ def _member_warnings(
 def _team_warnings(
     has_skill_gap: bool, enables_remote: bool, has_assignments: bool, short: Decimal
 ) -> list[ManualWarning]:
-    """Summarize team-level soft warnings for a manual team preview.
+    """Summarize team-level warnings for a manual team preview.
 
     Args:
         has_skill_gap: Whether any assigned member is below a mandatory skill level.
@@ -793,13 +793,17 @@ def _team_warnings(
         short: Uncovered FTE-days remaining on the line.
 
     Returns:
-        Team-level non-blocking warnings.
+        Team-level warnings. Only a skill gap prevents staging.
     """
     warnings: list[ManualWarning] = []
     if has_skill_gap:
         warnings.append(
             ManualWarning(
-                kind="skill_gap", message="Includes consultants below required skill levels."
+                kind="skill_gap",
+                message=(
+                    "Remove anyone below a required skill level, "
+                    "or ask the account lead to lower it."
+                ),
             )
         )
     if enables_remote:
@@ -826,9 +830,10 @@ def _team_warnings(
 def manual_preview(conn: Connection, line_id: int, person_ids: list[int]) -> ManualPreviewOut:
     """Compute conflict-free slots, coverage and warnings for manually chosen people.
 
-    Unlike automated options, this keeps people with required skill gaps or outside
-    the requested region so a staffing manager is never blocked, while strictly
-    enforcing daily capacity, leave and public holidays.
+    Unlike automated options, this shows people with required skill gaps or outside
+    the requested region. A team with a skill gap can be previewed but not staged: only
+    the account lead can lower a requirement. Daily capacity, leave and public holidays
+    are always enforced.
 
     Args:
         conn: Open database connection.
@@ -836,7 +841,7 @@ def manual_preview(conn: Connection, line_id: int, person_ids: list[int]) -> Man
         person_ids: Ordered people added to the manual team builder.
 
     Returns:
-        Computed assignments, per-person breakdown, coverage metrics and soft warnings.
+        Computed assignments, per-person breakdown, coverage metrics and warnings.
 
     Raises:
         HTTPException: 404 for an unknown line or person, 422 for invalid demand or ids.
@@ -917,7 +922,9 @@ def manual_preview(conn: Connection, line_id: int, person_ids: list[int]) -> Man
         replaces=replaces,
         enables_remote=enables_remote,
         warnings=_team_warnings(has_skill_gap, enables_remote, bool(assignments), short),
-        can_stage=bool(assignments) and status in {"ready_to_staff", "proposed", "confirmed"},
+        can_stage=bool(assignments)
+        and not has_skill_gap
+        and status in {"ready_to_staff", "proposed", "confirmed"},
     )
 
 
@@ -946,11 +953,11 @@ def validate_manual_team(
     line_id: int,
     assignments: list[ManualAssignmentIn],
     include_remote: bool = False,
-) -> tuple[list[ProposedAssignment], bool, bool]:
-    """Validate reviewed manual slots against dates, headcount and live daily capacity.
+) -> tuple[list[ProposedAssignment], bool]:
+    """Validate reviewed manual slots against skills, dates, headcount and daily capacity.
 
-    Skill levels and partial coverage are soft warnings and never rejected here.
-    Capacity, leave, national holidays, date bounds and line headcount stay hard guards.
+    Partial coverage is a soft warning and never rejected here. Mandatory skill levels,
+    capacity, leave, national holidays, date bounds and line headcount are hard guards.
 
     Args:
         conn: Transaction holding the request lock.
@@ -959,17 +966,25 @@ def validate_manual_team(
         include_remote: Explicit confirmation to enable remote work for out-of-region people.
 
     Returns:
-        Normalized proposed assignments, whether remote work must be enabled on the line,
-        and whether any assigned person is below a mandatory skill level.
+        Normalized proposed assignments and whether remote work must be enabled on the line.
 
     Raises:
         HTTPException: 404 for unknown line/person, 422 for invalid dates/FTE/headcount,
-            409 for double-booking, leave, holidays or unconfirmed out-of-region picks.
+            409 for a missing mandatory level, double-booking, leave, holidays or
+            unconfirmed out-of-region picks.
     """
     unique_ids = list(dict.fromkeys(a.person_id for a in assignments))
     line, pool, _ = _load(conn, line_id, include_remote=True, person_ids=unique_ids)
     if any(pid not in pool for pid in unique_ids):
         raise HTTPException(404, "Person not found.")
+    for pid in unique_ids:
+        candidate = pool[pid].candidate
+        for skill in candidate.skill_matches:
+            if skill.required and skill.level < skill.min_level:
+                raise HTTPException(
+                    409,
+                    f"{candidate.person.full_name} is below the required level for {skill.name}.",
+                )
 
     seen_person_day: set[tuple[int, date]] = set()
     day_count: dict[date, int] = defaultdict(int)
@@ -1036,10 +1051,5 @@ def validate_manual_team(
         raise HTTPException(
             409, "Selected people outside the requested region. Confirm enabling remote work."
         )
-    has_skill_gap = any(
-        skill.required and skill.level < skill.min_level
-        for pid in unique_ids
-        for skill in pool[pid].candidate.skill_matches
-    )
     team.sort(key=lambda a: (a.start_date, a.person_id))
-    return team, bool(outside) and include_remote, has_skill_gap
+    return team, bool(outside) and include_remote

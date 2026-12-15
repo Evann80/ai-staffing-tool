@@ -771,7 +771,7 @@ ManualWarningKind = Literal["skill_gap", "remote", "partial", "no_capacity", "re
 
 
 class ManualWarning(BaseModel):
-    """One non-blocking warning surfaced for a manually composed team."""
+    """One warning on a manually composed team. Only a skill gap prevents staging."""
 
     kind: ManualWarningKind
     message: str

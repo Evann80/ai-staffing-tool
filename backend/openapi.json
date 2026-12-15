@@ -2364,7 +2364,7 @@
           "people"
         ],
         "summary": "Preview Manual Team",
-        "description": "Compute conflict-free slots, coverage and warnings for a manually chosen team.\n\nArgs:\n    line_id: Complete line to preview on.\n    user_id: Staffing manager composing the team.\n    body: Ordered people selected for the manual team.\n\nReturns:\n    Computed schedule, per-person breakdown, projected coverage and soft warnings.\n\nRaises:\n    HTTPException: If access is denied, data is missing or demand is invalid.",
+        "description": "Compute conflict-free slots, coverage and warnings for a manually chosen team.\n\nArgs:\n    line_id: Complete line to preview on.\n    user_id: Staffing manager composing the team.\n    body: Ordered people selected for the manual team.\n\nReturns:\n    Computed schedule, per-person breakdown, projected coverage and warnings.\n\nRaises:\n    HTTPException: If access is denied, data is missing or demand is invalid.",
         "operationId": "preview_manual_team_api_lines__line_id__manual_preview_post",
         "parameters": [
           {
@@ -2433,7 +2433,7 @@
           "people"
         ],
         "summary": "Stage Manual Team",
-        "description": "Stage a reviewed manual team as a draft without reserving capacity yet.\n\nArgs:\n    tasks: Refresh previews for remaining unstaffed lines after staging.\n    line_id: Complete line to stage the team on.\n    user_id: Staffing manager staging the team.\n    body: Reviewed request version, remote confirmation and assignment slots.\n\nReturns:\n    The request id and proposed status.\n\nRaises:\n    HTTPException: If access is denied, the review is stale, capacity is exceeded\n        or slot dates/FTE are invalid.",
+        "description": "Stage a reviewed manual team as a draft without reserving capacity yet.\n\nArgs:\n    tasks: Refresh previews for remaining unstaffed lines after staging.\n    line_id: Complete line to stage the team on.\n    user_id: Staffing manager staging the team.\n    body: Reviewed request version, remote confirmation and assignment slots.\n\nReturns:\n    The request id and proposed status.\n\nRaises:\n    HTTPException: If access is denied, the review is stale, someone is below a\n        mandatory skill level, capacity is exceeded\n        or slot dates/FTE are invalid.",
         "operationId": "stage_manual_team_api_lines__line_id__manual_stage_post",
         "parameters": [
           {
@@ -5234,7 +5234,7 @@
           "message"
         ],
         "title": "ManualWarning",
-        "description": "One non-blocking warning surfaced for a manually composed team."
+        "description": "One warning on a manually composed team. Only a skill gap prevents staging."
       },
       "Meta": {
         "properties": {

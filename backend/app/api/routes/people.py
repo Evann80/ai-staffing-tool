@@ -104,7 +104,7 @@ def preview_manual_team(
         body: Ordered people selected for the manual team.
 
     Returns:
-        Computed schedule, per-person breakdown, projected coverage and soft warnings.
+        Computed schedule, per-person breakdown, projected coverage and warnings.
 
     Raises:
         HTTPException: If access is denied, data is missing or demand is invalid.
@@ -130,7 +130,8 @@ def stage_manual_team(
         The request id and proposed status.
 
     Raises:
-        HTTPException: If access is denied, the review is stale, capacity is exceeded
+        HTTPException: If access is denied, the review is stale, someone is below a
+            mandatory skill level, capacity is exceeded
             or slot dates/FTE are invalid.
     """
     with db.connect() as conn:

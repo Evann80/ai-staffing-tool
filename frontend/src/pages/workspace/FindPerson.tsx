@@ -266,7 +266,7 @@ function Fit({
               {readOnly ? (
                 <>Preview only while other details are missing, or{" "}</>
               ) : (
-                <>Add {person.full_name} to the Manual team builder to stage them with non-blocking warnings, or{" "}</>
+                <>Add {person.full_name} to the Manual team builder to see how they fit in a team, or{" "}</>
               )}
               <button type="button" className={link + " text-xs"} onClick={showTeams}>compare all teams</button>.
             </p>

@@ -70,7 +70,8 @@ test("warningBadgeLabel and warningBadgeClass format all warning kinds", () => {
   assert.equal(warningBadgeLabel("redundant"), "Redundant");
 
   assert.match(warningBadgeClass("no_capacity"), /text-conflict/);
-  assert.match(warningBadgeClass("skill_gap"), /text-needs-info/);
+  assert.match(warningBadgeClass("skill_gap"), /text-conflict/);
+  assert.match(warningBadgeClass("partial"), /text-needs-info/);
   assert.match(warningBadgeClass("redundant"), /text-muted/);
 });
 

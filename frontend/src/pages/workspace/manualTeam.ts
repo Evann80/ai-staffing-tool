@@ -21,7 +21,7 @@ export function visibleManualMembers(
   return preview.members.filter((member) => active.has(member.person.person_id));
 }
 
-/** Short human badge label for a non-blocking manual team warning. */
+/** Short human badge label for a manual team warning. */
 export function warningBadgeLabel(kind: ManualWarning["kind"]): string {
   switch (kind) {
     case "skill_gap":
@@ -37,9 +37,9 @@ export function warningBadgeLabel(kind: ManualWarning["kind"]): string {
   }
 }
 
-/** Styling classes for a manual team warning badge. */
+/** Styling classes for a manual team warning badge. Red marks what prevents staging. */
 export function warningBadgeClass(kind: ManualWarning["kind"]): string {
-  if (kind === "no_capacity") return "bg-conflict-bg text-conflict";
+  if (kind === "no_capacity" || kind === "skill_gap") return "bg-conflict-bg text-conflict";
   if (kind === "redundant") return "bg-subtle text-muted";
   return "bg-needs-info-bg text-needs-info";
 }

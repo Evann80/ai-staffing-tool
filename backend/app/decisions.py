@@ -182,8 +182,9 @@ def stage_manual(
         The request id and proposed status. Confirmed bookings stay intact until confirmation.
 
     Raises:
-        HTTPException: 404 for unknown line/person, 409 for stale version, wrong status
-            or capacity/region conflict, 422 for invalid dates, FTE or headcount.
+        HTTPException: 404 for unknown line/person, 409 for stale version, wrong status,
+            missing mandatory level or capacity/region conflict, 422 for invalid dates,
+            FTE or headcount.
     """
     row = conn.execute(
         "SELECT request_id FROM request_lines WHERE line_id=%s", (line_id,)
@@ -196,13 +197,11 @@ def stage_manual(
         raise HTTPException(409, "Complete the outstanding information before proposing a team.")
     if flow.version(conn, request_id) != body.event_id:
         raise HTTPException(409, "Request changed. Refresh and review the manual team again.")
-    team, enable_remote, has_skill_gap = matching.validate_manual_team(
+    team, enable_remote = matching.validate_manual_team(
         conn, line_id, body.assignments, body.include_remote
     )
     names = list(dict.fromkeys(a.full_name for a in team))
     summary = f"Manually composed team: {', '.join(names)}"
-    if has_skill_gap:
-        summary += " (skill gap override)"
     _stage(conn, request_id, user_id, line_id, team, summary, enable_remote)
     return s.RequestStatusChange(request_id=request_id, status="proposed")
 

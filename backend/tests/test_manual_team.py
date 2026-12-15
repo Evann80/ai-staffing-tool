@@ -264,9 +264,14 @@ def test_manual_preview_on_remote_ok_line_has_no_remote_warning(conn: Connection
     assert all(w.kind != "remote" for w in preview.members[0].warnings)
 
 
-def test_manual_stage_allows_skill_gap_and_confirms_end_to_end(database: Connection) -> None:
+def test_manual_stage_refuses_a_skill_gap_then_confirms_end_to_end(database: Connection) -> None:
     rid, [line_id] = _create_orvane_request(headcount=2, min_level=2)
     bastien = _person_id(database, "Bastien Leroux")
+    qualified = [
+        bastien,
+        _person_id(database, "Karim Haddad"),
+        _person_id(database, "Inès Marchetti"),
+    ]
     unskilled_row = database.execute(
         """
         SELECT p.person_id, p.full_name
@@ -306,10 +311,30 @@ def test_manual_stage_allows_skill_gap_and_confirms_end_to_end(database: Connect
     )
     assert preview_res.status_code == 200, preview_res.text
     preview = preview_res.json()
+    # The preview shows the gap, and neither the screen nor the server lets it through.
+    assert preview["can_stage"] is False
+    assert preview["coverage_pct"] == 100
+    assert any(w["kind"] == "skill_gap" for w in preview["warnings"])
+    refused = manager.post(
+        f"/api/lines/{line_id}/manual-stage",
+        json={
+            "event_id": preview["event_id"],
+            "include_remote": False,
+            "assignments": _slots_payload(preview),
+        },
+    )
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == (
+        f"{unskilled_name} is below the required level for Forecasting."
+    )
+    assert manager.get(f"/api/requests/{rid}").json()["status"] == "ready_to_staff"
+
+    preview = manager.post(
+        f"/api/lines/{line_id}/manual-preview", json={"person_ids": qualified}
+    ).json()
     assert preview["can_stage"] is True
     assert preview["coverage_pct"] == 100
     assert preview["replaces"] == []
-    assert any(w["kind"] == "skill_gap" for w in preview["warnings"])
 
     stage_body = {
         "event_id": preview["event_id"],
@@ -331,9 +356,7 @@ def test_manual_stage_allows_skill_gap_and_confirms_end_to_end(database: Connect
     assert detail["staffing"]["covered_fte_days"] == 0
     assert detail["confirmation_coverage"]["covered_fte_days"] == 88.0
     assert any(
-        "Manually composed team:" in e["summary"]
-        and unskilled_name in e["summary"]
-        and "skill gap override" in e["summary"]
+        "Manually composed team:" in e["summary"] and "Inès Marchetti" in e["summary"]
         for e in detail["events"]
     )
 
@@ -510,26 +533,7 @@ def test_manual_stage_respects_sibling_proposed_line(database: Connection) -> No
 
 def test_manual_stage_remote_requires_confirmation_and_enables_remote(database: Connection) -> None:
     rid, [line_id] = _create_orvane_request(headcount=1, min_level=2)
-    remote_id = database.execute(
-        """
-        SELECT p.person_id
-        FROM people p
-        JOIN countries c USING (country_code)
-        WHERE c.region_code = 'DACH'
-          AND NOT EXISTS (
-              SELECT 1 FROM assignments a
-              WHERE a.person_id = p.person_id AND a.status = 'confirmed'
-                AND a.start_date <= '2027-04-30' AND a.end_date >= '2027-03-01'
-          )
-          AND NOT EXISTS (
-              SELECT 1 FROM time_off t
-              WHERE t.person_id = p.person_id
-                AND t.start_date <= '2027-04-30' AND t.end_date >= '2027-03-01'
-          )
-        ORDER BY p.person_id
-        LIMIT 1
-        """
-    ).fetchone()[0]
+    remote_id = _person_id(database, "Jonas Reinhardt")
 
     preview = manager.post(
         f"/api/lines/{line_id}/manual-preview", json={"person_ids": [remote_id]}
@@ -645,9 +649,7 @@ def test_validate_manual_team_rejects_time_off(conn: Connection) -> None:
 
 def test_validate_manual_team_rejects_public_holiday(conn: Connection) -> None:
     _, line_id = _insert_line(conn, headcount=1)
-    de_person = conn.execute(
-        "SELECT person_id FROM people WHERE country_code='DE' ORDER BY person_id LIMIT 1"
-    ).fetchone()[0]
+    de_person = _person_id(conn, "Jonas Reinhardt")
     with pytest.raises(HTTPException) as err:
         validate_manual_team(
             conn,
