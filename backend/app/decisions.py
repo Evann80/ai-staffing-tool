@@ -3,7 +3,7 @@
 from fastapi import HTTPException
 from psycopg import Connection
 
-from app import access, concessions, flow, planning, requests_data, suggestions
+from app import access, concessions, flow, matching, planning, requests_data, suggestions
 from app.api import schemas as s
 from app.matching import person_fit
 from app.request_coverage import outdated_lines
@@ -164,6 +164,46 @@ def propose_person(
     elif fit.replaces:
         summary += f" in place of {', '.join(fit.replaces)}"
     _stage(conn, request_id, user_id, line_id, [fit.assignment], summary, fit.enable_remote)
+    return s.RequestStatusChange(request_id=request_id, status="proposed")
+
+
+def stage_manual(
+    conn: Connection, line_id: int, user_id: int, body: s.ManualStageIn
+) -> s.RequestStatusChange:
+    """Validate and stage a manually composed team under the request lock.
+
+    Args:
+        conn: Transaction that owns the request lock.
+        line_id: Complete line to stage the custom team on.
+        user_id: Staffing manager composing the team.
+        body: Reviewed request version, remote confirmation and manual slots.
+
+    Returns:
+        The request id and proposed status. Confirmed bookings stay intact until confirmation.
+
+    Raises:
+        HTTPException: 404 for unknown line/person, 409 for stale version, wrong status
+            or capacity/region conflict, 422 for invalid dates, FTE or headcount.
+    """
+    row = conn.execute(
+        "SELECT request_id FROM request_lines WHERE line_id=%s", (line_id,)
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Request line not found.")
+    request_id = row[0]
+    status = flow.lock_request(conn, request_id)
+    if status not in {"ready_to_staff", "proposed", "confirmed"}:
+        raise HTTPException(409, "Complete the outstanding information before proposing a team.")
+    if flow.version(conn, request_id) != body.event_id:
+        raise HTTPException(409, "Request changed. Refresh and review the manual team again.")
+    team, enable_remote, has_skill_gap = matching.validate_manual_team(
+        conn, line_id, body.assignments, body.include_remote
+    )
+    names = list(dict.fromkeys(a.full_name for a in team))
+    summary = f"Manually composed team: {', '.join(names)}"
+    if has_skill_gap:
+        summary += " (skill gap override)"
+    _stage(conn, request_id, user_id, line_id, team, summary, enable_remote)
     return s.RequestStatusChange(request_id=request_id, status="proposed")
 
 

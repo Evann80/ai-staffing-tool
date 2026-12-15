@@ -8,7 +8,16 @@ from psycopg.rows import dict_row
 from app import db, decisions, matching, suggestions
 from app.access import require_role, today
 from app.api.identity import UserId
-from app.api.schemas import PersonDetail, PersonFit, PersonRef, ProposePersonIn, RequestStatusChange
+from app.api.schemas import (
+    ManualPreviewIn,
+    ManualPreviewOut,
+    ManualStageIn,
+    PersonDetail,
+    PersonFit,
+    PersonRef,
+    ProposePersonIn,
+    RequestStatusChange,
+)
 
 router = APIRouter(tags=["people"])
 
@@ -79,6 +88,54 @@ def propose_person(
     with db.connect() as conn:
         require_role(conn, user_id, "staffing_manager")
         result = decisions.propose_person(conn, line_id, person_id, user_id, body)
+        suggestions.schedule(conn, tasks, result)
+        return result
+
+
+@router.post("/lines/{line_id}/manual-preview")
+def preview_manual_team(
+    line_id: int, user_id: UserId, body: ManualPreviewIn
+) -> ManualPreviewOut:
+    """Compute conflict-free slots, coverage and warnings for a manually chosen team.
+
+    Args:
+        line_id: Complete line to preview on.
+        user_id: Staffing manager composing the team.
+        body: Ordered people selected for the manual team.
+
+    Returns:
+        Computed schedule, per-person breakdown, projected coverage and soft warnings.
+
+    Raises:
+        HTTPException: If access is denied, data is missing or demand is invalid.
+    """
+    with db.connect() as conn:
+        require_role(conn, user_id, "staffing_manager")
+        return matching.manual_preview(conn, line_id, body.person_ids)
+
+
+@router.post("/lines/{line_id}/manual-stage")
+def stage_manual_team(
+    tasks: BackgroundTasks, line_id: int, user_id: UserId, body: ManualStageIn
+) -> RequestStatusChange:
+    """Stage a reviewed manual team as a draft without reserving capacity yet.
+
+    Args:
+        tasks: Refresh previews for remaining unstaffed lines after staging.
+        line_id: Complete line to stage the team on.
+        user_id: Staffing manager staging the team.
+        body: Reviewed request version, remote confirmation and assignment slots.
+
+    Returns:
+        The request id and proposed status.
+
+    Raises:
+        HTTPException: If access is denied, the review is stale, capacity is exceeded
+            or slot dates/FTE are invalid.
+    """
+    with db.connect() as conn:
+        require_role(conn, user_id, "staffing_manager")
+        result = decisions.stage_manual(conn, line_id, user_id, body)
         suggestions.schedule(conn, tasks, result)
         return result
 
