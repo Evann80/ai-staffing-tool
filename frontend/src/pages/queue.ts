@@ -1,15 +1,17 @@
 import type { RequestSummary } from "../types";
 
-/** Single choices replace a parameter. Repeated region and lead keys represent a set. */
+const MULTI_KEYS = new Set(["region", "lead", "customer", "status"]);
+
+/** Single choices replace a parameter. Repeated filter keys represent a set. */
 export function updateQueueParam(params: URLSearchParams, key: string, value: string) {
   if (!value) params.delete(key);
-  else if (key === "region" || key === "lead") {
+  else if (MULTI_KEYS.has(key)) {
     if (params.has(key, value)) params.delete(key, value);
     else params.append(key, value);
   } else params.set(key, value);
 }
 
-/** Narrow the visible queue without changing the server's status counts or tie order. */
+/** Narrow the visible manager queue without changing the server's status counts or tie order. */
 export function visibleRequests(
   rows: RequestSummary[],
   regions: ReadonlySet<string>,
@@ -31,4 +33,21 @@ export function visibleRequests(
     if (!a.start_date || !b.start_date) return Number(!a.start_date) - Number(!b.start_date);
     return (latest ? -1 : 1) * a.start_date.localeCompare(b.start_date);
   });
+}
+
+/** Narrow an Account Lead's request list by customer, status, and search query. */
+export function visibleLeadRequests(
+  rows: RequestSummary[],
+  customers: ReadonlySet<string>,
+  statuses: ReadonlySet<string>,
+  query = "",
+) {
+  const q = query.trim().toLowerCase();
+  return rows.filter((row) =>
+    (!customers.size || customers.has(String(row.customer.customer_id))) &&
+    (!statuses.size || statuses.has(row.status)) &&
+    (!q || row.title.toLowerCase().includes(q)
+      || row.customer.name.toLowerCase().includes(q)
+      || String(row.request_id).includes(q.replace(/^#/, "")))
+  );
 }
