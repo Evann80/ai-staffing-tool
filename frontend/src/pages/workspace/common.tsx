@@ -5,7 +5,7 @@ import type { RequestLine, Staffing } from "../../types";
 
 export type Actions = {
   userId: number;
-  save: (path: string, body: unknown, message: string) => void;
+  save: (path: string, body: unknown, message: string) => Promise<boolean>;
 };
 
 export { AiBadge, card, primary, secondary } from "../request/RequestUi";

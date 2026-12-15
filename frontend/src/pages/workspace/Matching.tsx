@@ -10,6 +10,7 @@ import { Alternatives } from "./Alternatives";
 import { type Actions, Failure, link, messageOf, period, primary, secondary } from "./common";
 import { FindPerson } from "./FindPerson";
 import { NeedSummary } from "./NeedSummary";
+import { removeManualPerson, toggleManualPerson } from "./manualTeam";
 import { hasDraft, nextOpenLine } from "./plan";
 import { TeamOptions, type TeamLookup } from "./TeamOptions";
 
@@ -34,6 +35,15 @@ export function Matching({
   const [remote, setRemote] = useState(false);
   const [mode, setMode] = useState<"teams" | "manual">(conflict ? "manual" : "teams");
   const [selectedPerson, setSelectedPerson] = useState<number>();
+  const [manualIds, setManualIds] = useState<number[]>([]);
+
+  function handleToggleManual(personId: number) {
+    setManualIds((prev) => toggleManualPerson(prev, personId));
+  }
+
+  function handleRemoveManual(personId: number) {
+    setManualIds((prev) => removeManualPerson(prev, personId));
+  }
 
   // While the account lead is deciding, the alternatives stay closed unless the manager
   // reopens them to replace that proposal. Sending a new one changes the id and closes them.
@@ -106,7 +116,12 @@ export function Matching({
   }
 
   const lookup: TeamLookup | undefined = mode === "manual" && !conflict && selectedPerson !== undefined
-    ? { personId: selectedPerson, showTeams: () => setMode("teams") }
+    ? {
+      personId: selectedPerson,
+      showTeams: () => setMode("teams"),
+      inManualTeam: manualIds.includes(selectedPerson),
+      onToggleManual: awaitingInfo ? undefined : () => handleToggleManual(selectedPerson),
+    }
     : undefined;
 
   const topOption = data?.ai && data.options[0];
@@ -298,6 +313,7 @@ export function Matching({
             userId={userId}
             save={save}
             line={line}
+            eventId={request.event_id}
             visible={mode === "manual"}
             remote={remote}
             conflict={conflict}
@@ -305,6 +321,10 @@ export function Matching({
             showTeams={() => setMode("teams")}
             selected={selectedPerson}
             setSelected={setSelectedPerson}
+            manualIds={manualIds}
+            onToggleManual={handleToggleManual}
+            onRemoveManual={handleRemoveManual}
+            onClearManual={() => setManualIds([])}
             readOnly={awaitingInfo}
             pickPersonId={singlePickId}
             pickQuote={singlePickQuote}

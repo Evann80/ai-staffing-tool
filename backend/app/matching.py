@@ -1,5 +1,6 @@
 """Rank candidates and simulate replacing all assignments on one request line."""
 
+from collections import defaultdict
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -12,9 +13,14 @@ from psycopg.rows import DictRow, dict_row
 
 from app import flow, requests_data
 from app.api.schemas import (
+    SKILL_LEVELS,
     AvailabilitySegment,
     Candidate,
     CandidateList,
+    ManualAssignmentIn,
+    ManualMemberPreview,
+    ManualPreviewOut,
+    ManualWarning,
     PersonFit,
     PersonSummary,
     ProposedAssignment,
@@ -179,11 +185,12 @@ def _load(
     start: date | None = None,
     end: date | None = None,
     person_id: int | None = None,
+    person_ids: Collection[int] | None = None,
     lowered_skill_id: int | None = None,
     any_level: bool = False,
     shift_days: int = 0,
 ) -> tuple[_Line, dict[int, _Match], int]:
-    """Load the ranked pool or inspect one named profile regardless of eligibility.
+    """Load the ranked pool or inspect named profiles regardless of eligibility.
 
     Args:
         conn: Open database connection.
@@ -191,7 +198,8 @@ def _load(
         include_remote: Allow other regions regardless of the stored preference.
         start: Optional first day within the line.
         end: Optional last day within the line.
-        person_id: Inspect this person even if excluded from the ranking.
+        person_id: Inspect one person even if excluded from the ranking.
+        person_ids: Inspect a group of people even if excluded from the ranking.
         lowered_skill_id: Simulate this skill one level lower without editing the line.
         any_level: Keep people below a mandatory level, to look for two people who
             meet the levels together.
@@ -203,6 +211,11 @@ def _load(
     Raises:
         HTTPException: 404 for a missing line or 422 for invalid demand or dates.
     """
+    ids = (
+        [person_id]
+        if person_id is not None
+        else (list(person_ids) if person_ids is not None else None)
+    )
     with conn.cursor(row_factory=dict_row) as cur:
         request_id, line, calendar = _demand(cur, line_id, start, end, shift_days)
         # A proposal replaces the whole sibling line, even on dates or for
@@ -248,20 +261,20 @@ def _load(
             ) ls ON true
             JOIN skills s USING (skill_id)
             LEFT JOIN person_skills ps ON ps.person_id = p.person_id AND ps.skill_id = ls.skill_id
-            WHERE (%s::int IS NULL OR p.person_id = %s)
+            WHERE (%s::int[] IS NULL OR p.person_id = ANY(%s))
             GROUP BY p.person_id, c.region_code
-            HAVING %s::int IS NOT NULL OR %s
+            HAVING %s::int[] IS NOT NULL OR %s
                 OR bool_and(NOT ls.required OR coalesce(ps.level, 0) >= ls.min_level)
             ORDER BY p.person_id
             """,
-            [lowered_skill_id, line_id, person_id, person_id, person_id, any_level],
+            [lowered_skill_id, line_id, ids, ids, ids, any_level],
         )
         pool = {}
         hidden = 0
         for profile in profiles:
             match = _match(line, profile, calendar, load)
-            if person_id is not None:
-                pool[person_id] = match
+            if ids is not None:
+                pool[profile["person_id"]] = match
             elif not match.capacity:
                 continue
             elif include_remote or line.remote_ok or profile["region_code"] == line.region:
@@ -620,15 +633,21 @@ def options(
 
 
 def _plan(
-    line: _Line, pool: dict[int, _Match], *, specialist: bool = False, avoid: Collection[int] = ()
+    line: _Line,
+    pool: dict[int, _Match],
+    *,
+    specialist: bool = False,
+    avoid: Collection[int] = (),
+    priority: dict[int, int] | None = None,
 ) -> tuple[list[ProposedAssignment], Workdays, str]:
     """Fill at most one seat per person each day and merge unchanged allocations.
 
     Args:
         line: Complete demand with its customer working days.
-        pool: Qualified people by id, already filtered by region.
+        pool: People by id eligible for this scheduling pass.
         specialist: Give one seat to the highest skill score before filling the rest.
         avoid: Prefer alternatives to these people when daily FTE is equal.
+        priority: Optional manager pick order used as tie-breaker instead of score.
 
     Returns:
         Inclusive assignment ranges, daily booked FTE and a summary of any handover.
@@ -648,7 +667,7 @@ def _plan(
                 -rates[pid],
                 pid in avoid,
                 pid not in previous,
-                -pool[pid].candidate.score,
+                priority[pid] if priority is not None else -pool[pid].candidate.score,
                 pid,
             ),
         )
@@ -693,3 +712,344 @@ def _plan(
     if handovers > 1:
         handover = f"The team changes hands {handovers} times during this period."
     return assignments, booked, handover
+
+
+def _member_warnings(
+    line: _Line,
+    match: _Match,
+    member_slots: list[ProposedAssignment],
+    member_fte_days: Decimal,
+    seat_demand: Decimal,
+) -> tuple[list[ManualWarning], bool]:
+    """Build the warnings for one person in a manual team preview.
+
+    Args:
+        line: Complete line demand and region policy.
+        match: Candidate details, skills and daily free capacity.
+        member_slots: Computed assignment slots for this person.
+        member_fte_days: Total FTE-days scheduled for this person.
+        seat_demand: FTE-days needed to fill one full seat across the line.
+
+    Returns:
+        Member warnings and whether an assigned member has a required skill gap.
+    """
+    candidate = match.candidate
+    person = candidate.person
+    assigned = bool(member_slots)
+    warnings: list[ManualWarning] = []
+    has_skill_gap = False
+    for skill in candidate.skill_matches:
+        if skill.required and skill.level < skill.min_level:
+            actual = SKILL_LEVELS.get(skill.level, "None")
+            needed = SKILL_LEVELS[skill.min_level]
+            warnings.append(
+                ManualWarning(kind="skill_gap", message=f"{skill.name}: {actual} ({needed} req.)")
+            )
+            if assigned:
+                has_skill_gap = True
+    outside = not line.remote_ok and person.region_code != line.region
+    if outside:
+        msg = f"Outside {line.region} (based in {person.region_code})."
+        if assigned:
+            msg += " Staging enables remote work."
+        warnings.append(ManualWarning(kind="remote", message=msg))
+    if not match.capacity:
+        warnings.append(
+            ManualWarning(
+                kind="no_capacity", message="No free capacity on this line's working days."
+            )
+        )
+    elif not assigned:
+        warnings.append(
+            ManualWarning(
+                kind="redundant",
+                message=(
+                    "All seats are already covered on their free days by other selected people."
+                ),
+            )
+        )
+    elif member_fte_days < seat_demand:
+        warnings.append(
+            ManualWarning(
+                kind="partial",
+                message=(
+                    f"Scheduled for {round(float(member_fte_days), 3):g} of "
+                    f"{round(float(seat_demand), 3):g} seat FTE-days."
+                ),
+            )
+        )
+    return warnings, has_skill_gap
+
+
+def _team_warnings(
+    has_skill_gap: bool, enables_remote: bool, has_assignments: bool, short: Decimal
+) -> list[ManualWarning]:
+    """Summarize team-level warnings for a manual team preview.
+
+    Args:
+        has_skill_gap: Whether any assigned member is below a mandatory skill level.
+        enables_remote: Whether staging enables remote work on an on-site line.
+        has_assignments: Whether at least one slot was computed.
+        short: Uncovered FTE-days remaining on the line.
+
+    Returns:
+        Team-level warnings. Only a skill gap prevents staging.
+    """
+    warnings: list[ManualWarning] = []
+    if has_skill_gap:
+        warnings.append(
+            ManualWarning(
+                kind="skill_gap",
+                message=(
+                    "Remove anyone below a required skill level, "
+                    "or ask the account lead to lower it."
+                ),
+            )
+        )
+    if enables_remote:
+        warnings.append(
+            ManualWarning(kind="remote", message="Staging enables remote work for this need.")
+        )
+    if not has_assignments:
+        warnings.append(
+            ManualWarning(
+                kind="no_capacity",
+                message="Selected people have no free capacity on this line's working days.",
+            )
+        )
+    elif short > 0:
+        warnings.append(
+            ManualWarning(
+                kind="partial",
+                message=f"Partial coverage: {round(float(short), 3):g} FTE-days remain open.",
+            )
+        )
+    return warnings
+
+
+def manual_preview(conn: Connection, line_id: int, person_ids: list[int]) -> ManualPreviewOut:
+    """Compute conflict-free slots, coverage and warnings for manually chosen people.
+
+    Unlike automated options, this shows people with required skill gaps or outside
+    the requested region. A team with a skill gap can be previewed but not staged: only
+    the account lead can lower a requirement. Daily capacity, leave and public holidays
+    are always enforced.
+
+    Args:
+        conn: Open database connection.
+        line_id: Complete line to preview on.
+        person_ids: Ordered people added to the manual team builder.
+
+    Returns:
+        Computed assignments, per-person breakdown, coverage metrics and warnings.
+
+    Raises:
+        HTTPException: 404 for an unknown line or person, 422 for invalid demand or ids.
+    """
+    ordered_ids = list(dict.fromkeys(person_ids))
+    if not ordered_ids or any(pid <= 0 for pid in ordered_ids):
+        raise HTTPException(422, "Select at least one valid person.")
+    row = conn.execute(
+        """SELECT request_id, r.status
+           FROM request_lines l JOIN staffing_requests r USING (request_id)
+           WHERE l.line_id=%s""",
+        (line_id,),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Request line not found.")
+    request_id, status = row
+    version = flow.version(conn, request_id)
+    line, pool, _ = _load(conn, line_id, include_remote=True, person_ids=ordered_ids)
+    if any(pid not in pool for pid in ordered_ids):
+        raise HTTPException(404, "Person not found.")
+
+    priority = {pid: idx for idx, pid in enumerate(ordered_ids)}
+    assignments, booked, _ = _plan(line, pool, priority=priority)
+    seat_demand = line.fte * len(line.days)
+    members: list[ManualMemberPreview] = []
+    has_skill_gap = False
+
+    for pid in ordered_ids:
+        match = pool[pid]
+        member_slots = [a for a in assignments if a.person_id == pid]
+        member_fte_days = sum(
+            (
+                Decimal(str(slot.fte))
+                for day in line.days
+                for slot in member_slots
+                if slot.start_date <= day <= slot.end_date
+            ),
+            Decimal(0),
+        )
+        warnings, member_gap = _member_warnings(
+            line, match, member_slots, member_fte_days, seat_demand
+        )
+        has_skill_gap = has_skill_gap or member_gap
+        members.append(
+            ManualMemberPreview(
+                person=match.candidate.person,
+                skill_matches=match.candidate.skill_matches,
+                assignments=member_slots,
+                covered_fte_days=round(float(member_fte_days), 3),
+                warnings=warnings,
+            )
+        )
+
+    bookings = requests_data.assignments_by_line(conn, [request_id]).get(line_id, [])
+    proposed = [a for a in bookings if a.status == "proposed"]
+    current = proposed or bookings
+    replaces = list(dict.fromkeys(a.person.full_name for a in current)) if assignments else []
+
+    demand = line.headcount * line.fte * len(line.days)
+    covered = sum((fte for _, fte in booked), Decimal(0))
+    short = demand - covered
+    percent = round(100 * covered / demand) if demand else 0
+    assigned_ids = {a.person_id for a in assignments}
+    enables_remote = any(
+        not line.remote_ok and pool[pid].candidate.person.region_code != line.region
+        for pid in assigned_ids
+    )
+    return ManualPreviewOut(
+        line_id=line_id,
+        event_id=version,
+        members=members,
+        assignments=assignments,
+        coverage_pct=min(99, percent) if short else 100,
+        covered_fte_days=round(float(covered), 3),
+        demand_fte_days=round(float(demand), 3),
+        short_days=round(float(short), 3),
+        uncovered=uncovered_periods(line.headcount * line.fte, booked),
+        replaces=replaces,
+        enables_remote=enables_remote,
+        warnings=_team_warnings(has_skill_gap, enables_remote, bool(assignments), short),
+        can_stage=bool(assignments)
+        and not has_skill_gap
+        and status in {"ready_to_staff", "proposed", "confirmed"},
+    )
+
+
+def _unavailability_cause(segments: list[AvailabilitySegment], day: date) -> str:
+    """Return a readable cause for a day where a person lacks enough free FTE.
+
+    Args:
+        segments: Daily availability bar computed for the person.
+        day: Customer working day that failed the capacity check.
+
+    Returns:
+        Short reason naming public holiday, time off or over capacity.
+    """
+    for segment in segments:
+        if segment.start_date <= day <= segment.end_date:
+            if segment.kind == "holiday":
+                return "public holiday"
+            if segment.kind == "leave":
+                return "time off"
+            break
+    return "over capacity"
+
+
+def validate_manual_team(
+    conn: Connection,
+    line_id: int,
+    assignments: list[ManualAssignmentIn],
+    include_remote: bool = False,
+) -> tuple[list[ProposedAssignment], bool]:
+    """Validate reviewed manual slots against skills, dates, headcount and daily capacity.
+
+    Partial coverage is a soft warning and never rejected here. Mandatory skill levels,
+    capacity, leave, national holidays, date bounds and line headcount are hard guards.
+
+    Args:
+        conn: Transaction holding the request lock.
+        line_id: Complete line to stage on.
+        assignments: Reviewed manual slots with person, dates and FTE.
+        include_remote: Explicit confirmation to enable remote work for out-of-region people.
+
+    Returns:
+        Normalized proposed assignments and whether remote work must be enabled on the line.
+
+    Raises:
+        HTTPException: 404 for unknown line/person, 422 for invalid dates/FTE/headcount,
+            409 for a missing mandatory level, double-booking, leave, holidays or
+            unconfirmed out-of-region picks.
+    """
+    unique_ids = list(dict.fromkeys(a.person_id for a in assignments))
+    line, pool, _ = _load(conn, line_id, include_remote=True, person_ids=unique_ids)
+    if any(pid not in pool for pid in unique_ids):
+        raise HTTPException(404, "Person not found.")
+    for pid in unique_ids:
+        candidate = pool[pid].candidate
+        for skill in candidate.skill_matches:
+            if skill.required and skill.level < skill.min_level:
+                raise HTTPException(
+                    409,
+                    f"{candidate.person.full_name} is below the required level for {skill.name}.",
+                )
+
+    seen_person_day: set[tuple[int, date]] = set()
+    day_count: dict[date, int] = defaultdict(int)
+    team: list[ProposedAssignment] = []
+
+    for slot in assignments:
+        if not (line.start <= slot.start_date <= slot.end_date <= line.end):
+            raise HTTPException(
+                422, "Every assignment must fall within the request line's date range."
+            )
+        slot_fte = Decimal(str(slot.fte))
+        if slot_fte != slot_fte.quantize(Decimal("0.001")):
+            raise HTTPException(422, "FTE supports at most three decimal places.")
+        if slot_fte > line.fte:
+            raise HTTPException(
+                422, f"Each assignment FTE must be between 0 and {line.fte.normalize():f}."
+            )
+        slot_days = [day for day in line.days if slot.start_date <= day <= slot.end_date]
+        if not slot_days:
+            raise HTTPException(
+                422, "Every assignment must cover at least one customer working day."
+            )
+        match = pool[slot.person_id]
+        person = match.candidate.person
+        for day in slot_days:
+            if (slot.person_id, day) in seen_person_day:
+                raise HTTPException(
+                    422, f"{person.full_name} has overlapping assignments on {day.isoformat()}."
+                )
+            seen_person_day.add((slot.person_id, day))
+            free = match.capacity.get(day, Decimal(0))
+            if slot_fte > free:
+                cause = _unavailability_cause(match.candidate.availability, day)
+                raise HTTPException(
+                    409,
+                    f"{person.full_name} is not available for {slot.fte:g} FTE "
+                    f"on {day.isoformat()} ({cause}).",
+                )
+            day_count[day] += 1
+        team.append(
+            ProposedAssignment(
+                person_id=slot.person_id,
+                full_name=person.full_name,
+                start_date=slot.start_date,
+                end_date=slot.end_date,
+                fte=float(slot_fte),
+            )
+        )
+
+    for day in line.days:
+        if day_count[day] > line.headcount:
+            raise HTTPException(
+                422,
+                f"Assignments exceed line demand ({line.headcount} x {line.fte.normalize():f} FTE) "
+                f"on {day.isoformat()}.",
+            )
+
+    outside = [
+        pid
+        for pid in unique_ids
+        if not line.remote_ok and pool[pid].candidate.person.region_code != line.region
+    ]
+    if outside and not include_remote:
+        raise HTTPException(
+            409, "Selected people outside the requested region. Confirm enabling remote work."
+        )
+    team.sort(key=lambda a: (a.start_date, a.person_id))
+    return team, bool(outside) and include_remote

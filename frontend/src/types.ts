@@ -370,6 +370,21 @@ export type LineSummary = {
   end_date: string | null;
 };
 
+export type ManualAssignmentIn = {
+  person_id: number;
+  start_date: string;
+  end_date: string;
+  fte: number;
+};
+
+export type ManualMemberPreview = {
+  person: PersonSummary;
+  skill_matches: Array<SkillMatch>;
+  assignments: Array<ProposedAssignment>;
+  covered_fte_days: number;
+  warnings?: Array<ManualWarning>;
+};
+
 export type ManualPlanChange = {
   line_id: number;
   start_date?: string | null;
@@ -377,6 +392,37 @@ export type ManualPlanChange = {
   headcount?: number | null;
   fte?: number | null;
   remote_ok?: boolean | null;
+};
+
+export type ManualPreviewIn = {
+  person_ids: Array<number>;
+};
+
+export type ManualPreviewOut = {
+  line_id: number;
+  event_id: number | null;
+  members: Array<ManualMemberPreview>;
+  assignments: Array<ProposedAssignment>;
+  coverage_pct: number;
+  covered_fte_days: number;
+  demand_fte_days: number;
+  short_days: number;
+  uncovered?: Array<UncoveredPeriod>;
+  replaces?: Array<string>;
+  enables_remote: boolean;
+  warnings?: Array<ManualWarning>;
+  can_stage: boolean;
+};
+
+export type ManualStageIn = {
+  event_id: number | null;
+  include_remote?: boolean;
+  assignments: Array<ManualAssignmentIn>;
+};
+
+export type ManualWarning = {
+  kind: "skill_gap" | "remote" | "partial" | "no_capacity" | "redundant";
+  message: string;
 };
 
 export type Meta = {

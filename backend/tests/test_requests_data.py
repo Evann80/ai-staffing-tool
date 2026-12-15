@@ -321,7 +321,7 @@ def test_answer_draft_route_detects_remote_update_without_writing(
                             f'{{"edits":[{{"line_id":{line.line_id},'
                             '"source_quote":"Ok for remote work","dates":null,"effort":null,'
                             '"headcount":null,"headcount_delta":null,"region_code":null,'
-                            '"remote_ok":true}],"needs_more_time":false}'
+                            '"remote_ok":true,"skills":[]}],"needs_more_time":false}'
                         ),
                     },
                 }
@@ -340,6 +340,38 @@ def test_answer_draft_route_detects_remote_update_without_writing(
     assert body["lines"][0]["line_id"] == line.line_id and body["lines"][0]["remote_ok"] is True
     # Read-only: database row stays unchanged until the user approves.
     assert detail(conn, rid).lines[0].remote_ok is False
+
+
+def test_an_answer_records_skill_changes_in_words(
+    conn: Connection, client: TestClient, delivery: dict
+) -> None:
+    rid = client.post("/requests", headers=CLAIRE, json=delivery).json()["request_id"]
+    conn.execute("UPDATE staffing_requests SET status='needs_info' WHERE request_id=%s", (rid,))
+    line = detail(conn, rid).lines[0]
+    asked = line.skills[0]
+    added = conn.execute(
+        "SELECT skill_id, name FROM skills WHERE skill_id <> ALL(%s) ORDER BY skill_id LIMIT 1",
+        ([skill.skill_id for skill in line.skills],),
+    ).fetchone()
+    skills = [
+        {"skill_id": asked.skill_id, "required": True, "min_level": 1},
+        {"skill_id": added[0], "required": False, "min_level": 3},
+    ]
+    res = client.post(
+        f"/requests/{rid}/answers",
+        headers=CLAIRE,
+        json={"lines": [{"line_id": line.line_id, "skills": skills}]},
+    )
+    assert res.status_code == 200
+    saved = detail(conn, rid)
+    assert {(k.skill_id, k.required, k.min_level) for k in saved.lines[0].skills} == {
+        (asked.skill_id, True, 1),
+        (added[0], False, 3),
+    }
+    assert [(c.field, c.before, c.after) for c in saved.events[-1].diff] == [
+        (f"{asked.name} level", "Advanced", "Working"),
+        (f"{added[1]} level", None, "Expert (preferred)"),
+    ]
 
 
 @pytest.mark.parametrize("complete", [True, False])

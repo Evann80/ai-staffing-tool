@@ -910,7 +910,7 @@
           "requests"
         ],
         "summary": "Draft Answer",
-        "description": "Detect structured line updates implied by an account lead's reply before approval.\n\nArgs:\n    request_id: Request awaiting information.\n    body: Free-text reply typed by the account lead.\n    user_id: The customer's account lead.\n\nReturns:\n    Proposed line updates and diffs when the reply implies changes, or empty lists\n    when it implies none, and whether the lead will answer later.\n\nRaises:\n    HTTPException: If access is denied or the request is not awaiting information.",
+        "description": "Detect structured line updates implied by an account lead's reply before approval.\n\nArgs:\n    request_id: Request awaiting information.\n    body: Free-text reply typed by the account lead.\n    user_id: The customer's account lead.\n\nReturns:\n    Proposed line updates and diffs when the reply implies changes, or empty lists\n    when it implies none, and whether the lead will answer later. Each line carries\n    only the fields that change, so that it can be sent back as the answer.\n\nRaises:\n    HTTPException: If access is denied or the request is not awaiting information.",
         "operationId": "draft_answer_api_requests__request_id__answers_draft_post",
         "parameters": [
           {
@@ -2330,6 +2330,144 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ProposePersonIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestStatusChange"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lines/{line_id}/manual-preview": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Preview Manual Team",
+        "description": "Compute conflict-free slots, coverage and warnings for a manually chosen team.\n\nArgs:\n    line_id: Complete line to preview on.\n    user_id: Staffing manager composing the team.\n    body: Ordered people selected for the manual team.\n\nReturns:\n    Computed schedule, per-person breakdown, projected coverage and warnings.\n\nRaises:\n    HTTPException: If access is denied, data is missing or demand is invalid.",
+        "operationId": "preview_manual_team_api_lines__line_id__manual_preview_post",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Line Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualPreviewIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualPreviewOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lines/{line_id}/manual-stage": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Stage Manual Team",
+        "description": "Stage a reviewed manual team as a draft without reserving capacity yet.\n\nArgs:\n    tasks: Refresh previews for remaining unstaffed lines after staging.\n    line_id: Complete line to stage the team on.\n    user_id: Staffing manager staging the team.\n    body: Reviewed request version, remote confirmation and assignment slots.\n\nReturns:\n    The request id and proposed status.\n\nRaises:\n    HTTPException: If access is denied, the review is stale, someone is below a\n        mandatory skill level, capacity is exceeded\n        or slot dates/FTE are invalid.",
+        "operationId": "stage_manual_team_api_lines__line_id__manual_stage_post",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Line Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualStageIn"
               }
             }
           }
@@ -4773,6 +4911,81 @@
         "title": "LineSummary",
         "description": "The volume of one line, enough to write \"2 x 1.0 FTE, 1 Mar to 30 Apr\"."
       },
+      "ManualAssignmentIn": {
+        "properties": {
+          "person_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Person Id"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "fte": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Fte"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id",
+          "start_date",
+          "end_date",
+          "fte"
+        ],
+        "title": "ManualAssignmentIn",
+        "description": "One reviewed assignment slot in a manually composed team."
+      },
+      "ManualMemberPreview": {
+        "properties": {
+          "person": {
+            "$ref": "#/components/schemas/PersonSummary"
+          },
+          "skill_matches": {
+            "items": {
+              "$ref": "#/components/schemas/SkillMatch"
+            },
+            "type": "array",
+            "title": "Skill Matches"
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/ProposedAssignment"
+            },
+            "type": "array",
+            "title": "Assignments"
+          },
+          "covered_fte_days": {
+            "type": "number",
+            "title": "Covered Fte Days"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/ManualWarning"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person",
+          "skill_matches",
+          "assignments",
+          "covered_fte_days"
+        ],
+        "title": "ManualMemberPreview",
+        "description": "Server-computed slots and warnings for one person in a manual team."
+      },
       "ManualPlanChange": {
         "properties": {
           "line_id": {
@@ -4847,6 +5060,181 @@
         ],
         "title": "ManualPlanChange",
         "description": "Reviewed line edits also work without a model key."
+      },
+      "ManualPreviewIn": {
+        "properties": {
+          "person_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Person Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_ids"
+        ],
+        "title": "ManualPreviewIn",
+        "description": "Ordered people chosen manually to preview a custom team on one line."
+      },
+      "ManualPreviewOut": {
+        "properties": {
+          "line_id": {
+            "type": "integer",
+            "title": "Line Id"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ManualMemberPreview"
+            },
+            "type": "array",
+            "title": "Members"
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/ProposedAssignment"
+            },
+            "type": "array",
+            "title": "Assignments"
+          },
+          "coverage_pct": {
+            "type": "integer",
+            "title": "Coverage Pct"
+          },
+          "covered_fte_days": {
+            "type": "number",
+            "title": "Covered Fte Days"
+          },
+          "demand_fte_days": {
+            "type": "number",
+            "title": "Demand Fte Days"
+          },
+          "short_days": {
+            "type": "number",
+            "title": "Short Days"
+          },
+          "uncovered": {
+            "items": {
+              "$ref": "#/components/schemas/UncoveredPeriod"
+            },
+            "type": "array",
+            "title": "Uncovered"
+          },
+          "replaces": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Replaces",
+            "description": "Names on the current proposal or, if none, the confirmed schedule."
+          },
+          "enables_remote": {
+            "type": "boolean",
+            "title": "Enables Remote"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/ManualWarning"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "can_stage": {
+            "type": "boolean",
+            "title": "Can Stage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line_id",
+          "event_id",
+          "members",
+          "assignments",
+          "coverage_pct",
+          "covered_fte_days",
+          "demand_fte_days",
+          "short_days",
+          "enables_remote",
+          "can_stage"
+        ],
+        "title": "ManualPreviewOut",
+        "description": "Conflict-free schedule, coverage and warnings computed for a manual team."
+      },
+      "ManualStageIn": {
+        "properties": {
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "include_remote": {
+            "type": "boolean",
+            "title": "Include Remote",
+            "default": false
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/ManualAssignmentIn"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Assignments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id",
+          "assignments"
+        ],
+        "title": "ManualStageIn",
+        "description": "Reviewed manual team staged as a draft on one request line."
+      },
+      "ManualWarning": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "skill_gap",
+              "remote",
+              "partial",
+              "no_capacity",
+              "redundant"
+            ],
+            "title": "Kind"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "message"
+        ],
+        "title": "ManualWarning",
+        "description": "One warning on a manually composed team. Only a skill gap prevents staging."
       },
       "Meta": {
         "properties": {

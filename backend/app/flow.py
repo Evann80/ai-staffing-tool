@@ -5,7 +5,7 @@ from psycopg import Connection
 from psycopg.errors import LockNotAvailable
 from psycopg.types.json import Jsonb
 
-from app.api.schemas import Conflict, PersonRef
+from app.api.schemas import SKILL_LEVELS, Conflict, FieldChange, LineSkill, PersonRef
 
 
 def record(
@@ -51,6 +51,41 @@ def diff_text(value: object) -> str | None:
     if isinstance(value, bool):
         return str(value).lower()
     return str(value)
+
+
+def skill_changes(
+    line_id: int, label: str, before: list[LineSkill], after: list[LineSkill]
+) -> list[FieldChange]:
+    """Describe each skill added, removed or changed on a line, with the level names.
+
+    Args:
+        line_id: Line whose skills change.
+        label: Name of that line.
+        before: Skills currently requested.
+        after: Skills requested after the change.
+
+    Returns:
+        One change per skill, for example "Forecasting level" from "Expert" to "Advanced".
+    """
+
+    def describe(skill: LineSkill | None) -> str | None:
+        if skill is None:
+            return None
+        return SKILL_LEVELS[skill.min_level] + ("" if skill.required else " (preferred)")
+
+    old = {skill.skill_id: skill for skill in before}
+    new = {skill.skill_id: skill for skill in after}
+    return [
+        FieldChange(
+            line_id=line_id,
+            line_label=label,
+            field=f"{skill.name} level",
+            before=describe(old.get(skill_id)),
+            after=describe(new.get(skill_id)),
+        )
+        for skill_id, skill in {**old, **new}.items()
+        if old.get(skill_id) != new.get(skill_id)
+    ]
 
 
 def version(conn: Connection, request_id: int) -> int | None:

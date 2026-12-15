@@ -117,7 +117,7 @@ function ValueCard({ data }: { data: ValuePerFte }) {
       </div>
 
       <Definition>
-        {`Each active contract contributes the share of its value proportional to its weekdays in ${month}, divided by average staffed FTE on those contracts.`}
+        {`Each active contract contributes the share of its value proportional to its weekdays in ${month}, divided by average staffed FTE on those contracts. A month with fewer weekdays shows a lower figure, even with the same contracts and teams.`}
       </Definition>
     </section>
   );
@@ -256,77 +256,79 @@ export default function DashboardPage({ userId, today, period, setPeriod }: Prop
         </div>
       </div>
 
+      {/* Outside the loading block: a new period must not erase the conversation. */}
+      <CopilotPanel<SuggestedPeriod | null | undefined>
+        key={userId}
+        title="Ask Orchestral about staffing KPIs"
+        subtitle="Compare periods, cross-check utilization vs unfilled demand, or break down shortages by skill or customer."
+        placeholder="Ask a question in English or French…"
+        toolLabel="KPI tool"
+        loadingLabel="Querying staffing KPI views with Mistral…"
+        tone="accent"
+        suggestions={[
+          "Compare unfilled demand across the next 3 months by region",
+          "Which required skills drive the biggest shortage next month?",
+          "Which region is most saturated today vs open demand next month?",
+        ]}
+        ask={async (messages) => {
+          const res = await api<LeadershipAskOut>(userId, "/kpis/ask", {
+            as_of: asOf,
+            month,
+            messages,
+          });
+          return { answer: res.answer, tools_used: res.tools_used, ai: res.ai, extra: res.suggested_period };
+        }}
+        renderActions={(turn) => {
+          const target = turn.extra;
+          if (!target) return null;
+          const toolNames = new Set((turn.tools ?? []).map((t) => t.name));
+          const usedValue = toolNames.has("get_contract_value_metrics");
+          const usedDemand = toolNames.has("get_unfilled_demand");
+          const usedDay = toolNames.has("get_headcount_snapshot") || toolNames.has("get_utilization_by_region");
+
+          // Demand card follows the month after `as_of`, while Value card follows `month`.
+          if (usedDemand && !usedValue && !usedDay) {
+            const nextAsOf = previousMonthStart(target.month);
+            if (nextAsOf.slice(0, 7) === asOf.slice(0, 7)) return null;
+            return (
+              <div className="pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setPeriod({ asOf: nextAsOf, month })}
+                  className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
+                >
+                  Show {monthLabel(target.month)} unfilled demand on dashboard →
+                </button>
+              </div>
+            );
+          }
+
+          const nextAsOf = usedDay ? target.as_of : asOf;
+          const nextMonth = usedValue ? target.month : month;
+          if (nextAsOf === asOf && nextMonth === month) return null;
+          const parts: string[] = [];
+          if (nextAsOf !== asOf) parts.push(`As of ${formatDate(nextAsOf)}`);
+          if (nextMonth !== month) parts.push(`Value month · ${monthLabel(nextMonth)}`);
+          return (
+            <div className="pt-0.5">
+              <button
+                type="button"
+                onClick={() => setPeriod({ asOf: nextAsOf, month: nextMonth })}
+                className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
+              >
+                View {parts.join(" · ")} on dashboard →
+              </button>
+            </div>
+          );
+        }}
+      />
+
       {loading ? (
         <p role="status" className="text-sm text-muted">Loading staffing figures…</p>
       ) : error ? (
         <LoadError message={error} retry={retry} />
       ) : data && (
         <div className="flex flex-col gap-4">
-          <CopilotPanel<SuggestedPeriod | null | undefined>
-            key={userId}
-            title="Ask Orchestral about staffing KPIs"
-            subtitle="Compare periods, cross-check utilization vs unfilled demand, or break down shortages by skill or customer."
-            placeholder="Ask a question in English or French…"
-            toolLabel="KPI tool"
-            loadingLabel="Querying staffing KPI views with Mistral…"
-            tone="accent"
-            suggestions={[
-              "Compare unfilled demand across the next 3 months by region",
-              "Which required skills drive the biggest shortage next month?",
-              "Which region is most saturated today vs open demand next month?",
-            ]}
-            ask={async (messages) => {
-              const res = await api<LeadershipAskOut>(userId, "/kpis/ask", {
-                as_of: asOf,
-                month,
-                messages,
-              });
-              return { answer: res.answer, tools_used: res.tools_used, ai: res.ai, extra: res.suggested_period };
-            }}
-            renderActions={(turn) => {
-              const target = turn.extra;
-              if (!target) return null;
-              const toolNames = new Set((turn.tools ?? []).map((t) => t.name));
-              const usedValue = toolNames.has("get_contract_value_metrics");
-              const usedDemand = toolNames.has("get_unfilled_demand");
-              const usedDay = toolNames.has("get_headcount_snapshot") || toolNames.has("get_utilization_by_region");
-
-              // Demand card follows the month after `as_of`, while Value card follows `month`.
-              if (usedDemand && !usedValue && !usedDay) {
-                if (target.month === data.unfilled_demand.month) return null;
-                const nextAsOf = previousMonthStart(target.month);
-                return (
-                  <div className="pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setPeriod({ asOf: nextAsOf, month })}
-                      className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
-                    >
-                      Show {monthLabel(target.month)} unfilled demand on dashboard →
-                    </button>
-                  </div>
-                );
-              }
-
-              const nextAsOf = usedDay ? target.as_of : asOf;
-              const nextMonth = usedValue ? target.month : month;
-              if (nextAsOf === asOf && nextMonth === month) return null;
-              const parts: string[] = [];
-              if (nextAsOf !== asOf) parts.push(`As of ${formatDate(nextAsOf)}`);
-              if (nextMonth !== month) parts.push(`Value month · ${monthLabel(nextMonth)}`);
-              return (
-                <div className="pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setPeriod({ asOf: nextAsOf, month: nextMonth })}
-                    className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
-                  >
-                    View {parts.join(" · ")} on dashboard →
-                  </button>
-                </div>
-              );
-            }}
-          />
           <div className="grid gap-4 lg:grid-cols-2">
             <PeopleCard data={data.people_staffed} asOf={data.as_of} />
             <ValueCard data={data.value_per_fte} />
