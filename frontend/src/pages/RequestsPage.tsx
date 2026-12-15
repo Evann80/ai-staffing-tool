@@ -253,7 +253,7 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
               <input
                 type="search"
                 aria-label="Search my requests by title, customer or ID"
-                placeholder="Search request, customer, #…"
+                placeholder="Search title, customer, #…"
                 className="min-w-0 flex-1 bg-transparent text-ink focus-visible:outline-none"
                 value={query}
                 onChange={(e) => update("q", e.target.value)}
@@ -307,7 +307,7 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
               <input
                 type="search"
                 aria-label="Search this queue by request, customer or owner"
-                placeholder="Search request, customer, #…"
+                placeholder="Search title, customer, #…"
                 className="min-w-0 flex-1 bg-transparent text-ink focus-visible:outline-none"
                 value={query}
                 onChange={(e) => update("q", e.target.value)}

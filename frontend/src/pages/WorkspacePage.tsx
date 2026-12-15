@@ -10,7 +10,7 @@ import { day, Failure, link, messageOf } from "./workspace/common";
 import { Matching } from "./workspace/Matching";
 import { hasDraft, needState, resolveStep, type WorkspaceStep } from "./workspace/plan";
 import { PlanChangeReview } from "./workspace/PlanChangeReview";
-import { Activity, RequestHeader } from "./workspace/RequestPanel";
+import { Activity, type PrefillNote, RequestHeader } from "./workspace/RequestPanel";
 
 type Props = { userId: number; today: string };
 
@@ -27,6 +27,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const [replaceLineId, setReplaceLineId] = useState<number | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [summaryTab, setSummaryTab] = useState<"plan" | "discussion">();
+  const [prefillNote, setPrefillNote] = useState<PrefillNote>();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ message: string; optionLine?: number }>();
   const [notice, setNotice] = useState("");
@@ -219,6 +220,10 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
                   clearPeriod={() => setConflict(null)}
                   selectLine={(lineId) => select(lineId)}
                   openDiscussion={() => setSummaryTab("discussion")}
+                  onDraftNote={(text) => {
+                    setPrefillNote({ id: Date.now(), text });
+                    setSummaryTab("discussion");
+                  }}
                 />
               )}
             </>
@@ -235,6 +240,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
           save={save}
           saving={saving}
           hasLeadReply={!!latestReply}
+          prefillNote={prefillNote}
           tab={summaryTab ?? (request.status === "needs_info" ? "discussion" : "plan")}
           onTabChange={setSummaryTab}
         />

@@ -262,17 +262,14 @@ export default function DashboardPage({ userId, today, period, setPeriod }: Prop
         <LoadError message={error} retry={retry} />
       ) : data && (
         <div className="flex flex-col gap-4">
-          <div className="grid gap-4 lg:grid-cols-2">
-            <PeopleCard data={data.people_staffed} asOf={data.as_of} />
-            <ValueCard data={data.value_per_fte} />
-          </div>
-          <DemandCard data={data.unfilled_demand} />
           <CopilotPanel<SuggestedPeriod | null | undefined>
             key={userId}
             title="Ask Staffstral about staffing KPIs"
             subtitle="Compare periods, cross-check utilization vs unfilled demand, or break down shortages by skill or customer."
             placeholder="Ask a question in English or French…"
             toolLabel="KPI tool"
+            loadingLabel="Querying staffing KPI views with Mistral…"
+            tone="accent"
             suggestions={[
               "Compare unfilled demand across the next 3 months by region",
               "Which required skills drive the biggest shortage next month?",
@@ -330,6 +327,11 @@ export default function DashboardPage({ userId, today, period, setPeriod }: Prop
               );
             }}
           />
+          <div className="grid gap-4 lg:grid-cols-2">
+            <PeopleCard data={data.people_staffed} asOf={data.as_of} />
+            <ValueCard data={data.value_per_fte} />
+          </div>
+          <DemandCard data={data.unfilled_demand} />
           <p className="text-xs text-muted">
             National public holidays only · Part-time is an average with no weekday pattern · All values in EUR · Contract value spread linearly
           </p>

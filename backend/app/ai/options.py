@@ -16,8 +16,10 @@ bio, including original case and punctuation. Cite only people assigned to your 
 option. If no relevant experience is documented, return empty evidence and state the gap.
 After selecting evidence, write the rationale in English in at most two sentences.
 Explain the coverage or continuity trade-off and the specific work each cited person
-did. Attribute each example separately. Focus on project tasks. Omit locations and
-language skills, which are handled by the staffing filters.
+did. When the chosen option leaves open work (short_days > 0), state that coverage gap
+first and do not present a low-coverage team as a strong recommendation. Attribute each
+example separately. Focus on project tasks. Omit locations and language skills, which
+are handled by the staffing filters.
 Never change assignments, coverage or short_days. Do not invent other options.
 """
 

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Spark } from "../pages/request/RequestUi";
 import { AiBadge } from "../pages/workspace/common";
 import type { AiMeta, ChatMessage, ToolUse } from "../types";
@@ -27,13 +27,39 @@ type Props<TExtra> = {
   suggestions: string[];
   collapsible?: boolean;
   defaultOpen?: boolean;
+  tone?: "default" | "accent";
   toolLabel?: string;
+  loadingLabel?: string;
+  trigger?: { id: number; prompt: string } | null;
   ask: (messages: ChatMessage[]) => Promise<AskResult<TExtra>>;
   renderActions?: (turn: CopilotTurn<TExtra>) => ReactNode;
 };
 
-function formatToolName(name: string) {
-  return name.replaceAll("_", " ");
+const TOOL_LABELS: Record<string, string> = {
+  simulate_remote: "Remote",
+  simulate_date_shift: "Date shift",
+  simulate_concessions: "Concessions",
+  inspect_near_misses: "Near misses",
+  get_headcount_snapshot: "Headcount",
+  get_utilization_by_region: "Utilization",
+  get_contract_value_metrics: "Contract value",
+  get_unfilled_demand: "Unfilled demand",
+  get_monthly_trend: "Monthly trend",
+};
+
+function toolChipLabel(tool: ToolUse) {
+  const base = TOOL_LABELS[tool.name] ?? tool.name.replaceAll("_", " ");
+  if (tool.name === "simulate_date_shift" && typeof tool.arguments.shift_weeks === "number") {
+    const w = tool.arguments.shift_weeks;
+    return `${base} (${w > 0 ? `+${w}` : w}w)`;
+  }
+  if (tool.name === "get_unfilled_demand" && typeof tool.arguments.group_by === "string") {
+    return `${base} · ${tool.arguments.group_by}`;
+  }
+  if (typeof tool.arguments.region_code === "string" && tool.arguments.region_code) {
+    return `${base} · ${tool.arguments.region_code}`;
+  }
+  return base;
 }
 
 function formatArgs(args: ToolUse["arguments"]) {
@@ -42,26 +68,50 @@ function formatArgs(args: ToolUse["arguments"]) {
   return entries.map(([k, v]) => `${k}=${String(v)}`).join(", ");
 }
 
-/** Lightweight rich formatting: preserves paragraphs and bullet lines safely without HTML injection. */
+/** Render inline **bold** segments safely without HTML injection. */
+function InlineFormatted({ text }: { text: string }) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return (
+    <>
+      {parts.map((part, idx) =>
+        part.startsWith("**") && part.endsWith("**") && part.length > 4
+          ? <strong key={idx} className="font-semibold text-ink">{part.slice(2, -2)}</strong>
+          : <span key={idx}>{part}</span>,
+      )}
+    </>
+  );
+}
+
+/** Lightweight rich formatting: preserves paragraphs, bullet lists, numbered lists, and **bold**. */
 function AnswerText({ text }: { text: string }) {
   const blocks = text.trim().split(/\n{2,}/);
   return (
     <div className="space-y-2 text-[13px] leading-relaxed text-ink">
       {blocks.map((block, bIdx) => {
         const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
-        const isList = lines.length > 0 && lines.every((l) => /^[-*•]\s+/.test(l));
-        if (isList) {
+        const isBullet = lines.length > 0 && lines.every((l) => /^[-*•]\s+/.test(l));
+        if (isBullet) {
           return (
             <ul key={bIdx} className="list-disc space-y-1 pl-4 text-ink-soft">
               {lines.map((line, lIdx) => (
-                <li key={lIdx}>{line.replace(/^[-*•]\s+/, "")}</li>
+                <li key={lIdx}><InlineFormatted text={line.replace(/^[-*•]\s+/, "")} /></li>
               ))}
             </ul>
           );
         }
+        const isNumbered = lines.length > 0 && lines.every((l) => /^\d+[.)]\s+/.test(l));
+        if (isNumbered) {
+          return (
+            <ol key={bIdx} className="list-decimal space-y-1 pl-4 text-ink-soft">
+              {lines.map((line, lIdx) => (
+                <li key={lIdx}><InlineFormatted text={line.replace(/^\d+[.)]\s+/, "")} /></li>
+              ))}
+            </ol>
+          );
+        }
         return (
           <p key={bIdx} className="whitespace-pre-line">
-            {block}
+            <InlineFormatted text={block} />
           </p>
         );
       })}
@@ -77,7 +127,10 @@ export function CopilotPanel<TExtra = unknown>({
   suggestions,
   collapsible = false,
   defaultOpen = true,
+  tone = "default",
   toolLabel = "tool",
+  loadingLabel = "Running checks with Mistral…",
+  trigger = null,
   ask,
   renderActions,
 }: Props<TExtra>) {
@@ -88,6 +141,9 @@ export function CopilotPanel<TExtra = unknown>({
   const [error, setError] = useState("");
   const nextId = useRef(1);
   const activeReq = useRef(0);
+  const lastTriggerId = useRef(0);
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -102,15 +158,16 @@ export function CopilotPanel<TExtra = unknown>({
   // Cancel stale in-flight replies on unmount
   useEffect(() => () => { activeReq.current += 1; }, []);
 
-  async function submit(rawText: string) {
+  const submit = useCallback(async (rawText: string) => {
     const content = rawText.trim();
     if (!content || busy) return;
     setOpen(true);
     setInput("");
     setError("");
 
+    const priorTurns = turnsRef.current;
     const userTurn: CopilotTurn<TExtra> = { id: nextId.current++, role: "user", content };
-    const nextTurns = [...turns, userTurn];
+    const nextTurns = [...priorTurns, userTurn];
     setTurns(nextTurns);
 
     // Send at most the last 6 messages (3 turns) to match backend bounds
@@ -137,12 +194,18 @@ export function CopilotPanel<TExtra = unknown>({
     } catch (reason) {
       if (activeReq.current !== reqId) return;
       setError(reason instanceof Error ? reason.message : "Could not reach Mistral right now.");
-      setTurns(turns);
+      setTurns(priorTurns);
       setInput(content);
     } finally {
       if (activeReq.current === reqId) setBusy(false);
     }
-  }
+  }, [ask, busy]);
+
+  useEffect(() => {
+    if (!trigger || trigger.id === lastTriggerId.current) return;
+    lastTriggerId.current = trigger.id;
+    void submit(trigger.prompt);
+  }, [trigger, submit]);
 
   function clear() {
     activeReq.current += 1;
@@ -216,28 +279,44 @@ export function CopilotPanel<TExtra = unknown>({
                   <AnswerText text={turn.content} />
                   {renderActions?.(turn)}
                   {(turn.ai || (turn.tools && turn.tools.length > 0)) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft pt-2 text-[11px] text-muted">
-                      {turn.tools && turn.tools.length > 0 ? (
+                    <div className="space-y-2 border-t border-line-soft pt-2.5 text-[11px] text-muted">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        {turn.tools && turn.tools.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {turn.tools.map((tool, idx) => (
+                              <span
+                                key={idx}
+                                title={formatArgs(tool.arguments) || tool.name}
+                                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-[10px] font-medium text-ink-soft"
+                              >
+                                <span className="text-confirmed">✓</span>
+                                {toolChipLabel(tool)}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="font-mono text-[11px]">No data tools needed</span>
+                        )}
+                        {turn.ai && <AiBadge ai={turn.ai} />}
+                      </div>
+                      {turn.tools && turn.tools.length > 0 && (
                         <details className="group">
-                          <summary className="cursor-pointer font-mono text-[11px] font-medium text-ink-soft hover:text-action">
-                            {turn.tools.length} {turn.tools.length === 1 ? toolLabel : `${toolLabel}s`} run
+                          <summary className="cursor-pointer font-mono text-[10px] text-muted hover:text-action">
+                            Inspect {turn.tools.length} {turn.tools.length === 1 ? toolLabel : `${toolLabel}s`} parameters
                           </summary>
-                          <ul className="mt-1.5 space-y-1 font-mono text-[11px] text-muted">
+                          <ul className="mt-1 space-y-0.5 font-mono text-[10px] text-muted">
                             {turn.tools.map((tool, idx) => {
                               const args = formatArgs(tool.arguments);
                               return (
                                 <li key={idx}>
-                                  <span className="font-medium text-ink-soft">{formatToolName(tool.name)}</span>
-                                  {args && <span> ({args})</span>}
+                                  <span className="font-medium text-ink-soft">{tool.name}</span>
+                                  ({args})
                                 </li>
                               );
                             })}
                           </ul>
                         </details>
-                      ) : (
-                        <span className="font-mono text-[11px]">No data tools needed</span>
                       )}
-                      {turn.ai && <AiBadge ai={turn.ai} />}
                     </div>
                   )}
                 </div>
@@ -245,8 +324,9 @@ export function CopilotPanel<TExtra = unknown>({
             </div>
           ))}
           {busy && (
-            <div role="status" className="inline-flex items-center gap-2 rounded-xl bg-page px-3.5 py-2 text-xs text-muted">
-              <Spark size={12} /> Running checks with Mistral…
+            <div role="status" className="inline-flex items-center gap-2 rounded-xl border border-[#f4ccb4] bg-action-tint/70 px-3.5 py-2 text-xs font-medium text-action">
+              <span className="animate-pulse"><Spark size={12} /></span>
+              {loadingLabel}
             </div>
           )}
         </div>
@@ -280,14 +360,18 @@ export function CopilotPanel<TExtra = unknown>({
           disabled={busy || !input.trim()}
           className="btn btn-primary min-h-[38px] px-4 text-xs"
         >
-          {busy ? "Asking…" : "Ask"}
+          {busy ? "Thinking…" : "Ask"}
         </button>
       </form>
     </div>
   );
 
   return (
-    <section className="surface p-4 sm:p-5">
+    <section
+      className={`surface p-4 sm:p-5 ${
+        tone === "accent" ? "border-[#ecc5ad] bg-[#fffdfb]" : ""
+      }`}
+    >
       {header}
       {collapsible ? <Collapse open={open}>{body}</Collapse> : body}
     </section>

@@ -3,7 +3,7 @@ import { SegmentedControl } from "../../layout/Controls";
 import type { RequestDetail } from "../../types";
 import { type Actions, period } from "./common";
 import { hasDraft, lineHasConflict, needState, plannedAssignments, type WorkspaceStep } from "./plan";
-import { WorkspaceDiscussion } from "./RequestPanel";
+import { type PrefillNote, WorkspaceDiscussion } from "./RequestPanel";
 
 type Props = Actions & {
   request: RequestDetail;
@@ -11,12 +11,13 @@ type Props = Actions & {
   select: (step: WorkspaceStep) => void;
   saving?: boolean;
   hasLeadReply?: boolean;
+  prefillNote?: PrefillNote;
   tab?: "plan" | "discussion";
   onTabChange?: (tab: "plan" | "discussion") => void;
 };
 
 export function BookingSummary({
-  request, step, select, userId, save, saving = false, hasLeadReply = false, tab: controlledTab, onTabChange,
+  request, step, select, userId, save, saving = false, hasLeadReply = false, prefillNote, tab: controlledTab, onTabChange,
 }: Props) {
   const [localTab, setLocalTab] = useState<"plan" | "discussion">(request.status === "needs_info" ? "discussion" : "plan");
   const tab = controlledTab ?? localTab;
@@ -164,7 +165,7 @@ export function BookingSummary({
           </div>
         ) : (
           <div className="p-3">
-            <WorkspaceDiscussion userId={userId} save={save} request={request} embedded />
+            <WorkspaceDiscussion userId={userId} save={save} request={request} prefillNote={prefillNote} embedded />
           </div>
         )}
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { StatusBadge } from "../../layout/StatusBadge";
 import { useApi } from "../../layout/useApi";
@@ -90,13 +90,22 @@ export function RequestHeader({ request, refresh, planChange = false }: HeaderPr
   );
 }
 
-type PanelProps = Actions & { request: RequestDetail; embedded?: boolean };
+export type PrefillNote = { id: number; text: string };
+type PanelProps = Actions & { request: RequestDetail; embedded?: boolean; prefillNote?: PrefillNote };
 
-function Question({ request, userId, save }: PanelProps) {
+function Question({ request, userId, save, prefillNote }: PanelProps) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState<string>();
+  const lastPrefill = useRef(0);
   const path = `/requests/${request.request_id}`;
   const draft = useDraft<DraftText>(userId, path + "/question-draft");
+
+  useEffect(() => {
+    if (!prefillNote || prefillNote.id === lastPrefill.current) return;
+    lastPrefill.current = prefillNote.id;
+    setEditing(true);
+    setText(prefillNote.text);
+  }, [prefillNote]);
 
   const question = text ?? draft.data?.text ?? "";
   if (!editing) {

@@ -23,10 +23,11 @@ type Props = Actions & {
   clearProposalError?: () => void;
   selectLine: (lineId: number) => void;
   openDiscussion?: () => void;
+  onDraftNote?: (text: string) => void;
 };
 
 export function Matching({
-  request, line, region, awaitingInfo, conflict, clearPeriod, clearProposalError, selectLine, openDiscussion, userId, save,
+  request, line, region, awaitingInfo, conflict, clearPeriod, clearProposalError, selectLine, openDiscussion, onDraftNote, userId, save,
 }: Props) {
   const multiple = line.headcount !== 1;
   const complete = !line.missing_fields.length;
@@ -47,6 +48,7 @@ export function Matching({
   const [busy, setBusy] = useState(false);
   const [compared, setCompared] = useState(false);
   const [optError, setOptError] = useState("");
+  const [diagnoseTrigger, setDiagnoseTrigger] = useState<{ id: number; prompt: string } | null>(null);
   const saved = useApi<StaffingOptions | null>(userId, !complete || remote || manualOptions !== undefined ? null : base);
   const data = manualOptions === undefined ? saved.data : manualOptions;
   const failure = optError || saved.error;
@@ -127,6 +129,76 @@ export function Matching({
   const available = !!data?.options.length;
   // Changes to the need that Python found when nobody fits it as written.
   const alternatives = !remote && !awaitingInfo && data?.alternatives?.variants.length ? data.alternatives : undefined;
+  const bestOption = available ? data.options[0] : undefined;
+  const bestCoverage = bestOption?.coverage_pct ?? 0;
+  const hasConfirmed = request.lines.some((l) => l.assignments.some((a) => a.status === "confirmed"));
+  const canAskLead = request.status === "ready_to_staff" || request.status === "needs_info" || (request.status === "proposed" && !hasConfirmed);
+  const leadFirstName = request.account_lead.full_name.split(" ")[0];
+  const isHardNeed = !awaitingInfo && !waiting && (!!empty || !!alternatives || !!conflict || (available && bestCoverage < 100));
+
+  const explorerPanel = !awaitingInfo && (
+    <CopilotPanel<ExploreLineOut["suggested_levers"]>
+      key={line.line_id}
+      title="Explore trade-offs with Mistral"
+      subtitle="Simulate remote, date shifts, concessions, or near-miss profiles without changing bookings."
+      placeholder="Ask e.g. compare remote vs +2 weeks vs lowering a skill level…"
+      toolLabel="simulation"
+      loadingLabel="Running deterministic simulations with Mistral…"
+      tone={isHardNeed ? "accent" : "default"}
+      collapsible
+      defaultOpen={isHardNeed}
+      trigger={diagnoseTrigger}
+      suggestions={[
+        "Compare remote, a +2 week shift, and lowering a skill level",
+        "Who are the closest near-miss candidates and what blocks them?",
+        "What is the safest trade-off to propose to the account lead?",
+      ]}
+      ask={async (messages) => {
+        const res = await api<ExploreLineOut>(userId, `/lines/${line.line_id}/explore`, { messages });
+        return { answer: res.answer, tools_used: res.tools_used, ai: res.ai, extra: res.suggested_levers };
+      }}
+      renderActions={(turn) => {
+        const levers = turn.extra ?? [];
+        const canEnableRemote = levers.includes("enable_remote") && !remote && !line.remote_ok;
+        const canDraftForLead = canAskLead && !!onDraftNote;
+        const cleanSummary = turn.content.replaceAll("**", "").trim();
+        if (!canEnableRemote && !canDraftForLead && !(levers.includes("ask_lead") && openDiscussion)) return null;
+        return (
+          <div className="flex flex-wrap gap-2 pt-0.5">
+            {canDraftForLead && (
+              <button
+                type="button"
+                onClick={() => onDraftNote(
+                  `Hi ${leadFirstName}, regarding “${line.label}” (${period(line, true)}):\n\n${cleanSummary}\n\nWhich option should we align on with ${request.customer.name}?`,
+                )}
+                className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
+              >
+                <Spark size={11} /> Draft note for {leadFirstName}
+              </button>
+            )}
+            {canEnableRemote && (
+              <button
+                type="button"
+                onClick={() => handleRemoteToggle(true)}
+                className="btn btn-secondary min-h-0 px-3 py-1 text-xs"
+              >
+                Turn on “Include remote”
+              </button>
+            )}
+            {!canDraftForLead && levers.includes("ask_lead") && openDiscussion && (
+              <button
+                type="button"
+                onClick={openDiscussion}
+                className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
+              >
+                Open Discussion →
+              </button>
+            )}
+          </div>
+        );
+      }}
+    />
+  );
 
   return (
     <div className="surface space-y-5 p-5">
@@ -182,6 +254,36 @@ export function Matching({
             <p className="rounded-lg bg-needs-info-bg px-3.5 py-2 text-xs text-needs-info">
               Preview only while other details on this request are missing. You can select once the request is ready.
             </p>
+          )}
+
+          {/* Proactive AI Diagnosis Banner & Top Explorer when coverage is incomplete or blocked */}
+          {isHardNeed && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f0c7a8] bg-[#fffaf4] px-4 py-3">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink sm:text-sm">
+                    <span className="inline-flex items-center gap-1 text-action"><Spark size={12} /></span>
+                    {available && bestOption
+                      ? `Current constraints cap coverage at ${bestCoverage}% (${bestOption.short_days} FTE-days open)`
+                      : "No full-coverage team under current constraints"}
+                  </div>
+                  <p className="text-xs text-ink-soft">
+                    Before confirming an incomplete schedule, ask Mistral to compare remote work, date shifts, and skill concessions.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDiagnoseTrigger({
+                    id: Date.now(),
+                    prompt: "Compare remote, a +2 week shift, and lowering a skill level. What is the safest trade-off for this client?",
+                  })}
+                  className="btn btn-primary min-h-0 shrink-0 px-3.5 py-2 text-xs"
+                >
+                  <Spark size={12} /> Diagnose & compare trade-offs
+                </button>
+              </div>
+              {explorerPanel}
+            </div>
           )}
 
           {concession && (
@@ -297,55 +399,8 @@ export function Matching({
             </section>
           )}
 
-          {/* What-If Staffing Explorer (expanded by default on hard/partial/blocked needs, collapsed on clean 100% matches) */}
-          {!awaitingInfo && (
-            <CopilotPanel<ExploreLineOut["suggested_levers"]>
-              key={line.line_id}
-              title="Explore trade-offs with Mistral"
-              subtitle="Simulate remote, date shifts, concessions, or near-miss profiles without changing bookings."
-              placeholder="Ask e.g. compare remote vs +2 weeks vs lowering a skill level…"
-              toolLabel="simulation"
-              collapsible
-              defaultOpen={!!(empty || alternatives || conflict || (available && (data.options[0]?.short_days ?? 0) > 0))}
-              suggestions={[
-                "Compare remote, a +2 week shift, and lowering a skill level",
-                "Who are the closest near-miss candidates and what blocks them?",
-                "What is the safest trade-off to propose to the account lead?",
-              ]}
-              ask={async (messages) => {
-                const res = await api<ExploreLineOut>(userId, `/lines/${line.line_id}/explore`, { messages });
-                return { answer: res.answer, tools_used: res.tools_used, ai: res.ai, extra: res.suggested_levers };
-              }}
-              renderActions={(turn) => {
-                const levers = turn.extra ?? [];
-                const canEnableRemote = levers.includes("enable_remote") && !remote && !line.remote_ok;
-                const canAskLead = levers.includes("ask_lead") && !!openDiscussion;
-                if (!canEnableRemote && !canAskLead) return null;
-                return (
-                  <div className="flex flex-wrap gap-2 pt-0.5">
-                    {canEnableRemote && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoteToggle(true)}
-                        className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
-                      >
-                        Turn on “Include remote”
-                      </button>
-                    )}
-                    {canAskLead && (
-                      <button
-                        type="button"
-                        onClick={openDiscussion}
-                        className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
-                      >
-                        Open Discussion →
-                      </button>
-                    )}
-                  </div>
-                );
-              }}
-            />
-          )}
+          {/* Quiet bottom explorer when 100% coverage is already available */}
+          {!isHardNeed && explorerPanel}
 
           {/* Gentle Natural Flow Nudge to the Next Open Need (never forcefully teleports!) */}
           {nextNeed && (

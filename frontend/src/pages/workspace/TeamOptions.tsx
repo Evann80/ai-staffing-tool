@@ -167,7 +167,9 @@ export function TeamOptions(props: Props) {
       )}
 
       {data.options.map((team, index) => {
-        const isPick = !!data.ai && index === 0;
+        const isAiRanked = !!data.ai && index === 0;
+        const isPick = isAiRanked && data.options.length > 1 && team.coverage_pct >= 80;
+        const isWeakLocal = index === 0 && team.short_days > 0 && (data.options.length === 1 || team.coverage_pct < 80);
         const isStaged = matchesDraft(line, team);
         const isBooked = matchesConfirmed(line, team);
         const isExpanded = (current?.key ?? expandedKey) === team.key && expandedKey !== null;
@@ -201,9 +203,13 @@ export function TeamOptions(props: Props) {
                   }`}>
                     {team.coverage_pct}%
                   </span>
-                  {isPick && (
+                  {isPick ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-action-tint px-2.5 py-0.5 text-xs font-semibold text-action">
                       <Spark size={11} /> Mistral’s pick
+                    </span>
+                  ) : isWeakLocal && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#f2cc5a] bg-[#fffaeb] px-2.5 py-0.5 text-xs font-semibold text-needs-info">
+                      {data.options.length === 1 ? "Only local option" : "Incomplete coverage"}
                     </span>
                   )}
                   <span className="rounded-full border border-line-soft bg-page px-2.5 py-0.5 text-xs text-ink-soft">
@@ -326,7 +332,7 @@ export function TeamOptions(props: Props) {
                 </span>
                 <span className="inline-flex items-center gap-1 font-medium text-ink-soft">
                   <span className={`st-chevron ${isExpanded ? "is-open" : ""}`} aria-hidden="true">▸</span>
-                  {isExpanded ? "Hide rationale" : "Why this team?"}
+                  {isExpanded ? "Hide details" : isWeakLocal ? "Coverage gap & bios" : "Why this team?"}
                 </span>
               </div>
             </div>
@@ -340,7 +346,7 @@ export function TeamOptions(props: Props) {
                 <div className="mistral-rail my-0.5 shrink-0" aria-hidden="true" />
                 <div className="min-w-0 flex-1 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    {isPick && data.ai ? (
+                    {isAiRanked && data.ai ? (
                       <AiBadge ai={data.ai} />
                     ) : (
                       <span className="text-xs font-semibold text-ink">Schedule summary</span>
