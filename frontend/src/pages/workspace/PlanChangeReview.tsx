@@ -4,7 +4,7 @@ import { levels } from "../../layout/format";
 import { Avatar } from "../../layout/icons";
 import { useApi } from "../../layout/useApi";
 import type { CandidateList, Conflict, ConflictFixDraft, Event, FieldChange, RequestDetail, RequestLine } from "../../types";
-import { type Actions, day, Failure, period, primary, secondary, volume } from "./common";
+import { type Actions, AiBadge, day, Failure, period, primary, secondary, volume } from "./common";
 import { Person } from "./Person";
 import { awaitsRelease, axisTicks, hasDraft, mergeContiguous, needState } from "./plan";
 
@@ -97,6 +97,7 @@ function ConflictInlineResolver({
                 <span className="text-sm font-semibold">
                   {replacement.person.full_name} can cover {period(replacement, true)}
                 </span>
+                {data.ai && <AiBadge ai={data.ai} />}
               </div>
               <ul className="list-disc space-y-0.5 pl-4 text-xs text-ink-soft">
                 <li>
@@ -109,6 +110,15 @@ function ConflictInlineResolver({
                 </li>
               </ul>
               <p className="text-xs text-muted">{data.rationale}</p>
+              {data.evidence && data.evidence.length > 0 && (
+                <div className="mt-1.5 rounded-lg border border-line-soft bg-page px-3 py-2 text-xs text-ink-soft">
+                  {data.evidence.map((ev, i) => (
+                    <p key={i} className="italic">
+                      “{ev.quote}”
+                    </p>
+                  ))}
+                </div>
+              )}
             </>
           ) : (
             <div className="space-y-1">

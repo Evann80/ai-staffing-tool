@@ -5,6 +5,8 @@ from datetime import date
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 
 from app import access, concessions, db, decisions, flow, matching, requests_data, suggestions
+from app.ai.explore import explore_line
+from app.ai.questions import draft_question as word_question
 from app.api import schemas as s
 from app.api.identity import UserId
 
@@ -134,6 +136,42 @@ def send_concession(
         return concessions.send(conn, line_id, user_id, body)
 
 
+@router.post("/lines/{line_id}/explore")
+def explore_trade_offs(line_id: int, body: s.ExploreLineIn, user_id: UserId) -> s.ExploreLineOut:
+    """Compare ways to staff a hard line with read-only simulations chosen by Mistral.
+
+    The simulations run the staffing solver on a read-only snapshot with one constraint
+    relaxed: region, dates, one skill level or a shared seat. They are bound to this
+    line. Nothing is saved or reserved, and the levers returned only point to the
+    existing flows a manager approves.
+
+    Args:
+        line_id: Complete line the manager is trying to staff.
+        body: Short conversation held by the front end, ending with the question.
+        user_id: Staffing manager exploring the trade-offs.
+
+    Returns:
+        The answer, the simulations that ran and the levers they support.
+
+    Raises:
+        HTTPException: 403 for other roles, 404 for an unknown line, 409 if the line
+            is incomplete, 422 if it cannot be matched or the conversation is invalid,
+            503 without a Mistral key and 502 or 504 if the model fails.
+    """
+    with db.connect(snapshot=True) as conn:
+        access.require_role(conn, user_id, "staffing_manager")
+        row = conn.execute(
+            "SELECT request_id FROM request_lines WHERE line_id=%s", (line_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "Line not found.")
+        request = requests_data.detail(conn, row[0])
+        line = next(line for line in request.lines if line.line_id == line_id)
+        if line.missing_fields:
+            raise HTTPException(409, "Complete the request line before exploring trade-offs.")
+        return explore_line(conn, request, line, body)
+
+
 @router.post("/lines/{line_id}/unstage")
 def unstage_line(tasks: BackgroundTasks, line_id: int, user_id: UserId) -> s.RequestStatusChange:
     """Clear unconfirmed draft assignments on one need without touching confirmed bookings.
@@ -158,28 +196,26 @@ def unstage_line(tasks: BackgroundTasks, line_id: int, user_id: UserId) -> s.Req
 
 @router.post("/requests/{request_id}/question-draft")
 def draft_question(request_id: int, user_id: UserId) -> s.DraftText:
-    """Draft a clarification question from the missing fields on each line.
+    """Draft a question for the account lead from what is missing or blocking.
+
+    Code lists the missing fields of each line and, for a complete line, what blocks
+    staffing. Mistral words the question in English, whatever the language of the
+    request. Without a key, on a timeout or on an unusable answer, the deterministic
+    sentence is returned.
 
     Args:
         request_id: Request to check for missing information.
         user_id: Staffing manager preparing the question.
 
     Returns:
-        An unsent question, falling back to a general prompt if all lines are complete.
+        An unsent question. `ai` is null when the deterministic sentence was used.
 
     Raises:
         HTTPException: If the request is missing or the caller cannot review it.
     """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "staffing_manager")
-        lines = requests_data.detail(conn, request_id).lines
-        needs = [
-            f"{line.label} ({', '.join(line.missing_fields)})"
-            for line in lines
-            if line.missing_fields
-        ]
-        text = "Could you clarify " + (" and ".join(needs) or "the staffing constraints") + "?"
-        return s.DraftText(text=text, ai=None)
+        return word_question(conn, requests_data.detail(conn, request_id))
 
 
 @router.post("/requests/{request_id}/questions")

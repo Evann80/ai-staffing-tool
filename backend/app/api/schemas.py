@@ -642,6 +642,7 @@ class LineAnswerIn(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     region_code: str | None = None
+    remote_ok: bool = False
 
 
 class AnswerIn(BaseModel):
@@ -898,7 +899,12 @@ class ConflictFixDraft(BaseModel):
     proposal_id: int
     changes: list[ConflictFixChange]
     rationale: str
-    ai: AiMeta | None
+    ai: AiMeta | None = Field(
+        default=None, description="Set when Mistral chose between several eligible people."
+    )
+    evidence: list[Evidence] = Field(
+        default_factory=list, description="Profile excerpts behind that choice, checked by code."
+    )
 
 
 class ConflictReplaceIn(BaseModel):
@@ -983,6 +989,83 @@ class Kpis(BaseModel):
     people_staffed: PeopleStaffed
     value_per_fte: ValuePerFte
     unfilled_demand: UnfilledDemand
+
+
+# Assistants -----------------------------------------------------------------------------
+
+Lever = Literal["enable_remote", "shift_dates", "concession", "ask_lead"]
+
+
+class ChatMessage(BaseModel, str_strip_whitespace=True):
+    """One turn of a short conversation with an assistant. The front end holds the history."""
+
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class ToolUse(BaseModel):
+    """One read-only function Mistral called, with the arguments validated by code."""
+
+    name: str
+    arguments: dict[str, str | int | bool | None]
+
+
+class SuggestedPeriod(BaseModel):
+    """The single day and month an answer is about, when the dashboard shows another."""
+
+    as_of: date
+    month: date = Field(description="First day of the month.")
+
+
+class LeadershipAskIn(BaseModel):
+    """A question about the KPIs, with the period the dashboard currently shows."""
+
+    as_of: date
+    month: date = Field(description="Any date in the contract value month shown.")
+    messages: list[ChatMessage] = Field(
+        min_length=1,
+        max_length=50,
+        description="Oldest first, ending with the question (1,000 characters at most). "
+        "The server keeps the last six messages and 1,000 characters of each.",
+    )
+
+
+class LeadershipAskOut(BaseModel):
+    """An answer built only from aggregated KPI tools. No tool returns a person."""
+
+    answer: str
+    tools_used: list[ToolUse] = Field(description="Calls that ran, in order.")
+    suggested_period: SuggestedPeriod | None = Field(
+        default=None,
+        description="Computed by code from the tool arguments. Null when the answer covers "
+        "the period shown or several periods.",
+    )
+    ai: AiMeta
+
+
+class ExploreLineIn(BaseModel):
+    """A question about the trade-offs on one request line."""
+
+    messages: list[ChatMessage] = Field(
+        min_length=1,
+        max_length=50,
+        description="Oldest first, ending with the question (1,000 characters at most). "
+        "The server keeps the last six messages and 1,000 characters of each.",
+    )
+
+
+class ExploreLineOut(BaseModel):
+    """An answer built from read-only simulations on the line. Nothing is changed."""
+
+    answer: str
+    tools_used: list[ToolUse] = Field(description="Simulations that ran, in order.")
+    suggested_levers: list[Lever] = Field(
+        default_factory=list,
+        description="Shortcuts worth showing, computed by code from the simulations: a "
+        "lever is listed only when its simulation improves coverage. Never applied "
+        "automatically.",
+    )
+    ai: AiMeta
 
 
 # Audit ----------------------------------------------------------------------------------

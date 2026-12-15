@@ -28,6 +28,8 @@ def ts_type(field: dict) -> str:
         return " | ".join(json.dumps(value) for value in field["enum"])
     if field["type"] == "array":
         return f"Array<{ts_type(field['items'])}>"
+    if field["type"] == "object":
+        return f"Record<string, {ts_type(field['additionalProperties'])}>"
     return {
         "number": "number",
         "integer": "number",

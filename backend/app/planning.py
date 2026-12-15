@@ -1,18 +1,22 @@
 """Simulate changes on a line and replace only the bookings under review."""
 
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 from fastapi import HTTPException
 from psycopg import Connection
 
 from app import flow, matching
+from app.ai.fixes import FixAdvice
 from app.api import schemas as s
 from app.request_actions import validate_line
 from app.request_coverage import outdated_lines
 from app.requests_data import detail
 
 EDITABLE = {"start_date", "end_date", "fte", "headcount", "region_code", "remote_ok"}
+# Said by code whenever the person covering a gap already works next to it on the line.
+AVOIDS_HANDOVER = "Keeping the same person on adjacent dates avoids an extra handover."
 
 
 def manual_diff(request: s.RequestDetail, body: s.ManualPlanChange) -> list[s.FieldChange]:
@@ -317,16 +321,35 @@ def replace_conflict(
     return line.line_id, team, old.person, replacement, enable_remote
 
 
-def propose_fix(conn: Connection, request: s.RequestDetail) -> dict:
-    """Replace only the first conflicting period in the proposed schedule.
+@dataclass(frozen=True)
+class FixShortlist:
+    """The first conflict of a request and everyone who can cover it entirely.
+
+    Attributes:
+        gap: Conflict to cover.
+        line: Line whose proposed schedule has the conflict.
+        old: Conflicting proposed assignment.
+        ranked: Eligible people, best first. Someone on an adjacent booking comes
+            before a higher score.
+        adjacent: People already on the line within three days of the gap.
+    """
+
+    gap: s.Conflict
+    line: s.RequestLine
+    old: s.LineAssignment
+    ranked: list[s.Candidate]
+    adjacent: set[int]
+
+
+def fix_shortlist(conn: Connection, request: s.RequestDetail) -> FixShortlist:
+    """Find who can replace the conflicting person over the first conflicting period.
 
     Args:
         conn: Connection used to check qualifications and daily availability.
         request: Current request with its conflicts and proposed assignments.
 
     Returns:
-        The revised team for the affected line, the two changes and a rationale.
-        A person on an adjacent booking takes precedence over a higher score.
+        The conflict and the eligible people, ranked.
 
     Raises:
         HTTPException: 409 if there is no conflict or no one can cover the whole gap.
@@ -359,7 +382,26 @@ def propose_fix(conn: Connection, request: s.RequestDetail) -> dict:
         raise HTTPException(
             409, "No single replacement covers this gap. Compare full-line options."
         )
-    pick = max(eligible, key=lambda c: (c.person.person_id in adjacent, c.score))
+    # A stable sort keeps the first of several equal candidates in front, like max().
+    ranked = sorted(
+        eligible, key=lambda c: (c.person.person_id in adjacent, c.score), reverse=True
+    )
+    return FixShortlist(gap, line, old, ranked, adjacent)
+
+
+def _fix_payload(shortlist: FixShortlist, pick: s.Candidate, rationale: str) -> dict:
+    """Describe the fix that puts one eligible person on the conflicting period.
+
+    Args:
+        shortlist: Conflict and line the fix applies to.
+        pick: Eligible person chosen to cover the gap.
+        rationale: Reason shown to the manager.
+
+    Returns:
+        The revised team for the affected line, the two changes and the rationale.
+    """
+    gap, line, old = shortlist.gap, shortlist.line, shortlist.old
+    start, end = gap.start_date, gap.end_date
     replacement = s.PersonRef.model_validate(pick.person.model_dump())
     changes = [
         s.ConflictFixChange(
@@ -368,16 +410,72 @@ def propose_fix(conn: Connection, request: s.RequestDetail) -> dict:
         for action, aid, p in [("end", old.assignment_id, old.person), ("add", None, replacement)]
     ]
     team = _build_replacement_team(line, old, start, end, replacement)
-    reason = (
-        "Keeping the same person on adjacent dates avoids an extra handover."
-        if replacement.person_id in adjacent
-        else "The other assignments stay in place."
-    )
     return {
         "line_id": line.line_id,
         "conflict": gap.model_dump(mode="json"),
         "assignments": [a.model_dump(mode="json") for a in team],
         "changes": [c.model_dump(mode="json") for c in changes],
-        "rationale": f"{replacement.full_name} meets the skill requirements and has "
-        f"{old.fte:g} FTE available on every affected working day. {reason}",
+        "rationale": rationale,
     }
+
+
+def propose_fix(conn: Connection, request: s.RequestDetail) -> dict:
+    """Replace only the first conflicting period in the proposed schedule.
+
+    Args:
+        conn: Connection used to check qualifications and daily availability.
+        request: Current request with its conflicts and proposed assignments.
+
+    Returns:
+        The revised team for the affected line, the two changes and a rationale.
+        A person on an adjacent booking takes precedence over a higher score.
+
+    Raises:
+        HTTPException: 409 if there is no conflict or no one can cover the whole gap.
+    """
+    shortlist = fix_shortlist(conn, request)
+    pick = shortlist.ranked[0]
+    reason = (
+        AVOIDS_HANDOVER
+        if pick.person.person_id in shortlist.adjacent
+        else "The other assignments stay in place."
+    )
+    rationale = (
+        f"{pick.person.full_name} meets the skill requirements and has "
+        f"{shortlist.old.fte:g} FTE available on every affected working day. {reason}"
+    )
+    return _fix_payload(shortlist, pick, rationale)
+
+
+def advised_fix(conn: Connection, request: s.RequestDetail, advice: FixAdvice) -> dict | None:
+    """Build the fix around the person Mistral chose, after rechecking that choice.
+
+    The model was asked before the request was locked. Eligibility is computed again
+    here, so a pick that no longer covers the gap is simply dropped.
+
+    Args:
+        conn: Connection used to check qualifications and daily availability.
+        request: Current request with its conflicts and proposed assignments.
+        advice: Verified pick for a conflict of this request.
+
+    Returns:
+        The fix with the model's rationale, its checked excerpts and its attribution,
+        or None when the conflict changed or the person is no longer eligible. Code
+        adds that an adjacent person avoids a handover.
+
+    Raises:
+        HTTPException: 409 if there is no conflict or no one can cover the whole gap.
+    """
+    shortlist = fix_shortlist(conn, request)
+    if shortlist.gap.model_dump(mode="json") != advice.conflict:
+        return None
+    pick = next((c for c in shortlist.ranked if c.person.person_id == advice.person_id), None)
+    if pick is None:
+        return None
+    # Whether the pick avoids a handover is a fact about dates: code states it.
+    adjacent = advice.person_id in shortlist.adjacent
+    rationale = f"{advice.rationale} {AVOIDS_HANDOVER}" if adjacent else advice.rationale
+    payload = _fix_payload(shortlist, pick, rationale)
+    payload["ai"] = advice.ai.model_dump()
+    payload["evidence"] = [quote.model_dump() for quote in advice.evidence]
+    return payload

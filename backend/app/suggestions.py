@@ -11,6 +11,7 @@ from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from app import ai, concessions, db, flow, matching, planning, requests_data
+from app.ai.fixes import FixAdvice, choose_replacement
 from app.api import schemas as s
 
 logger = logging.getLogger(__name__)
@@ -68,12 +69,7 @@ def _alternatives(conn: Connection, request: s.RequestDetail, line_id: int, advi
     line = next(line for line in request.lines if line.line_id == line_id)
     found = concessions.find(conn, request, line)
     # What the account lead just declined is not recommended again.
-    declined = (
-        line.concession.variant_id
-        if line.concession and line.concession.status == "declined"
-        else None
-    )
-    undecided = [variant for variant in found.variants if variant.variant_id != declined]
+    undecided = concessions.undecided(line, found.variants)
     if advise and undecided:
         try:
             found.advice = ai.advise(conn, request, line, undecided)
@@ -144,7 +140,7 @@ def schedule(
 
 
 def _prepare(request_id: int, version: int, line_id: int | None, ids: list[int]) -> None:
-    """Fill a shared preview without holding a transaction during inference.
+    """Fill a shared preview without a lock or a write transaction during inference.
 
     Args:
         request_id: Committed request.
@@ -155,7 +151,8 @@ def _prepare(request_id: int, version: int, line_id: int | None, ids: list[int])
     try:
         with db.connect() as conn:
             if line_id is None:
-                _prepare_fix(conn, request_id, version, ids)
+                # Mistral is asked first, so the request is never locked during inference.
+                _prepare_fix(conn, request_id, version, ids, _fix_advice(request_id, version))
                 return
 
             # Team recommendations can wait on a model. Keep those outside a transaction.
@@ -184,7 +181,56 @@ def _prepare(request_id: int, version: int, line_id: int | None, ids: list[int])
             logger.exception("Could not save suggestions for request %s", request_id)
 
 
-def _prepare_fix(conn: Connection, request_id: int, version: int, ids: list[int]) -> None:
+def _fix_advice(request_id: int, version: int | None) -> FixAdvice | None:
+    """Ask Mistral to choose between eligible replacements, before any lock is taken.
+
+    Auditing a model call inserts a row that references the request, which would wait
+    on the request lock. The model therefore reads its own snapshot here, and the
+    deterministic search rechecks its pick later, under the lock.
+
+    Args:
+        request_id: Request whose first conflict needs cover.
+        version: Event that scheduled the search, or None to accept the current one.
+
+    Returns:
+        A verified pick, or None when the request moved on, nobody or only one person
+        can cover the gap, or the model is unavailable or wrong.
+    """
+    try:
+        with fix_snapshot() as conn:
+            if version is not None and flow.version(conn, request_id) != version:
+                return None
+            request = requests_data.detail(conn, request_id)
+            shortlist = planning.fix_shortlist(conn, request)
+            return choose_replacement(
+                conn, request, shortlist.line, shortlist.gap, shortlist.ranked, shortlist.adjacent
+            )
+    except HTTPException:
+        return None
+
+
+def _search_fix(conn: Connection, request: s.RequestDetail, advice: FixAdvice | None) -> dict:
+    """Build the fix, preferring Mistral's pick when it is still eligible.
+
+    Args:
+        conn: Connection for the deterministic search.
+        request: Current request with its conflicts.
+        advice: Verified pick made before the lock, if any.
+
+    Returns:
+        The fix around the advised person, otherwise the deterministic one.
+
+    Raises:
+        HTTPException: 409 if there is no conflict or no one can cover the whole gap.
+    """
+    return (advice and planning.advised_fix(conn, request, advice)) or planning.propose_fix(
+        conn, request
+    )
+
+
+def _prepare_fix(
+    conn: Connection, request_id: int, version: int, ids: list[int], advice: FixAdvice | None
+) -> None:
     """Hold the same request lock as manual retries through search and publication.
 
     Args:
@@ -192,6 +238,7 @@ def _prepare_fix(conn: Connection, request_id: int, version: int, ids: list[int]
         request_id: Request whose first conflict needs cover.
         version: Event that scheduled this search.
         ids: Original pending previews, which may have expired or been replaced.
+        advice: Mistral's verified pick, made before this lock, if any.
     """
     flow.lock_request(conn, request_id)
     if flow.version(conn, request_id) != version:
@@ -207,7 +254,7 @@ def _prepare_fix(conn: Connection, request_id: int, version: int, ids: list[int]
 
     request = requests_data.detail(conn, request_id)
     try:
-        payload = planning.propose_fix(conn, request) if request.conflicts else {"issue": "stale"}
+        payload = _search_fix(conn, request, advice) if request.conflicts else {"issue": "stale"}
     except HTTPException as exc:
         if exc.status_code != 409:
             raise
@@ -396,7 +443,7 @@ def latest_fix(conn: Connection, request_id: int, user_id: int) -> FixPreview:
         return payload["issue"]
     if not fix_is_current(conn, request_id, payload):
         return "stale"
-    return s.ConflictFixDraft(proposal_id=pid, ai=None, **payload)
+    return s.ConflictFixDraft(proposal_id=pid, **payload)
 
 
 def retry_fix(conn: Connection, request_id: int, user_id: int) -> s.ConflictFixDraft:
@@ -413,6 +460,12 @@ def retry_fix(conn: Connection, request_id: int, user_id: int) -> s.ConflictFixD
     Raises:
         HTTPException: If a search is pending or the conflict cannot be covered.
     """
+    # Ask Mistral only when no fix is waiting or being prepared, and before locking
+    # the request.
+    with fix_snapshot() as peek:
+        seen = latest_fix(peek, request_id, user_id)
+    settled = isinstance(seen, s.ConflictFixDraft) or seen == "generating"
+    advice = None if settled else _fix_advice(request_id, None)
     # A queued retry would repeat the search if the first manager found no cover.
     flow.lock_request(conn, request_id, wait=False)
     with fix_snapshot() as snapshot:
@@ -434,7 +487,7 @@ def retry_fix(conn: Connection, request_id: int, user_id: int) -> s.ConflictFixD
         if other and fix_is_current(snapshot, request_id, other[0]):
             payload = other[0]
         else:
-            payload = planning.propose_fix(snapshot, requests_data.detail(snapshot, request_id))
+            payload = _search_fix(snapshot, requests_data.detail(snapshot, request_id), advice)
             if not fix_is_current(snapshot, request_id, payload):
                 raise HTTPException(409, "Availability changed. Review the current conflict.")
 
@@ -444,4 +497,4 @@ def retry_fix(conn: Connection, request_id: int, user_id: int) -> s.ConflictFixD
         (request_id, user_id),
     )
     pid = flow.save(conn, request_id, user_id, "fix", payload, version)
-    return s.ConflictFixDraft(proposal_id=pid, ai=None, **payload)
+    return s.ConflictFixDraft(proposal_id=pid, **payload)

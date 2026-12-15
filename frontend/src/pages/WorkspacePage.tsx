@@ -26,6 +26,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const [selected, setSelected] = useState<WorkspaceStep>();
   const [replaceLineId, setReplaceLineId] = useState<number | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
+  const [summaryTab, setSummaryTab] = useState<"plan" | "discussion">();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ message: string; optionLine?: number }>();
   const [notice, setNotice] = useState("");
@@ -183,6 +184,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
                   conflict={conflict}
                   clearPeriod={() => setConflict(null)}
                   selectLine={(lineId) => select(lineId)}
+                  openDiscussion={() => setSummaryTab("discussion")}
                 />
               )}
             </>
@@ -197,6 +199,8 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
           step={step}
           select={select}
           save={save}
+          tab={summaryTab ?? (request.status === "needs_info" ? "discussion" : "plan")}
+          onTabChange={setSummaryTab}
         />
       </div>
     </fieldset>

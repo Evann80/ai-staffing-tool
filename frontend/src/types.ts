@@ -79,6 +79,11 @@ export type CandidateList = {
   candidates: Array<Candidate>;
 };
 
+export type ChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+};
+
 export type ConcessionAdvice = {
   key: string | null;
   evidence: Array<Evidence>;
@@ -142,7 +147,8 @@ export type ConflictFixDraft = {
   proposal_id: number;
   changes: Array<ConflictFixChange>;
   rationale: string;
-  ai: AiMeta | null;
+  ai?: AiMeta | null;
+  evidence?: Array<Evidence>;
 };
 
 export type ConflictReplaceIn = {
@@ -236,6 +242,17 @@ export type Evidence = {
   quote: string;
 };
 
+export type ExploreLineIn = {
+  messages: Array<ChatMessage>;
+};
+
+export type ExploreLineOut = {
+  answer: string;
+  tools_used: Array<ToolUse>;
+  suggested_levers?: Array<"enable_remote" | "shift_dates" | "concession" | "ask_lead">;
+  ai: AiMeta;
+};
+
 export type FieldChange = {
   line_id: number | null;
   line_label: string | null;
@@ -258,6 +275,19 @@ export type LastEvent = {
   at: string;
 };
 
+export type LeadershipAskIn = {
+  as_of: string;
+  month: string;
+  messages: Array<ChatMessage>;
+};
+
+export type LeadershipAskOut = {
+  answer: string;
+  tools_used: Array<ToolUse>;
+  suggested_period?: SuggestedPeriod | null;
+  ai: AiMeta;
+};
+
 export type LineAnswerIn = {
   line_id: number;
   skills?: Array<LineSkillIn>;
@@ -266,6 +296,7 @@ export type LineAnswerIn = {
   start_date?: string | null;
   end_date?: string | null;
   region_code?: string | null;
+  remote_ok?: boolean;
 };
 
 export type LineAssignment = {
@@ -644,8 +675,18 @@ export type StatusStep = {
   at: string;
 };
 
+export type SuggestedPeriod = {
+  as_of: string;
+  month: string;
+};
+
 export type TextIn = {
   text: string;
+};
+
+export type ToolUse = {
+  name: string;
+  arguments: Record<string, string | number | boolean | null>;
 };
 
 export type UncoveredPeriod = {

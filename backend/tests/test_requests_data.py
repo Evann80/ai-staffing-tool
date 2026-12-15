@@ -253,6 +253,40 @@ def test_one_answer_updates_two_lines_and_records_one_diff(
     assert client.post(f"{url}/answers", headers=CLAIRE, json=answer).status_code == 409
 
 
+def test_an_answer_can_allow_remote_work_on_a_complete_need(
+    conn: Connection, client: TestClient, delivery: dict
+) -> None:
+    delivery["lines"][0]["remote_ok"] = False
+    rid = client.post("/requests", headers=CLAIRE, json=delivery).json()["request_id"]
+    waiting = "UPDATE staffing_requests SET status='needs_info' WHERE request_id=%s"
+    conn.execute(waiting, (rid,))
+    flow.record(conn, rid, 1, "question_asked", "Asked a question", text="Can it be remote?")
+    line = detail(conn, rid).lines[0]
+    path = f"/requests/{rid}/answers"
+
+    # A null is refused: the flag is either sent or left out.
+    unknown = {"lines": [{"line_id": line.line_id, "remote_ok": None}]}
+    assert client.post(path, headers=CLAIRE, json=unknown).status_code == 422
+    assert detail(conn, rid).pending_question is not None
+
+    allowed = {"lines": [{"line_id": line.line_id, "remote_ok": True}]}
+    response = client.post(path, headers=CLAIRE, json=allowed)
+    assert response.json()["status"] == "ready_to_staff"
+    saved = detail(conn, rid)
+    assert saved.lines[0].remote_ok is True
+    assert (saved.lines[0].headcount, saved.lines[0].region_code) == (2, line.region_code)
+    # The history writes the flag as the request page reads it.
+    assert [(d.field, d.before, d.after) for d in saved.events[-1].diff] == [
+        ("remote_ok", "false", "true")
+    ]
+
+    # A later answer that leaves the flag out keeps it, whatever the schema default is.
+    conn.execute(waiting, (rid,))
+    client.post(path, headers=CLAIRE, json={"lines": [{"line_id": line.line_id, "headcount": 3}]})
+    later = detail(conn, rid).lines[0]
+    assert (later.headcount, later.remote_ok) == (3, True)
+
+
 @pytest.mark.parametrize("complete", [True, False])
 def test_message_only_answer_closes_question_without_editing_fields(
     conn: Connection, client: TestClient, delivery: dict, complete: bool

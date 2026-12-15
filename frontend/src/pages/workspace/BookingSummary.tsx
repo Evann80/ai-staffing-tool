@@ -9,10 +9,14 @@ type Props = Actions & {
   request: RequestDetail;
   step: WorkspaceStep | null;
   select: (step: WorkspaceStep) => void;
+  tab?: "plan" | "discussion";
+  onTabChange?: (tab: "plan" | "discussion") => void;
 };
 
-export function BookingSummary({ request, step, select, userId, save }: Props) {
-  const [tab, setTab] = useState<"plan" | "discussion">(request.status === "needs_info" ? "discussion" : "plan");
+export function BookingSummary({ request, step, select, userId, save, tab: controlledTab, onTabChange }: Props) {
+  const [localTab, setLocalTab] = useState<"plan" | "discussion">(request.status === "needs_info" ? "discussion" : "plan");
+  const tab = controlledTab ?? localTab;
+  const setTab = onTabChange ?? setLocalTab;
 
   const demand = request.staffing.demand_fte_days;
   const projection = request.confirmation_coverage;
