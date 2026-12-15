@@ -95,6 +95,11 @@ function ReplyModal({
             ? `Mistral detected the following request ${changes.length === 1 ? "update" : "updates"} in your message. Confirm to update the request details before notifying Staffing.`
             : "This message leaves the request details unchanged. If it is your answer, the request goes back to Staffing as it stands. If you need more time, keep the question open."}
         </p>
+        {!changes.length && !draft.ai && (
+          <p className="rounded-xl bg-needs-info-bg px-4 py-2.5 text-xs leading-relaxed text-needs-info sm:text-sm">
+            Mistral could not read your message. To change the request, cancel and use Update details.
+          </p>
+        )}
 
         <div className="divide-y divide-line-soft rounded-xl border border-line bg-page px-4 py-1 text-xs sm:text-sm">
           {!changes.length && <p dir="auto" className="whitespace-pre-line py-2.5">“{note}”</p>}
@@ -223,12 +228,12 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
   }
 
   /** Send a message that changes no field. Closing the question sends the request back to Staffing: the lead confirms it. */
-  function sendMessage(text: string, keepOpen: boolean) {
+  function sendMessage(text: string, keepOpen: boolean, ai: AnswerDraft["ai"]) {
     if (keepOpen || incomplete) {
       setPendingDraft(null);
       onSend({ lines: [], note: text, keep_open: keepOpen });
     } else {
-      setPendingDraft({ draft: {}, note: text });
+      setPendingDraft({ draft: { ai }, note: text });
     }
   }
 
@@ -251,7 +256,7 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
       setChecking(false);
     }
     if (draft.diff?.length) setPendingDraft({ draft, note: reply });
-    else sendMessage(reply, draft.keep_open ?? false);
+    else sendMessage(reply, draft.keep_open ?? false, draft.ai);
   }
 
   const composer = (
@@ -302,7 +307,7 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
           onTextOnly={() => {
             const { draft, note: text } = pendingDraft;
             // Without updates on screen, this button is "Keep question open".
-            sendMessage(text, draft.diff?.length ? draft.keep_open ?? false : true);
+            sendMessage(text, draft.diff?.length ? draft.keep_open ?? false : true, draft.ai);
           }}
           onApply={() => {
             const payload: AnswerIn = { lines: pickDiffLines(pendingDraft.draft), note: pendingDraft.note };
