@@ -1401,6 +1401,56 @@ def test_answer_draft_detects_remote_and_stays_empty_for_conversational_reply(co
     assert fallback.ai is None and fallback.diff == [] and fallback.lines == []
 
 
+def test_analyze_accepts_source_quote_when_model_flattens_newlines(conn, post, missing_fields):
+    missing_fields.return_value = []
+    conn.execute.side_effect = [[*REGIONS, ("DACH", "DACH")], SKILLS]
+    multiline = (
+        "I need two full-time people in Germany (on-site) for semantic search.\n"
+        "Very good knowledge in time series analysis needed. From 1st feb 2027 to 12 march 2027"
+    )
+    flattened = multiline.replace("\n", " ")
+    post.return_value = reply(
+        {
+            "title": "Semantic search",
+            "lines": [
+                need(
+                    label="Semantic search",
+                    headcount=2,
+                    region_code="DACH",
+                    remote_ok=False,
+                    location_quote="in Germany (on-site)",
+                    source_quote=flattened,
+                    effort={"amount": None, "unit": "full_time", "quote": "full-time"},
+                    start_date={
+                        "quote": "1st feb 2027",
+                        "month": 2,
+                        "day_quote": "1st",
+                        "day": 1,
+                        "year": 2027,
+                        "year_quote": "2027",
+                    },
+                    end_date={
+                        "quote": "12 march 2027",
+                        "month": 3,
+                        "day_quote": "12",
+                        "day": 12,
+                        "year": 2027,
+                        "year_quote": "2027",
+                    },
+                    skills=[skill(19, "time series analysis")],
+                )
+            ],
+        }
+    )
+    body = s.AnalyzeIn(customer_id=1, contract_id=1, engagement_type="delivery", raw_text=multiline)
+    result = ai.analyze(conn, body, TODAY)
+    assert len(result.lines) == 1
+    assert (result.lines[0].start_date, result.lines[0].end_date) == (
+        date(2027, 2, 1),
+        date(2027, 3, 12),
+    )
+
+
 def test_sdk_sends_one_bounded_chat_request(conn, post, detail, audit):
     post.return_value = reply({"edits": [edit(dates=move(DELAY), source_quote="two weeks")]})
     ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)

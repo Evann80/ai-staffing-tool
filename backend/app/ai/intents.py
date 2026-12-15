@@ -19,26 +19,48 @@ NUMERIC_DATE = re.compile(r"(?<!\d)(\d{1,4})\s*[-./]\s*(\d{1,2})(?:\s*[-./]\s*(\
 YEAR_OFFSETS = {"previous": -1, "current": 0, "next": 1}
 
 
+def match_quote(quote: str | None, source: str) -> str | None:
+    """Match verbatim evidence in `source`, tolerating whitespace differences like newlines.
+
+    Args:
+        quote: Excerpt returned by the model.
+        source: Original user message.
+
+    Returns:
+        The exact matching slice from `source`, or None if any non-whitespace character differs.
+    """
+    if not quote or not quote.strip():
+        return None
+    if quote in source:
+        return quote
+    parts = [re.escape(part) for part in quote.split()]
+    if not parts:
+        return None
+    found = re.search(r"\s+".join(parts), source)
+    return found[0] if found else None
+
+
 def quoted(quote: str | None, source: str) -> bool:
-    """Check verbatim evidence without translating or normalizing the source."""
-    return bool(quote and quote.strip() and quote in source)
+    """Check verbatim evidence without translating or altering non-whitespace characters."""
+    return match_quote(quote, source) is not None
 
 
 def quoted_value(quote: str, source: str, *, calendar: bool = False) -> bool:
     """Keep the original numeric boundaries, e.g. no '5%' cut out of '35%'."""
-    if not quoted(quote, source):
+    matched = match_quote(quote, source)
+    if not matched:
         return False
     left = right = ""
-    if quote[0].isdecimal():
+    if matched[0].isdecimal():
         # A dash can join two calendar dates. It must not split a range of quantities.
         left = r"(?<!\d)(?<!\d[.,٫/])"
         if not calendar:
             left += r"(?<!\d[–—-])"
-    elif re.match(r"[.,٫]\d", quote):
+    elif re.match(r"[.,٫]\d", matched):
         left = r"(?<!\d)"
-    if quote[-1].isdecimal():
+    if matched[-1].isdecimal():
         right = r"(?!\d|[.,٫/]\d)"
-    return re.search(left + re.escape(quote) + right, source) is not None
+    return re.search(left + re.escape(matched) + right, source) is not None
 
 
 def _quantities(quote: str) -> list[Decimal]:
@@ -71,9 +93,10 @@ def with_trailing_year(quote: str, source: str, *, last: bool = False) -> str:
     Returns:
         The original excerpt extended only by an adjacent four-digit year.
     """
-    after = source.rpartition(quote)[2] if last else source.partition(quote)[2]
+    matched = match_quote(quote, source) or quote
+    after = source.rpartition(matched)[2] if last else source.partition(matched)[2]
     suffix = re.match(r",?\s+\d{4}(?!\d)", after)
-    return quote + suffix[0] if suffix else quote
+    return matched + suffix[0] if suffix else matched
 
 
 def _share(amount: Decimal, capacity: int) -> float | None:

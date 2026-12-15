@@ -181,7 +181,9 @@ def _draft(
     for match in need.skills:
         skill = skills[match.skill_id]
         # A broader quote cannot override a phrase borrowed from another phase.
-        if quoted(match.matched_from, raw_text) and match.matched_from not in need.source_quote:
+        if quoted(match.matched_from, raw_text) and not quoted(
+            match.matched_from, need.source_quote
+        ):
             continue
         # A broader fallback clause may describe only the country of the project.
         if skill.category == "language":
