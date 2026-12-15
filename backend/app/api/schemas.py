@@ -638,7 +638,6 @@ class LineAnswerIn(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     region_code: str | None = None
-    # A manager's question may ask to open the need to other regions.
     remote_ok: bool = False
 
 
