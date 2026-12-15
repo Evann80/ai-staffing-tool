@@ -61,6 +61,7 @@ def test_headcount_snapshot_reads_the_people_staffed_view(conn, ref):
     assert (report["contracts"], report["presales_people"]) == (contracts, presales)
     assert report["fte"] == round(float(fte), 2)
     assert report["allocation_pct"] == round(100 * people / total, 1)
+    assert report["people_not_staffed"] == total - people
     # Each person is based in one region, so the regional snapshots add up to the view.
     regional = [
         headcount_snapshot(conn, ref, Snapshot(as_of=TODAY, region_code=code))
@@ -95,12 +96,21 @@ def test_utilization_by_region_counts_people_where_they_are_based(conn, ref):
                GROUP BY region_code"""
         )
     )
-    regions = utilization_by_region(conn, ref, Day(as_of=TODAY))["regions"]
+    report = utilization_by_region(conn, ref, Day(as_of=TODAY))
+    regions = report["regions"]
     assert len(regions) == 5
+    people, total = sum(staffed.values()), sum(based.values())
+    assert report["all_regions"] == {
+        "people_staffed": people,
+        "total_people": total,
+        "people_not_staffed": total - people,
+        "allocation_pct": round(100 * people / total, 1),
+    }
     for region in regions:
         code = region["region_code"]
         assert region["people_staffed"] == staffed.get(code, 0)
         assert region["total_people"] == based[code]
+        assert region["people_not_staffed"] == based[code] - staffed.get(code, 0)
         assert region["allocation_pct"] == round(100 * staffed.get(code, 0) / based[code], 1)
     shares = [region["allocation_pct"] for region in regions]
     assert shares == sorted(shares, reverse=True)
@@ -244,6 +254,36 @@ def test_monthly_trend_repeats_the_monthly_tools_for_at_most_six_months(conn, re
     assert dach["months"][0]["avg_fte"] == round(
         float(kpis.value_per_fte(conn, JANUARY, "DACH").avg_fte), 2
     )
+
+
+def test_value_per_weekday_sets_the_calendar_apart_from_the_staffing(conn, ref):
+    # One contract of EUR 440,000 over the 44 weekdays of December and January, with one
+    # person at half time throughout: only the number of weekdays changes between months.
+    conn.execute("TRUNCATE contracts, staffing_requests CASCADE")
+    conn.execute("""
+        INSERT INTO contracts (contract_id,customer_id,name,value_eur,start_date,end_date)
+        VALUES (1,1,'Steady',440000,'2026-12-01','2027-01-31');
+        INSERT INTO staffing_requests
+            (request_id,customer_id,contract_id,engagement_type,requested_by,title,raw_text,status)
+        VALUES (1,1,1,'delivery',3,'Steady','Steady','confirmed');
+        INSERT INTO request_lines
+            (line_id,request_id,label,headcount,fte,start_date,end_date,region_code)
+        VALUES (1,1,'Half time',1,0.5,'2026-12-01','2027-01-31','FR');
+        INSERT INTO assignments (line_id,person_id,fte,start_date,end_date,status)
+        VALUES (1,1,0.5,'2026-12-01','2027-01-31','confirmed')
+    """)
+    trend = monthly_trend(conn, ref, Trend(start_month=DECEMBER, end_month=date(2027, 2, 1)))
+    figures = [
+        (row["weekdays"], row["avg_fte"], row["eur_per_fte"], row["eur_per_fte_per_weekday"])
+        for row in trend["months"]
+    ]
+    assert figures == [
+        (23, 0.5, 460_000, 20_000),  # 23 of 44 weekdays: EUR 230,000 for half a person
+        (21, 0.5, 420_000, 20_000),
+        (20, 0.0, None, None),  # The contract is over: there is no ratio to report.
+    ]
+    december = contract_value_metrics(conn, ref, Month(month=DECEMBER))
+    assert (december["weekdays"], december["eur_per_fte_per_weekday"]) == (23, 20_000)
 
 
 @pytest.mark.parametrize(

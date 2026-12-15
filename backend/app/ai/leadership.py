@@ -25,10 +25,11 @@ You answer questions about aggregated staffing KPIs, in French or in English.
 
 What the figures mean:
 - People staffed: distinct people with a confirmed assignment on a customer contract
-  on one day. allocation_pct is their share of all people. Pre-sales work has no
-  contract and is counted apart.
+  on one day. allocation_pct is their share of all people, people_not_staffed is the
+  number of others. Pre-sales work has no contract and is counted apart.
 - Contract value per staffed FTE: the value of the running contracts, prorated to one
-  month, divided by the average FTE confirmed on them in that month.
+  month, divided by the average FTE confirmed on them in that month. Contracts with
+  nobody staffed are left out of the ratio, so they never explain its changes.
 - Unfilled demand: FTE asked for in a month that no confirmed assignment covers.
 
 Context gives the day ("as_of"), the contract value month ("value_month") and the
@@ -51,6 +52,22 @@ Unfilled demand by customer or by skill lists the ten largest entries. A name mi
 from them may be outside the top ten or unknown: say that you cannot give its figure,
 never that it is zero. Lines without dates or volume cannot be placed in a month: their
 count covers all months and all regions, so never add it up or attach it to a region.
+
+A month with fewer weekdays carries less contract value. Whenever you give the contract
+value per FTE of several months, use get_monthly_trend and also give the weekdays and
+eur_per_fte_per_weekday of each month. When the value per weekday barely moves, say that
+the calendar explains the change. Both are ratios: never give one as a total contract
+value.
+
+When the question is whether to hire or recruit, call get_unfilled_demand, by skill if it
+is about profiles, and get_utilization_by_region. Give the unfilled demand beside
+people_not_staffed, for the same regions. Then always add that some of these people may be
+on leave, on pre-sales work or without the required skills, so these figures alone do not
+settle the question. Never answer yes or no and never recommend hiring.
+
+The tools count people, FTE and contracts, not requests. When the question is how many
+requests are open, waiting or late, say that this view does not count requests. Never give
+an FTE figure as a number of requests.
 
 The tools only return aggregates by region, customer, contract, skill or month. This
 view never identifies staff. When the question is about a named or individual person,
@@ -136,6 +153,23 @@ def _share(part: int, whole: int) -> float:
     return round(100 * part / whole, 1) if whole else 0.0
 
 
+def _headcount(people: int, total: int) -> dict:
+    """Compare the people staffed with everyone, so that the model subtracts nothing.
+
+    Args:
+        people: People staffed on a customer contract.
+        total: All the people of the same scope.
+
+    Returns:
+        The total, the number of people not staffed and the share staffed.
+    """
+    return {
+        "total_people": total,
+        "people_not_staffed": total - people,
+        "allocation_pct": _share(people, total),
+    }
+
+
 def _day(ref: Reference, day: date) -> date:
     """Refuse a day outside the staffing calendar.
 
@@ -190,6 +224,25 @@ def _region(ref: Reference, code: str | None) -> str | None:
     return code
 
 
+def _value_figures(conn: Connection, value: s.ValuePerFte) -> dict:
+    """Report a month's value per FTE, also per weekday to set the calendar effect apart.
+
+    Args:
+        conn: Read-only connection.
+        value: Contract value and average FTE of the month.
+
+    Returns:
+        The average FTE, the weekdays and both ratios, which are None without staffing.
+    """
+    days, ratio = kpis.weekdays(conn, value.month), value.eur_per_fte
+    return {
+        "avg_fte": _fte(value.avg_fte),
+        "weekdays": days,
+        "eur_per_fte": None if ratio is None else round(ratio),
+        "eur_per_fte_per_weekday": None if ratio is None else round(ratio / days),
+    }
+
+
 def headcount_snapshot(conn: Connection, ref: Reference, args: Snapshot) -> dict:
     """Report the people staffed on customer contracts on one day.
 
@@ -213,8 +266,7 @@ def headcount_snapshot(conn: Connection, ref: Reference, args: Snapshot) -> dict
         "as_of": day.isoformat(),
         "region": ref.regions[code] if code else "All regions",
         "people": row["people"],
-        "total_people": row["total_people"],
-        "allocation_pct": _share(row["people"], row["total_people"]),
+        **_headcount(row["people"], row["total_people"]),
         "fte": _fte(row["fte"]),
         "contracts": row["contracts"],
         "presales_people": row["presales_people"],
@@ -231,25 +283,30 @@ def utilization_by_region(conn: Connection, ref: Reference, args: Day) -> dict:
         args: Day to report on.
 
     Returns:
-        One entry per region, the highest share first.
+        The figures for all regions, then one entry per region, the highest share first.
 
     Raises:
         ToolError: If the day is outside the calendar.
     """
     day = _day(ref, args.as_of)
+    rows = kpis.staffed_by_region(conn, day)
     regions = [
         {
             "region_code": row["region_code"],
             "name": row["name"],
             "people_staffed": row["people"],
-            "total_people": row["total_people"],
-            "allocation_pct": _share(row["people"], row["total_people"]),
+            **_headcount(row["people"], row["total_people"]),
             "fte": _fte(row["fte"]),
         }
-        for row in kpis.staffed_by_region(conn, day)
+        for row in rows
     ]
     regions.sort(key=lambda region: (-region["allocation_pct"], region["name"]))
-    return {"as_of": day.isoformat(), "regions": regions}
+    people, total = sum(row["people"] for row in rows), sum(row["total_people"] for row in rows)
+    return {
+        "as_of": day.isoformat(),
+        "all_regions": {"people_staffed": people, **_headcount(people, total)},
+        "regions": regions,
+    }
 
 
 def contract_value_metrics(conn: Connection, ref: Reference, args: Month) -> dict:
@@ -273,8 +330,7 @@ def contract_value_metrics(conn: Connection, ref: Reference, args: Month) -> dic
         "month": month.isoformat(),
         "label": f"{month:%B %Y}",
         "month_value_eur": round(value.value_eur_in_month),
-        "avg_fte": _fte(value.avg_fte),
-        "eur_per_fte": None if value.eur_per_fte is None else round(value.eur_per_fte),
+        **_value_figures(conn, value),
         "unstaffed_contracts_count": len(unstaffed),
         "unstaffed_contracts": [
             {
@@ -357,8 +413,7 @@ def monthly_trend(conn: Connection, ref: Reference, args: Trend) -> dict:
         row = {
             "month": month.isoformat(),
             "label": f"{month:%B %Y}",
-            "eur_per_fte": None if value.eur_per_fte is None else round(value.eur_per_fte),
-            "avg_fte": _fte(value.avg_fte),
+            **_value_figures(conn, value),
             "unfilled_fte": _fte(
                 sum(region.fte for region in report.by_region if code in (None, region.region_code))
             ),
@@ -391,7 +446,7 @@ def tools(conn: Connection, ref: Reference) -> list[Tool]:
         Tool(
             "get_utilization_by_region",
             "Share of people staffed on customer contracts on one day, for each of the "
-            "regions, the most utilized first.",
+            "regions, the most utilized first, and for all regions together.",
             Day,
             lambda args: utilization_by_region(conn, ref, args),
         ),
@@ -413,8 +468,9 @@ def tools(conn: Connection, ref: Reference) -> list[Tool]:
         ),
         Tool(
             "get_monthly_trend",
-            "Contract value per staffed FTE, average FTE and unfilled demand for each "
-            f"month of a range of at most {MAX_TREND_MONTHS} months. Optionally for one region.",
+            "Contract value per staffed FTE, over the month and per weekday, with the "
+            "number of weekdays, the average FTE and the unfilled demand, for each month of "
+            f"a range of at most {MAX_TREND_MONTHS} months. Optionally for one region.",
             Trend,
             lambda args: monthly_trend(conn, ref, args),
         ),
