@@ -504,8 +504,8 @@ class DateChange(Output):
     action: Literal["move_keep_duration", "finish_keep_duration", "start_keep_end", "end_only"] = (
         Field(
             description="Moving a phase to a date sets its start (move_keep_duration). "
-            "Only an explicit finish sets its end (finish_keep_duration if length is fixed, "
-            "end_only if start is fixed)."
+            "A new finish or deadline sets its end and leaves its start (end_only), unless "
+            "the text also asks to keep the length (finish_keep_duration)."
         )
     )
     target: ChangeTarget

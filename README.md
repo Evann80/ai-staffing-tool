@@ -95,7 +95,7 @@ This walkthrough follows one request through the three roles. It also works with
 
    > Two full-time people in France for time series analysis from March 1 to April 30, plus one person part time in France for scoping before delivery.
 
-2. Review the extracted lines. Use **Forecasting** for delivery and **Use-case discovery** for scoping, both at **advanced** level (2 of 3). Keep both in France. Choose **Submit with missing details**. As **Sofia**, find the request under **Needs info**. Delivery teams can already be compared. Scoping has no preview yet. Use **Ask a question** to request the missing details. As **Claire**, choose **Update details**, set scoping to 0.4 FTE from 1 to 26 February 2027 and send the reply. A notice says that this work starts before the contract.
+2. Review the extracted lines. Use **Forecasting** for delivery and **Use-case discovery** for scoping, both at **advanced** level (2 of 3). Keep both in France. Choose **Submit with missing details**. As **Sofia**, find the request under **Needs info**. Delivery teams can already be compared. Scoping has no preview yet. Use **Ask a question** to request the missing details. As **Claire**, choose **Update details**, set scoping to 0.4 FTE from 1 to 26 February 2027 and save. A notice says that this work starts before the contract.
 3. As **Marc**, set **As of** to 15 February 2027 to see March demand. France has two more open FTE than before submission. The value month is an independent control.
 4. As **Sofia**, open the request. Delivery options appear automatically. With a successful model call, **Mistral’s pick** appears first. Open each team to compare coverage, handovers and the explanation with its cited excerpts. Choose **Select** on **Coverage and continuity** for delivery. Scoping options refresh to account for that team. Select a full-coverage option for scoping, then choose **Confirm bookings (100%)**. Check the same report as Marc. France's gap has fallen by two FTE.
 5. As **Claire**, choose **Change plan** on the same request. Enter the message below and choose **Review changes**, or use **Edit manually**. Check the new delivery dates (15 March to 14 May) and the contract warning, then choose **Send change to staffing**.
@@ -145,10 +145,10 @@ With Postgres running, use the following commands from the repository root. Test
 (cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build)
 ```
 
-The optional live checks use the seeded demo database and a configured key. They record audit metadata without creating staffing requests. The Orvane and Multilingual files make **19 billable calls** together. The Assistants file adds about 20.
+The optional live checks use the seeded demo database and a configured key. They record audit metadata without creating staffing requests. The Orvane and Multilingual files make **19 billable calls** together. The Assistants file adds about 22.
 
 - [Orvane](backend/evals/orvane.py) covers two briefs and three plan changes. Check that moving delivery preserves its duration and leaves scoping unchanged.
-- [Assistants](backend/evals/assistants.py) holds nine conversations with the two assistants: two indicators in one question, a follow-up, a French question, three questions about individuals, a hard trade-off and a question about another line. It checks the tools called, their arguments and the exact figures quoted, in about **20 billable calls**. Set `MISTRAL_LEADERSHIP_MODEL` and `MISTRAL_EXPLORE_MODEL` to compare models. Run it on its own with `(cd backend && uv run --locked pytest -v -s evals/assistants.py)`.
+- [Assistants](backend/evals/assistants.py) holds ten conversations with the two assistants: two indicators in one question, a follow-up, a French question, the customers behind a regional gap, three questions about individuals, a hard trade-off and a question about another line. It checks the tools called, their arguments and the exact figures quoted, in about **22 billable calls**. Set `MISTRAL_LEADERSHIP_MODEL` and `MISTRAL_EXPLORE_MODEL` to compare models. Run it on its own with `(cd backend && uv run --locked pytest -v -s evals/assistants.py)`.
 - [Multilingual](backend/evals/multilingual.py) covers one intake and one recommendation with French profile excerpts in each of seven input languages (English, French, Japanese, Arabic, Spanish, Brazilian Portuguese and Simplified Chinese).
 
 The tests compare staffing facts and check that citations appear verbatim in the source. The optional `eval` group includes Lingua to check the language of each generated title, line label and rationale independently. Use `-s` to inspect the text, especially short phrases that are hard to classify. The application uses prompt and schema instructions for English output. Language detection runs only in the evaluation suite.
@@ -157,7 +157,7 @@ The tests compare staffing facts and check that citations appear verbatim in the
 (cd backend && uv run --locked --group eval pytest -v -s evals/orvane.py evals/multilingual.py)
 ```
 
-Two opt-in sets exercise the same functions on inputs kept separate from the prompt examples. The allocation set makes **6 additional billable calls** for shares and an ambiguous date. The date set makes **28 additional billable calls** for calendar units, delays, workshops, shift direction, deadlines, ambiguous instructions and mixed edits. Each change is checked against the entire expected diff.
+Two opt-in sets exercise the same functions on inputs kept separate from the prompt examples. The allocation set makes **6 additional billable calls** for shares and an ambiguous date. The date set makes **30 additional billable calls** for calendar units, delays, workshops, shift direction, deadlines, ambiguous instructions and mixed edits. Each change is checked against the entire expected diff.
 
 ```bash
 (cd backend && ORVANE_ALLOCATIONS=1 uv run --locked pytest -v evals/orvane.py -k test_allocation)
