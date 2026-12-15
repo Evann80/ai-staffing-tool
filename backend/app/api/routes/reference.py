@@ -30,7 +30,7 @@ def get_meta() -> Meta:
         Values shown in the header.
     """
     with db.connect() as conn:
-        return Meta(app_name="Staffstral", today=access.today(conn))
+        return Meta(app_name="Orchestral", today=access.today(conn))
 
 
 @router.get("/users")

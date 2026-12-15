@@ -10,7 +10,7 @@ export function isDiscussion(event: Event) {
 type Viewer = "account_lead" | "staffing_manager";
 
 function Message({ event, viewer }: { event: Event; viewer: Viewer }) {
-  const author = event.actor?.full_name ?? "Staffstral";
+  const author = event.actor?.full_name ?? "Orchestral";
   const mine = event.actor?.role === viewer;
   const time = new Date(event.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
   return (

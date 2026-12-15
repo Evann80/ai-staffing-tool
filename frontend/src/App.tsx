@@ -12,8 +12,8 @@ import WorkspacePage from "./pages/WorkspacePage";
 import { demoUsers } from "./roles";
 import type { Meta, User } from "./types";
 
-const ROLE_KEY = "staffstral.role";
-const LEAD_KEY = "staffstral.lead";
+const ROLE_KEY = "orchestral.role";
+const LEAD_KEY = "orchestral.lead";
 
 export default function App() {
   const meta = useApi<Meta>(0, "/meta");
