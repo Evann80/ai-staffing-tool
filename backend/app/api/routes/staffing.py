@@ -283,11 +283,12 @@ def confirm_request(
         user_id: Staffing manager approving the bookings.
 
     Returns:
-        The request id and confirmed status. Partial coverage is allowed.
+        The request id and its status. Partial coverage is confirmed. A review that
+        only releases outdated bookings returns the request to the staffing queue.
 
     Raises:
-        HTTPException: If the request is inaccessible, the review is stale, no team is pending or
-            any proposed booking conflicts with the current schedule.
+        HTTPException: If the request is inaccessible, the review is stale, nothing awaits
+            confirmation or any proposed booking conflicts with the current schedule.
     """
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "staffing_manager")

@@ -577,6 +577,7 @@ export type RequestLine = {
   staffing: Staffing;
   assignments: Array<LineAssignment>;
   uncovered: Array<UncoveredPeriod>;
+  outdated_bookings: boolean;
   concession?: LineConcession | null;
 };
 

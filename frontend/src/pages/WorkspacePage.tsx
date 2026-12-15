@@ -8,7 +8,7 @@ import { MissingDetails } from "./request/Discussion";
 import { BookingSummary } from "./workspace/BookingSummary";
 import { day, Failure, link, messageOf } from "./workspace/common";
 import { Matching } from "./workspace/Matching";
-import { hasDraft, needState, resolveStep, type WorkspaceStep } from "./workspace/plan";
+import { awaitsRelease, hasDraft, needState, resolveStep, type WorkspaceStep } from "./workspace/plan";
 import { PlanChangeReview } from "./workspace/PlanChangeReview";
 import { Activity, type PrefillNote, RequestHeader } from "./workspace/RequestPanel";
 
@@ -96,7 +96,9 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const line = typeof step === "number" ? request.lines.find((item) => item.line_id === step) : undefined;
   const needsInfo = request.status === "needs_info";
   const lineHasAnyAssignment = !!line && line.assignments.some((a) => a.status === "proposed" || a.status === "confirmed");
-  const showMatching = !isPlanChangeReview || !lineHasAnyAssignment || replaceLineId === line?.line_id;
+  // A need whose bookings no longer fit goes straight to the search for a new team.
+  const needsNewTeam = !!line && awaitsRelease(line);
+  const showMatching = !isPlanChangeReview || !lineHasAnyAssignment || needsNewTeam || replaceLineId === line?.line_id;
 
   return (
     <div aria-busy={saving || undefined} className="min-w-0 space-y-5 wrap-anywhere">
@@ -142,7 +144,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
           {request.lines.map((item, idx) => {
             const st = needState(request, item);
             const active = step === item.line_id;
-            const done = hasDraft(item) || item.staffing.state === "fully_staffed";
+            const done = !awaitsRelease(item) && (hasDraft(item) || item.staffing.state === "fully_staffed");
             return (
               <button
                 key={item.line_id}

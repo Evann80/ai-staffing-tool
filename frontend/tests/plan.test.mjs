@@ -52,6 +52,26 @@ test("shows that an open need waits for the account lead while a change to it is
   assert.equal(needState(request, line).key, "open");
 });
 
+test("flags a need whose bookings no longer fit until a draft replaces them", () => {
+  const ines = { person_id: 7, full_name: "Inès Marchetti", city: "Paris" };
+  const booked = { assignment_id: 1, person: ines, start_date: "2027-03-22", end_date: "2027-03-26", fte: 1, status: "confirmed" };
+  const kept = {
+    line_id: 20,
+    label: "Scoping",
+    missing_fields: [],
+    staffing: { state: "not_staffed", seats_filled: 0, seats_total: 1, covered_fte_days: 0, demand_fte_days: 5 },
+    assignments: [],
+    uncovered: [],
+    outdated_bookings: false,
+  };
+  const line = { ...kept, line_id: 21, label: "Delivery", assignments: [booked], outdated_bookings: true };
+  const request = { status: "proposed", lines: [kept, line], conflicts: [], confirmation_coverage: null };
+  assert.equal(needState(request, line).key, "outdated");
+  assert.equal(resolveStep(request), 21);
+  line.assignments.push({ ...booked, assignment_id: 2, start_date: "2027-03-15", end_date: "2027-03-19", status: "proposed" });
+  assert.equal(needState(request, line).key, "draft");
+});
+
 test("finds all team options containing a searched person", () => {
   const options = [
     { key: "A", title: "A", rationale: "", coverage_pct: 100, short_days: 0, assignments: [{ person_id: 2, full_name: "Karim", start_date: "2027-03-01", end_date: "2027-04-09", fte: 1 }] },

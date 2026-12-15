@@ -2,7 +2,7 @@ import { useState } from "react";
 import { SegmentedControl } from "../../layout/Controls";
 import type { RequestDetail } from "../../types";
 import { type Actions, period } from "./common";
-import { hasDraft, lineHasConflict, needState, plannedAssignments, type WorkspaceStep } from "./plan";
+import { awaitsRelease, hasDraft, lineHasConflict, needState, plannedAssignments, type WorkspaceStep } from "./plan";
 import { type PrefillNote, WorkspaceDiscussion } from "./RequestPanel";
 
 type Props = Actions & {
@@ -30,6 +30,8 @@ export function BookingSummary({
   const blocked = request.conflicts.length > 0;
   const firstConflictLineId = request.lines.find((l) => lineHasConflict(request, l))?.line_id ?? request.lines[0]?.line_id;
   const partial = !!projection?.remaining_fte_days;
+  // Without any draft, confirming only releases the bookings that no longer fit a revised need.
+  const releaseOnly = !!projection && !request.lines.some(hasDraft);
   const canConfirm = request.status === "proposed" && !blocked && request.event_id !== null && !!projection;
   const isConfirmed = request.status === "confirmed";
   const discussionCount = request.events.filter((e) => e.type === "question_asked" || e.type === "question_answered").length;
@@ -96,6 +98,7 @@ export function BookingSummary({
                 const { merged } = plannedAssignments(line);
                 const active = step === line.line_id;
                 const draftOnLine = request.status === "proposed" && hasDraft(line);
+                const outdated = awaitsRelease(line);
                 return (
                   <div
                     key={line.line_id}
@@ -138,10 +141,15 @@ export function BookingSummary({
                         <div className="space-y-1 text-xs">
                           {merged.map((m) => (
                             <div key={`${m.person.person_id}-${m.start_date}`} className="flex items-center justify-between gap-2">
-                              <span className="truncate text-ink-soft">{m.person.full_name}</span>
-                              <span className="shrink-0 font-mono text-[11px] text-muted">{period(m)}</span>
+                              <span className={`truncate ${outdated ? "text-muted line-through" : "text-ink-soft"}`}>{m.person.full_name}</span>
+                              <span className={`shrink-0 font-mono text-[11px] text-muted ${outdated ? "line-through" : ""}`}>{period(m)}</span>
                             </div>
                           ))}
+                          {outdated && (
+                            <p className="pt-0.5 text-[11px] text-needs-info">
+                              No longer fits the revised need. Released when you confirm.
+                            </p>
+                          )}
                         </div>
                       ) : (
                         <p className="text-[11px] text-muted">
@@ -196,9 +204,11 @@ export function BookingSummary({
                 onClick={() => save(
                   `/requests/${request.request_id}/confirm`,
                   { event_id: request.event_id },
-                  partial
-                    ? "Bookings confirmed. Remaining work stays visible in Open seats."
-                    : "Bookings confirmed. All needs are covered.",
+                  releaseOnly
+                    ? "Outdated bookings released. The remaining work is open for staffing."
+                    : partial
+                      ? "Bookings confirmed. Remaining work stays visible in Open seats."
+                      : "Bookings confirmed. All needs are covered.",
                 )}
                 className="btn btn-primary w-full"
               >
@@ -208,17 +218,21 @@ export function BookingSummary({
                     ? "✓ Bookings confirmed"
                     : !projection
                       ? "Select a team or person to confirm"
-                      : partial
-                        ? `Confirm partial bookings (${pct}%)`
-                        : request.staffing.covered_fte_days > 0
-                          ? "Confirm updated bookings"
-                          : "Confirm bookings (100%)"}
+                      : releaseOnly
+                        ? "Confirm and release bookings"
+                        : partial
+                          ? `Confirm partial bookings (${pct}%)`
+                          : request.staffing.covered_fte_days > 0
+                            ? "Confirm updated bookings"
+                            : "Confirm bookings (100%)"}
               </button>
             )}
             <p className="text-center text-[11px] text-muted">
               {isConfirmed
                 ? "Reserved atomically. Select any need to revise."
-                : "No capacity is reserved until you confirm."}
+                : releaseOnly
+                  ? "Outdated bookings stay reserved until you confirm."
+                  : "No capacity is reserved until you confirm."}
             </p>
           </div>
         )}

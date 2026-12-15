@@ -32,6 +32,7 @@ from app.request_coverage import (
     booked_days,
     confirmation_coverage,
     line_coverage,
+    outdated_lines,
     request_coverage,
 )
 from app.request_dates import contract_warning
@@ -105,6 +106,7 @@ def _lines(
     """
     assignments = assignments_by_line(conn, request_ids)
     days = booked_days(conn, request_ids)
+    outdated = outdated_lines(conn, request_ids)
     result = defaultdict(list)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
@@ -137,6 +139,7 @@ def _lines(
                     staffing=staffing,
                     assignments=assignments[line_id],
                     uncovered=uncovered,
+                    outdated_bookings=line_id in outdated,
                 )
             )
     return result, days

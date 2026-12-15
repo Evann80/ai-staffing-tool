@@ -85,7 +85,8 @@ function CoverageLine({ line, region, userId, onChanged }: LineProps) {
   const proposed = line.assignments.filter((item) => item.status === "proposed");
   // Show confirmed bookings primarily; clearly separate any in-review draft changes.
   const shown = confirmed.length ? confirmed : proposed;
-  const pendingReview = proposed.length > 0;
+  // Bookings that no longer fit a revised need are also waiting for staffing.
+  const pendingReview = proposed.length > 0 || line.outdated_bookings;
   const oneHour = line.fte === 0.125 && line.start_date && line.start_date === line.end_date;
 
   return (

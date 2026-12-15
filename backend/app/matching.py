@@ -21,7 +21,7 @@ from app.api.schemas import (
     SkillMatch,
     StaffingOption,
 )
-from app.request_coverage import Workdays, uncovered_periods
+from app.request_coverage import Workdays, outdated_lines, uncovered_periods
 
 
 @dataclass
@@ -380,7 +380,9 @@ def person_fit(conn: Connection, line_id: int, person_id: int, include_remote: b
     bookings = requests_data.assignments_by_line(conn, [request_id]).get(line_id, [])
     proposed = [a for a in bookings if a.status == "proposed"]
     current = proposed or bookings
-    if len(current) == 1:
+    # A booking that no longer fits a revised need can be proposed again on the new dates.
+    outdated = not proposed and line_id in outdated_lines(conn, [request_id])
+    if len(current) == 1 and not outdated:
         booking = current[0]
         if (
             booking.person.person_id == person_id

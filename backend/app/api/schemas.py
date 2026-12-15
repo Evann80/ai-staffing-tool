@@ -453,6 +453,10 @@ class RequestLine(BaseModel):
     staffing: Staffing
     assignments: list[LineAssignment]
     uncovered: list[UncoveredPeriod]
+    outdated_bookings: bool = Field(
+        description="A change of plan left confirmed bookings outside the dates or above "
+        "the FTE of this line. Confirmation replaces them with the proposed team or releases them."
+    )
     concession: LineConcession | None = None
 
 
@@ -638,7 +642,6 @@ class LineAnswerIn(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     region_code: str | None = None
-    # A manager's question may ask to open the need to other regions.
     remote_ok: bool = False
 
 

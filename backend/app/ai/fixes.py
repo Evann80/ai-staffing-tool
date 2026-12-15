@@ -27,10 +27,11 @@ another biography documents clearly more relevant work for this project.
 
 Use only professional experience stated in the supplied biographies. Do not infer
 skills from names or treat absence of evidence as a lack of ability. Support the choice
-with one or two exact contiguous quotes copied from the chosen person's bio, including
-original case and punctuation. Quote only the words that describe the work done. Code
-compares each quote with the biography character by character and discards the whole
-answer on a mismatch.
+with one or two quotes copied from the chosen person's bio, including original case and
+punctuation. A quote is exactly one sentence of the bio, from its first word to its
+period: never join sentences, leave words out or use an ellipsis. Quote only sentences
+that describe the work done. Code compares each quote with the biography character by
+character and discards the whole answer on a mismatch.
 
 After selecting evidence, write the rationale in English in at most two sentences. Say
 only what the quoted work shows for this project. Leave out handovers, dates,

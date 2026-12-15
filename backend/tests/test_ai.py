@@ -1304,7 +1304,7 @@ def test_large_uses_only_final_text_and_preserves_every_option(
     schema = payload["response_format"]["json_schema"]
     assert schema["strict"] and schema["schema"]["properties"]["key"]["enum"] == ["A", "B"]
     system, user = payload["messages"]
-    assert "exact contiguous quote" in system["content"]
+    assert "exactly one sentence of the bio" in system["content"]
     assert "Always write generated text in English" in system["content"]
     assert "English" in schema["schema"]["properties"]["rationale"]["description"]
     inputs = json.loads(user["content"])

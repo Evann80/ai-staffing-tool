@@ -6,7 +6,7 @@ import { useApi } from "../../layout/useApi";
 import type { CandidateList, Conflict, ConflictFixDraft, Event, FieldChange, RequestDetail, RequestLine } from "../../types";
 import { type Actions, AiBadge, day, Failure, period, primary, secondary, volume } from "./common";
 import { Person } from "./Person";
-import { axisTicks, hasDraft, mergeContiguous, needState } from "./plan";
+import { awaitsRelease, axisTicks, hasDraft, mergeContiguous, needState } from "./plan";
 
 type Props = Actions & {
   request: RequestDetail;
@@ -234,7 +234,7 @@ function ConflictInlineResolver({
 
 function ChangeSummaryCard({ change, today, request }: { change?: Event; today: string; request: RequestDetail }) {
   if (!change) return null;
-  const unchangedCount = request.lines.filter((l) => !hasDraft(l) && l.staffing.state !== "not_staffed").length;
+  const unchangedCount = request.lines.filter((l) => !hasDraft(l) && !l.outdated_bookings && l.staffing.state !== "not_staffed").length;
   return (
     <section className="surface space-y-3 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -297,7 +297,8 @@ export function PlanChangeReview({
   const otherConflictLine = request.conflicts.length > lineConflicts.length
     ? request.lines.find((l) => l.line_id !== line.line_id && request.conflicts.some((c) => l.assignments.some((a) => a.assignment_id === c.assignment_id)))
     : undefined;
-  const unchanged = !draftItems.length && bookedItems.length > 0;
+  const outdated = awaitsRelease(line);
+  const unchanged = !draftItems.length && bookedItems.length > 0 && !outdated;
   const ticks = axisTicks(line.start_date, line.end_date);
   const canConfirmAll = request.status === "proposed" && request.conflicts.length === 0 && request.event_id !== null && !!request.confirmation_coverage;
   const partialAll = !!request.confirmation_coverage?.remaining_fte_days;
@@ -317,7 +318,24 @@ export function PlanChangeReview({
         </div>
       )}
 
-      {unchanged ? (
+      {outdated ? (
+        <section className="surface space-y-2 px-5 py-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-sm font-semibold">{line.label}</span>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.bg} ${st.tone}`}>Booking outdated</span>
+            <span className="font-mono text-xs text-muted">{volume(line)} · {period(line, true)}</span>
+          </div>
+          <p className="text-xs text-ink-soft">
+            The previous booking no longer fits the revised need and stays reserved until you confirm:{" "}
+            <span className="font-mono text-muted line-through">
+              {active.map((m) => `${m.person.full_name} · ${period(m)} · ${m.fte} FTE`).join(" / ")}
+            </span>
+          </p>
+          <p className="text-xs text-ink-soft">
+            Select a team for the revised need below, or confirm in the booking summary to release the booking and leave the need open.
+          </p>
+        </section>
+      ) : unchanged ? (
         <section className="surface flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="text-sm font-semibold">{line.label}</span>

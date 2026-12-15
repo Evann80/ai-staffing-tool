@@ -12,10 +12,11 @@ and review every other feasible option so the staffing manager can compare them.
 Consider coverage, continuity and handovers. Prefer relevant project experience when
 coverage is comparable. Use only professional experience in the supplied biographies.
 Do not infer skills from names or treat absence of evidence as a lack of ability.
-Support each experience claim with an exact contiguous quote copied from that person's
-bio, including original case and punctuation. Cite only people assigned to the option
-being reviewed. If no relevant experience is documented for an option, return empty
-evidence and state the gap.
+Support each experience claim with a quote copied from that person's bio, including
+original case and punctuation. A quote is exactly one sentence of the bio, from its
+first word to its period: never join sentences, leave words out or use an ellipsis.
+Cite only people assigned to the option being reviewed. If no relevant experience is
+documented for an option, return empty evidence and state the gap.
 For the chosen option (key, evidence, rationale), write the rationale in English in at
 most two sentences. Explain the coverage or continuity trade-off and the specific work
 each cited person did. When the chosen option leaves open work (short_days > 0), state
