@@ -28,6 +28,22 @@ Another request can book someone without changing the current request. When a ma
 
 When a revised plan creates conflicts, the same background task mechanism prepares a replacement for the first gap before any team recommendations. [The replacement search](../backend/app/planning.py) runs once for all managers using skills, daily capacity and continuity. When at least two people can cover the whole gap, Mistral reads the biographies of up to four of them and picks one, with excerpts the server checks word for word. The model is asked before the request is locked and its pick is checked again under the lock. With a single eligible person, without a key or after an answer that does not check out, the calculated pick stands. Each manager can dismiss their own copy. Opening the request reads `GET /requests/{request_id}/conflict-fix`. Both reading and proposing recheck the conflict and the selected person's availability. **Retry search** runs a fresh search after failure, a lack of cover or a stale result. Proposing one fix prepares the next outstanding conflict. Only the final confirmation changes bookings.
 
+## How the queue is triaged
+
+`GET /queue/triage` tells the staffing manager what each request needs next. [The rule](../backend/app/triage.py) is computed from current bookings and leave, without a model call, and nothing is stored.
+
+- **Full team available.** Every need of the request has a team covering its whole period, in the requested region unless remote work is allowed.
+- **Needs a trade-off.** At least one need cannot be covered as written. The manager can compare partial teams, other regions, other dates or a change to the need.
+- **Waiting for the account lead.** Details are missing, or a proposed change awaits their decision.
+
+Requests with a proposed team are left out, because they already have their own queue. The table keeps its order by start date. It shows first and the labels follow, so a slow or failed calculation never hides a request.
+
+Three limits to know:
+
+- **Each need is checked on its own.** Two needs can count on the same person. The first confirmation wins, the other need is computed again, and the server rechecks every booking under lock. Choosing the best allocation across requests would first need a priority rule between customers.
+- **The calculation runs each time the queue opens.** On a laptop it takes about 0.35 seconds for the 8 open requests of the example data and 2 seconds for 80 open requests with the same 421 people. With 4,210 people and 80 open requests it takes about 39 seconds. At that size, the result should be stored and refreshed when a request, a booking or leave changes.
+- **The queue loads every request before filtering.** It takes about 0.2 seconds with 104 requests and 1.2 seconds with 1,040. Pagination and counters in SQL would come first.
+
 ## How multilingual input works
 
 - Each action uses one structured Mistral call. The model interprets the original text directly, including mixed languages, and maps phrases to [typed fields](../backend/app/ai/intents.py) and catalog IDs. A translation step would add latency and make it harder to trace each field back to the original message.
