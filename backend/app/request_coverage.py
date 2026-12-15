@@ -56,7 +56,9 @@ def outdated_lines(conn: Connection, request_ids: list[int]) -> set[int]:
 
     A change of plan edits the need at once and leaves its bookings in force until
     the manager confirms. A line is outdated when, on any weekday, it holds a booking
-    outside its dates or more confirmed FTE than it asks for.
+    outside its dates or more confirmed FTE than it asks for. It is also outdated when a
+    change approved since the last confirmation leaves more people booked together than
+    seats, or somebody booked from another region: dates and FTE alone cannot show it.
 
     Args:
         conn: Open database connection.
@@ -75,8 +77,29 @@ def outdated_lines(conn: Connection, request_ids: list[int]) -> set[int]:
         GROUP BY l.line_id, d.day
         HAVING d.day NOT BETWEEN l.start_date AND l.end_date
             OR sum(a.fte) > l.headcount * l.fte
+        UNION
+        SELECT l.line_id
+        FROM request_lines l
+        JOIN assignments a ON a.line_id = l.line_id AND a.status = 'confirmed'
+        JOIN people p USING (person_id)
+        JOIN countries home ON home.country_code = p.country_code
+        JOIN request_events e ON e.request_id = l.request_id AND e.type = 'plan_changed'
+        CROSS JOIN jsonb_to_recordset(e.diff)
+            AS change(line_id integer, field text)
+        WHERE l.request_id = ANY(%s) AND change.line_id = l.line_id
+          AND NOT EXISTS (SELECT 1 FROM request_events later
+                          WHERE later.request_id = e.request_id
+                            AND later.type = 'confirmed' AND later.event_id > e.event_id)
+          AND CASE change.field
+                  WHEN 'headcount' THEN l.headcount < (
+                      SELECT count(DISTINCT peer.person_id) FROM assignments peer
+                      WHERE peer.line_id = l.line_id AND peer.status = 'confirmed'
+                        AND peer.start_date <= a.end_date AND peer.end_date >= a.start_date)
+                  WHEN 'region_code' THEN NOT l.remote_ok AND home.region_code <> l.region_code
+                  WHEN 'remote_ok' THEN NOT l.remote_ok AND home.region_code <> l.region_code
+              END
         """,
-        (request_ids,),
+        (request_ids, request_ids),
     )
     return {line_id for (line_id,) in rows}
 
