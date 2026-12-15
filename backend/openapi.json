@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Staffstral API",
+    "title": "Orchestral API",
     "description": "\nStaffing requests, matching and KPIs for an AI services team. All data is fictional.\n\n- Send the id of the user chosen in \"View as\" in the `X-User-Id` header.\n- Dates are ISO strings and both ends of a period are included.\n- `fte` is a fraction of a full-time person, between 0 and 1.\n- Drafts do not reserve capacity. A manager must confirm proposed assignments.\n",
     "version": "0.1.0"
   },

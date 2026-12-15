@@ -119,7 +119,7 @@ def test_daily_coverage_caps_surplus_and_splits_gaps_on_a_staffed_day() -> None:
 
 
 def test_reference_and_request_visibility(client: TestClient, delivery: dict) -> None:
-    assert client.get("/meta").json() == {"app_name": "Staffstral", "today": "2026-12-11"}
+    assert client.get("/meta").json() == {"app_name": "Orchestral", "today": "2026-12-11"}
     users = client.get("/users").json()
     assert {u["role"] for u in users} == {"account_lead", "staffing_manager", "leadership"}
     assert all(set(u) == {"user_id", "full_name", "role"} for u in users)

@@ -259,7 +259,7 @@ export default function DashboardPage({ userId, today, period, setPeriod }: Prop
       {/* Outside the loading block: a new period must not erase the conversation. */}
       <CopilotPanel<SuggestedPeriod | null | undefined>
         key={userId}
-        title="Ask Staffstral about staffing KPIs"
+        title="Ask Orchestral about staffing KPIs"
         subtitle="Compare periods, cross-check utilization vs unfilled demand, or break down shortages by skill or customer."
         placeholder="Ask a question in English or French…"
         toolLabel="KPI tool"

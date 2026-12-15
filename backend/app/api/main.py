@@ -17,7 +17,7 @@ Staffing requests, matching and KPIs for an AI services team. All data is fictio
 - Drafts do not reserve capacity. A manager must confirm proposed assignments.
 """
 
-app = FastAPI(title="Staffstral API", version="0.1.0", description=DESCRIPTION)
+app = FastAPI(title="Orchestral API", version="0.1.0", description=DESCRIPTION)
 
 # Everything lives under /api, so the front end and the API can share one origin.
 for module in (reference, drafts, requests, staffing, people, leadership):

@@ -265,7 +265,7 @@ def _pending_question(events: list[Event]) -> PendingQuestion | None:
         if event.type == "question_asked" and event.text:
             return PendingQuestion(
                 text=event.text,
-                asked_by=event.actor.full_name if event.actor else "Staffstral",
+                asked_by=event.actor.full_name if event.actor else "Orchestral",
                 asked_at=event.at,
             )
     return None
@@ -397,7 +397,7 @@ def _summary(request: RequestDetail) -> RequestSummary:
     if latest:
         last_event = LastEvent(
             type=latest.type,
-            actor_name=latest.actor.full_name if latest.actor else "Staffstral",
+            actor_name=latest.actor.full_name if latest.actor else "Orchestral",
             summary=latest.summary,
             at=latest.at,
         )
