@@ -4,9 +4,9 @@ import re
 from calendar import Day
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import AfterValidator, Field
 
 from app.ai.client import Output
 from app.request_dates import CalendarDay, CalendarUnit, move_date
@@ -16,12 +16,31 @@ NUMBERS = re.compile(r"\d+")
 RATIO = re.compile(r"(\d+)\s*/\s*(\d+)")
 QUANTITY = re.compile(r"\d+(?:[.,٫]\d+)?|[.,٫]\d+")
 NUMERIC_DATE = re.compile(r"(?<!\d)(\d{1,4})\s*[-./]\s*(\d{1,2})(?:\s*[-./]\s*(\d{1,4}))?(?!\d)")
+SENTENCE_END = re.compile(r"(?<=[.!?。！？])\s+")
 YEAR_OFFSETS = {"previous": -1, "current": 0, "next": 1}
 
 
+def single_spaced(text: str) -> str:
+    """Turn line breaks, tabs and repeated spaces into single spaces.
+
+    The model often copies a line break as a plain space. The message and the model's
+    quotes both go through this function, so every check compares the same text.
+    """
+    return " ".join(text.split())
+
+
+# An excerpt of the message, as returned by the model.
+Excerpt = Annotated[str, AfterValidator(single_spaced)]
+
+
 def quoted(quote: str | None, source: str) -> bool:
-    """Check verbatim evidence without translating or normalizing the source."""
+    """Check verbatim evidence. Both sides are already single-spaced, nothing else changes."""
     return bool(quote and quote.strip() and quote in source)
+
+
+def sentences_quoted(quote: str, source: str) -> bool:
+    """Check that each sentence of a quote is verbatim, even if the model skipped one between."""
+    return all(quoted(sentence, source) for sentence in SENTENCE_END.split(quote))
 
 
 def quoted_value(quote: str, source: str, *, calendar: bool = False) -> bool:
@@ -89,7 +108,7 @@ class WorkFraction(Output):
 
     numerator: int
     denominator: int
-    basis_quote: str = Field(description="Exact time or workload words in the allocation.")
+    basis_quote: Excerpt = Field(description="Exact time or workload words in the allocation.")
 
     def fte(self, quote: str) -> float | None:
         """Check the cited work unit and any written digits before dividing.
@@ -119,14 +138,14 @@ class WorkFraction(Output):
 class DateMention(Output):
     """A date or an incomplete month, keeping relative years symbolic."""
 
-    quote: str
+    quote: Excerpt
     month: int
-    day_quote: str | None = Field(
+    day_quote: Excerpt | None = Field(
         description="Copy the day exactly. Keep spelled-out words as words. Null if no day."
     )
     day: int | None
     year: int | Literal["previous", "current", "next"] | None
-    year_quote: str | None
+    year_quote: Excerpt | None
 
     def excerpt(self, source: str) -> str:
         """Allow the model to repeat a shared year on the first boundary of a range."""
@@ -202,7 +221,7 @@ class DateMention(Output):
 class RelativeDay(Output):
     """A day or workweek named relative to the date shown in the app."""
 
-    quote: str
+    quote: Excerpt
     anchor: Literal[
         "today",
         "tomorrow",
@@ -245,7 +264,7 @@ class RelativeDay(Output):
 class Duration(Output):
     """A stated count in the original unit, never rounded by the model."""
 
-    quote: str = Field(
+    quote: Excerpt = Field(
         description="Exact count and calendar unit together, in the user's language."
     )
     amount: float | None = Field(
@@ -314,7 +333,7 @@ class Offset(Duration):
 class Effort(Output):
     """Allocation per person, distinguishing named commitments from measurements."""
 
-    quote: str
+    quote: Excerpt
     unit: Literal[
         "full_time",
         "half_time",
@@ -424,10 +443,12 @@ class SkillMatch(Output):
     """Link the requester's actual words to one catalog entry."""
 
     skill_id: int
-    context_quote: str = Field(
+    context_quote: Excerpt = Field(
         description="Copy the full original clause including words before and after the skill."
     )
-    matched_from: str = Field(description="Exact short phrase from context_quote, untranslated.")
+    matched_from: Excerpt = Field(
+        description="Exact short phrase from context_quote, untranslated."
+    )
     required: bool
     min_level: Literal[1, 2, 3]
 
@@ -453,13 +474,13 @@ type ChangeTarget = DayReference | Offset
 class Need(Output):
     """Information present or missing in one part of the original request."""
 
-    source_quote: str = Field(
+    source_quote: Excerpt = Field(
         description="Full original clause including the task even when it precedes the headcount."
     )
     label: str = Field(description="Short English description of the work for this line.")
     headcount: int | None
     effort: Effort | None
-    location_quote: str | None
+    location_quote: Excerpt | None
     start_date: DayReference | None
     end_date: DayReference | None
     duration: Duration | None = Field(
@@ -511,7 +532,9 @@ class Edit(Output):
     """An intent affecting an existing line. Null leaves a field unchanged."""
 
     line_id: int
-    source_quote: str = Field(description="Verbatim change instruction including the new values.")
+    source_quote: Excerpt = Field(
+        description="Verbatim change instruction including the new values."
+    )
     dates: DateChange | NewPeriod | NewDuration | None
     effort: Effort | None
     headcount: int | None
@@ -524,3 +547,11 @@ class Plan(Output):
     """Only the lines affected by the new instruction."""
 
     edits: list[Edit]
+
+
+class Reply(Plan):
+    """Changes confirmed by an account lead's reply, and whether the answer is still to come."""
+
+    needs_more_time: bool = Field(
+        description="True only if the reply postpones the answer, for example to ask the client."
+    )

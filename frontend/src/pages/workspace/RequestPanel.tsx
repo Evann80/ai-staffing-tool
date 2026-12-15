@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { StatusBadge } from "../../layout/StatusBadge";
 import { useApi } from "../../layout/useApi";
@@ -90,13 +90,32 @@ export function RequestHeader({ request, refresh, planChange = false }: HeaderPr
   );
 }
 
-type PanelProps = Actions & { request: RequestDetail; embedded?: boolean };
+export type PrefillNote = { id: number; text: string };
+type PanelProps = Actions & { request: RequestDetail; embedded?: boolean; prefillNote?: PrefillNote };
 
-function Question({ request, userId, save }: PanelProps) {
+function Question({ request, userId, save, prefillNote }: PanelProps) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState<string>();
+  const lastPrefill = useRef(0);
+  const latestAskedId = request.events.filter((e) => e.type === "question_asked").at(-1)?.event_id ?? 0;
+  const lastAskedRef = useRef(latestAskedId);
   const path = `/requests/${request.request_id}`;
   const draft = useDraft<DraftText>(userId, path + "/question-draft");
+
+  useEffect(() => {
+    if (latestAskedId !== lastAskedRef.current) {
+      lastAskedRef.current = latestAskedId;
+      setText(undefined);
+      setEditing(false);
+    }
+  }, [latestAskedId]);
+
+  useEffect(() => {
+    if (!prefillNote || prefillNote.id === lastPrefill.current) return;
+    lastPrefill.current = prefillNote.id;
+    setEditing(true);
+    setText(prefillNote.text);
+  }, [prefillNote]);
 
   const question = text ?? draft.data?.text ?? "";
   if (!editing) {
@@ -118,9 +137,14 @@ function Question({ request, userId, save }: PanelProps) {
       <label className="block text-xs font-medium text-ink-soft">
         Question for {request.account_lead.full_name}
         <textarea
-          dir="auto" maxLength={4000} rows={3} value={question} onChange={(event) => setText(event.target.value)}
-          disabled={draft.loading} placeholder="Write your question…"
-          className="field mt-1.5 w-full resize-none py-2 text-xs"
+          dir="auto"
+          maxLength={4000}
+          rows={Math.min(12, Math.max(5, question.split("\n").reduce((sum, l) => sum + Math.max(1, Math.ceil(l.length / 38)), 0)))}
+          value={question}
+          onChange={(event) => setText(event.target.value)}
+          disabled={draft.loading}
+          placeholder="Write your question…"
+          className="field mt-1.5 w-full resize-y py-2.5 text-xs leading-relaxed"
         />
       </label>
       {request.status === "proposed" && (

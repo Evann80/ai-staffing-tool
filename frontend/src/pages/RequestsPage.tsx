@@ -3,11 +3,12 @@ import { Link, useSearchParams } from "react-router";
 import { useNavigation } from "../layout/AppLayout";
 import { Sunrise } from "../layout/icons";
 import LoadError from "../layout/LoadError";
-import RequestTable, { isPlanChange, LeadRequests } from "../layout/RequestTable";
+import RequestTable, { hasLeadReply, isPlanChange, LeadRequests } from "../layout/RequestTable";
+import { statusLabel } from "../layout/StatusBadge";
 import { useApi } from "../layout/useApi";
 import type { QueueCounts, Region, RequestList, User } from "../types";
 import { QueueFilter } from "./QueueFilter";
-import { updateQueueParam, visibleRequests } from "./queue";
+import { updateQueueParam, visibleLeadRequests, visibleRequests } from "./queue";
 
 type Props = {
   userId: number;
@@ -35,13 +36,16 @@ const managerFilters = [
 
 type Queue = Exclude<keyof QueueCounts, "conflicts">;
 
-function overview(counts: QueueCounts, manager: boolean, planChangeCount = 0, decisions = 0) {
+function overview(counts: QueueCounts, manager: boolean, planChangeCount = 0, decisions = 0, replyCount = 0) {
   if (manager) {
     if (counts.conflicts) {
       return `${counts.conflicts} ${counts.conflicts === 1 ? "request has" : "requests have"} a scheduling conflict. Review conflicts first.`;
     }
     if (planChangeCount > 0) {
       return `${planChangeCount} ${planChangeCount === 1 ? "plan change awaits" : "plan changes await"} your review.`;
+    }
+    if (replyCount > 0) {
+      return `${replyCount} ${replyCount === 1 ? "account lead reply is" : "account lead replies are"} ready to staff.`;
     }
     return "Choose a request to staff a team or confirm bookings.";
   }
@@ -57,14 +61,16 @@ type FiltersProps = {
   queue: Queue;
   onSelect: (queue: Queue) => void;
   planChangeCount?: number;
+  replyCount?: number;
 };
 
-function ManagerFilters({ counts, queue, onSelect, planChangeCount = 0 }: FiltersProps) {
+function ManagerFilters({ counts, queue, onSelect, planChangeCount = 0, replyCount = 0 }: FiltersProps) {
   return (
     <div role="group" aria-label="Staffing queues" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
       {managerFilters.map(({ id, label, color }) => {
         const alert = id === "to_approve" && counts.conflicts > 0;
         const planAlert = id === "to_approve" && !alert && planChangeCount > 0;
+        const replyAlert = id === "to_staff" && replyCount > 0;
         return (
           <button
             key={id}
@@ -72,7 +78,7 @@ function ManagerFilters({ counts, queue, onSelect, planChangeCount = 0 }: Filter
             aria-pressed={id === queue}
             onClick={() => onSelect(id)}
             className={`surface flex flex-col items-start gap-1 px-3.5 py-3 text-left transition hover:border-action/60 aria-pressed:border-action aria-pressed:bg-action-tint aria-pressed:ring-1 aria-pressed:ring-action ${
-              alert ? "border-conflict-line bg-[#fff9f8]" : planAlert ? "border-[#f2cc5a] bg-[#fffdf6]" : ""
+              alert ? "border-conflict-line bg-[#fff9f8]" : planAlert ? "border-[#f2cc5a] bg-[#fffdf6]" : replyAlert ? "border-[#bfd5f6] bg-[#f6f9ff]" : ""
             }`}
           >
             <span className={`text-xs font-semibold ${alert ? "text-conflict" : planAlert ? "text-needs-info" : color}`}>{label}</span>
@@ -87,6 +93,12 @@ function ManagerFilters({ counts, queue, onSelect, planChangeCount = 0 }: Filter
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-needs-info">
                 <span className="size-1.5 rounded-full bg-current" />
                 {planChangeCount} plan change{planChangeCount > 1 ? "s" : ""}
+              </span>
+            )}
+            {replyAlert && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-ready">
+                <span className="size-1.5 rounded-full bg-current" />
+                {replyCount} new {replyCount === 1 ? "reply" : "replies"}
               </span>
             )}
           </button>
@@ -161,6 +173,8 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
   const latest = params.get("sort") === "latest";
   const selectedRegions = new Set(params.getAll("region").filter(Boolean));
   const selectedLeads = new Set(params.getAll("lead").filter(Boolean));
+  const selectedCustomers = new Set(params.getAll("customer").filter(Boolean));
+  const selectedStatuses = new Set(params.getAll("status").filter(Boolean));
 
   function update(key: string, value: string) {
     const next = new URLSearchParams(window.location.search);
@@ -174,17 +188,32 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
   const query = params.get("q") ?? "";
   const counts = (list.data ?? list.previous)?.counts;
   const rows = list.error ? undefined : (list.data ?? list.previous)?.requests;
-  const baseVisible = manager && rows ? visibleRequests(rows, selectedRegions, selectedLeads, latest, query) : rows;
-  // Surface conflicts first, then plan changes awaiting review, so urgent changes never get buried.
+  const baseVisible = rows
+    ? (manager
+      ? visibleRequests(rows, selectedRegions, selectedLeads, latest, query)
+      : visibleLeadRequests(rows, selectedCustomers, selectedStatuses, query))
+    : rows;
+  // Surface conflicts first, then plan changes awaiting review, then newly replied requests.
   const priority = (r: (typeof rows extends (infer T)[] | undefined ? T : never)) =>
-    r.conflict_count > 0 ? 2 : isPlanChange(r) ? 1 : 0;
+    r.conflict_count > 0 ? 3 : isPlanChange(r) ? 2 : hasLeadReply(r) ? 1 : 0;
   const visible = manager && baseVisible
     ? [...baseVisible].sort((a, b) => priority(b) - priority(a))
     : baseVisible;
   const planChangeCount = manager && rows ? rows.filter((r) => isPlanChange(r)).length : 0;
+  const replyCount = manager && rows ? rows.filter((r) => hasLeadReply(r)).length : 0;
   // Changes to a need that staffing put to this account lead and that are still undecided.
   const decisions = !manager && rows ? rows.filter((r) => r.concession_pending).length : 0;
-  const refined = manager && !!(selectedRegions.size || selectedLeads.size || query.trim());
+  const leadCustomers = !manager && rows
+    ? [...new Map(rows.map((r) => [String(r.customer.customer_id), r.customer.name])).entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+    : [];
+  const leadStatuses = !manager && rows
+    ? [...new Set(rows.map((r) => r.status))].map((s) => ({ value: s, label: statusLabel(s) }))
+    : [];
+  const refined = manager
+    ? !!(selectedRegions.size || selectedLeads.size || query.trim())
+    : !!(selectedCustomers.size || selectedStatuses.size || query.trim());
   const toggleStart = () => update("sort", latest ? "" : "latest");
   const Filters = manager ? ManagerFilters : LeadFilters;
 
@@ -199,7 +228,7 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
           {!manager && <Sunrise />}
           <div>
             <h1 className="page-title">{manager ? "Staffing requests" : `Hi, ${firstName}.`}</h1>
-            {counts && <p className="mt-1.5 text-sm text-muted">{overview(counts, manager, planChangeCount, decisions)}</p>}
+            {counts && <p className="mt-1.5 text-sm text-muted">{overview(counts, manager, planChangeCount, decisions, replyCount)}</p>}
           </div>
         </div>
         {!manager && (
@@ -212,7 +241,48 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
         )}
       </div>
 
-      {counts && <Filters counts={counts} queue={queue} planChangeCount={planChangeCount} onSelect={(id) => update("queue", id === defaultQueue ? "" : id)} />}
+      {counts && <Filters counts={counts} queue={queue} planChangeCount={planChangeCount} replyCount={replyCount} onSelect={(id) => update("queue", id === defaultQueue ? "" : id)} />}
+
+      {!manager && counts && counts.all > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div role="group" aria-label="Refine my requests" className="grid w-full grid-cols-2 gap-2 sm:flex sm:flex-wrap lg:w-auto">
+            <div className="field col-span-2 flex items-center gap-2 text-muted sm:min-w-56 sm:flex-1">
+              <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+                <circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4.5 4.5" />
+              </svg>
+              <input
+                type="search"
+                aria-label="Search my requests by title, customer or ID"
+                placeholder="Search title, customer, #…"
+                className="min-w-0 flex-1 bg-transparent text-ink focus-visible:outline-none"
+                value={query}
+                onChange={(e) => update("q", e.target.value)}
+              />
+              {query && (
+                <button type="button" aria-label="Clear search" className="text-xs text-muted hover:text-ink" onClick={() => update("q", "")}>✕</button>
+              )}
+            </div>
+            {leadCustomers.length > 1 && (
+              <QueueFilter kind="customer" values={selectedCustomers} onToggle={(value) => update("customer", value)} options={leadCustomers} />
+            )}
+            {(queue === "all" || queue === "open") && leadStatuses.length > 1 && (
+              <QueueFilter kind="status" values={selectedStatuses} onToggle={(value) => update("status", value)} options={leadStatuses} />
+            )}
+          </div>
+          {refined && visible && (
+            <div className="flex items-center gap-3 text-xs text-muted">
+              <span role="status">Showing {visible.length} of {counts[queue]}</span>
+              <button
+                type="button"
+                className="text-action-link text-xs"
+                onClick={() => setParams(selected ? { queue } : {}, { replace: true })}
+              >
+                Clear filters
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {manager && counts && (
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -237,7 +307,7 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
               <input
                 type="search"
                 aria-label="Search this queue by request, customer or owner"
-                placeholder="Search request, customer, #…"
+                placeholder="Search title, customer, #…"
                 className="min-w-0 flex-1 bg-transparent text-ink focus-visible:outline-none"
                 value={query}
                 onChange={(e) => update("q", e.target.value)}

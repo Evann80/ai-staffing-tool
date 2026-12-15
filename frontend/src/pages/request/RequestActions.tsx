@@ -1,9 +1,9 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { SegmentedControl } from "../../layout/Controls";
 import { useApi } from "../../layout/useApi";
 import type {
-  AnswerIn, LineAnswerIn, PlanChangeDraft, ProposalOutcome, Region, RequestDetail,
+  AnswerDraft, AnswerIn, LineAnswerIn, PlanChangeDraft, ProposalOutcome, Region, RequestDetail,
   RequestLine, Skill,
 } from "../../types";
 import { SearchMenu } from "../SearchMenu";
@@ -39,12 +39,142 @@ function changesBookings(lines: RequestLine[], diff: PlanChangeDraft["diff"]) {
   return lines.some((line) => touched.has(line.line_id) && line.assignments.some((a) => a.status === "confirmed"));
 }
 
+/** The lead confirms what the reply does: apply the detected updates or, without any, close the question. */
+function ReplyModal({
+  draft,
+  note,
+  saving,
+  onApply,
+  onTextOnly,
+  onClose,
+}: {
+  draft: AnswerDraft;
+  note: string;
+  saving: boolean;
+  onApply: () => void;
+  onTextOnly: () => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const changes = draft.diff ?? [];
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+
+  return (
+    <dialog
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!saving) onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current && !saving) onClose();
+      }}
+      className="m-auto w-[min(480px,92vw)] rounded-2xl border border-line bg-surface p-6 text-ink shadow-xl backdrop:bg-ink/30 backdrop:backdrop-blur-[2px]"
+    >
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex items-center gap-2">
+            {changes.length > 0 && (
+              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-action-tint text-action">
+                <Spark size={13} />
+              </span>
+            )}
+            <h2 className="text-base font-semibold tracking-tight">
+              {changes.length ? "Apply updates from your reply?" : "Is this your answer to Staffing?"}
+            </h2>
+          </div>
+          {changes.length > 0 && draft.ai && <AiBadge ai={draft.ai} />}
+        </div>
+
+        <p className="text-xs leading-relaxed text-ink-soft sm:text-sm">
+          {changes.length
+            ? `Mistral detected the following request ${changes.length === 1 ? "update" : "updates"} in your message. Confirm to update the request details before notifying Staffing.`
+            : "This message leaves the request details unchanged. If it is your answer, the request goes back to Staffing as it stands. If you need more time, keep the question open."}
+        </p>
+        {!changes.length && !draft.ai && (
+          <p className="rounded-xl bg-needs-info-bg px-4 py-2.5 text-xs leading-relaxed text-needs-info sm:text-sm">
+            Mistral could not read your message. To change the request, cancel and use Update details.
+          </p>
+        )}
+
+        <div className="divide-y divide-line-soft rounded-xl border border-line bg-page px-4 py-1 text-xs sm:text-sm">
+          {!changes.length && <p dir="auto" className="whitespace-pre-line py-2.5">“{note}”</p>}
+          {changes.map((item, idx) => (
+            <div key={idx} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5">
+              <span className="font-medium text-ink">{changeLabel(item)}</span>
+              <span className="font-mono text-xs">
+                <del className="text-muted">{changeValue(item.before)}</del>
+                {" → "}
+                <strong className="font-semibold text-action">{changeValue(item.after)}</strong>
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+          <button type="button" disabled={saving} onClick={onClose} className={textButton + " mr-auto text-xs text-muted"}>
+            Cancel
+          </button>
+          <button type="button" disabled={saving} onClick={onTextOnly} className={secondary + " min-h-0 px-3.5 py-2 text-xs"}>
+            {changes.length ? "Send message only" : "Keep question open"}
+          </button>
+          <button type="button" disabled={saving} onClick={onApply} className={primary + " min-h-0 px-4 py-2 text-xs"}>
+            {changes.length ? "Apply updates & send" : "Send as my answer"}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+/** Keep only line_id and the exact fields listed in draft.diff so untouched defaults never overwrite existing values. */
+function pickDiffLines(draft: AnswerDraft): LineAnswerIn[] {
+  const fieldsByLine = new Map<number, Set<string>>();
+  for (const item of draft.diff ?? []) {
+    if (item.line_id === null) continue;
+    const set = fieldsByLine.get(item.line_id) ?? new Set<string>();
+    set.add(item.field);
+    fieldsByLine.set(item.line_id, set);
+  }
+  return (draft.lines ?? [])
+    .map((line) => {
+      const allowed = fieldsByLine.get(line.line_id);
+      if (!allowed?.size) return null;
+      const out: Record<string, unknown> = { line_id: line.line_id };
+      for (const field of allowed) {
+        if (field in line) out[field] = line[field as keyof LineAnswerIn];
+      }
+      return out as LineAnswerIn;
+    })
+    .filter((item): item is LineAnswerIn => item !== null);
+}
+
 export function RequestBody({ userId, request, regions, regionError, retryRegions, saving, onSend, children }: BodyProps) {
-  const canReply = request.status === "needs_info";
+  const canEdit = request.status === "needs_info";
+  const canReply = request.status === "needs_info" || request.status === "ready_to_staff";
   const [editing, setEditing] = useState(false);
   const skills = useApi<Skill[]>(userId, editing ? "/skills" : null);
   const [values, setValues] = useState<Record<number, LineValues>>({});
   const [note, setNote] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [pendingDraft, setPendingDraft] = useState<{ draft: AnswerDraft; note: string } | null>(null);
+  const latestAnsweredId = request.events
+    .filter((e) => e.type === "question_answered" || e.type === "answer_pending").at(-1)?.event_id ?? 0;
+  const lastAnsweredRef = useRef(latestAnsweredId);
+
+  useEffect(() => {
+    if (latestAnsweredId !== lastAnsweredRef.current) {
+      lastAnsweredRef.current = latestAnsweredId;
+      setNote("");
+      setEditing(false);
+      setValues({});
+      setPendingDraft(null);
+    }
+  }, [latestAnsweredId]);
 
   function changedLines() {
     const lines: LineAnswerIn[] = [];
@@ -97,14 +227,46 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
     );
   }
 
+  /** Send a message that changes no field. Closing the question sends the request back to Staffing: the lead confirms it. */
+  function sendMessage(text: string, keepOpen: boolean, ai: AnswerDraft["ai"]) {
+    if (keepOpen || incomplete) {
+      setPendingDraft(null);
+      onSend({ lines: [], note: text, keep_open: keepOpen });
+    } else {
+      setPendingDraft({ draft: { ai }, note: text });
+    }
+  }
+
+  async function submitReply() {
+    if (saving || checking) return;
+    if (lines.length || !canEdit) {
+      if (lines.length || reply) onSend({ lines, note: reply || null });
+      return;
+    }
+    if (!reply) return;
+    // Ask Mistral whether the reply implies structured field updates (e.g. "ok for remote")
+    // or only postpones the answer (e.g. "let me check with my client").
+    let draft: AnswerDraft = {};
+    setChecking(true);
+    try {
+      draft = await api<AnswerDraft>(userId, `/requests/${request.request_id}/answers/draft`, { text: reply });
+    } catch {
+      // Never block a reply when AI is unavailable: the lead decides without it.
+    } finally {
+      setChecking(false);
+    }
+    if (draft.diff?.length) setPendingDraft({ draft, note: reply });
+    else sendMessage(reply, draft.keep_open ?? false, draft.ai);
+  }
+
   const composer = (
     <form className={editing ? "surface-elevated scroll-mt-4 p-5" : ""}
       ref={editing ? scrollToEditor : undefined}
       onSubmit={(event) => {
         event.preventDefault();
-        if (lines.length || reply) onSend({ lines, note: reply || null });
+        void submitReply();
       }}>
-      <fieldset disabled={saving !== null} className="flex min-w-0 flex-col gap-3">
+      <fieldset disabled={saving !== null || checking} className="flex min-w-0 flex-col gap-3">
         {editing ? (
           <>
             <legend className="mb-2 text-base font-semibold">Update missing details</legend>
@@ -113,20 +275,21 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
         ) : (
           <label className="block">
             <span className="sr-only">Your reply</span>
-            <textarea dir="auto" className="field w-full resize-none py-2.5" rows={3}
-              placeholder="Write a reply…" value={note} onChange={(e) => setNote(e.target.value)} />
-            {incomplete && <span className="mt-1 block text-xs text-muted">You can reply now and complete the details later.</span>}
+            <textarea dir="auto" className="field w-full resize-y py-2.5 text-sm leading-relaxed" rows={3}
+              placeholder={canEdit ? "Write a reply…" : "Add a follow-up note for Staffing…"}
+              value={note} onChange={(e) => setNote(e.target.value)} />
+            {canEdit && incomplete && <span className="mt-1 block text-xs text-muted">You can reply now and complete the details later.</span>}
           </label>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {(editing || !incomplete) && (
+          {canEdit && (editing || !incomplete) && (
             <button type="button" className={textButton + " text-xs"} aria-expanded={editing}
               onClick={() => { setEditing(!editing); setValues({}); }}>
               {editing ? (lines.length ? "Discard edits" : "Back to message") : "Update details"}
             </button>
           )}
           <button type="submit" disabled={!lines.length && !reply} className={primary + " ml-auto"}>
-            {saving === "answers" ? "Sending…" : action}
+            {checking ? "Checking reply…" : saving === "answers" ? "Sending…" : canEdit ? action : "Send note"}
           </button>
         </div>
       </fieldset>
@@ -135,6 +298,24 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
 
   return (
     <>
+      {pendingDraft && (
+        <ReplyModal
+          draft={pendingDraft.draft}
+          note={pendingDraft.note}
+          saving={saving === "answers"}
+          onClose={() => setPendingDraft(null)}
+          onTextOnly={() => {
+            const { draft, note: text } = pendingDraft;
+            // Without updates on screen, this button is "Keep question open".
+            sendMessage(text, draft.diff?.length ? draft.keep_open ?? false : true, draft.ai);
+          }}
+          onApply={() => {
+            const payload: AnswerIn = { lines: pickDiffLines(pendingDraft.draft), note: pendingDraft.note };
+            setPendingDraft(null);
+            onSend(payload);
+          }}
+        />
+      )}
       <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1">
         <Discussion request={request} viewer="account_lead">
           {canReply && !editing && composer}
@@ -143,7 +324,7 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
       <div className="flex min-w-0 flex-col gap-4">
         {editing ? composer : (
           <MissingDetails request={request}>
-            {canReply && (
+            {canEdit && (
               <button type="button" className={primary} disabled={!!saving} onClick={() => setEditing(true)}>
                 Update details
               </button>

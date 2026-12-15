@@ -1340,6 +1340,278 @@ def test_no_profile_evidence_is_explicit(conn, detail, post, options):
     assert choice()["rationale"] not in ranked[0].rationale
 
 
+def test_recommendation_reviews_alternative_options_and_keeps_fallback_on_bad_quote(
+    conn, detail, post, options
+):
+    post.return_value = reply(
+        choice(
+            alternatives=[
+                {
+                    "key": "A",
+                    "rationale": "Alternative A brings store-sales forecasting experience from Jo.",
+                    "evidence": [{"person_id": 7, "quote": "Forecast store sales"}],
+                }
+            ]
+        )
+    )
+    ranked, meta = ai.recommend(conn, detail, 10, options)
+    assert meta and [o.key for o in ranked] == ["B", "A"]
+    assert ranked[1].rationale == "Alternative A brings store-sales forecasting experience from Jo."
+    assert ranked[1].evidence == [s.Evidence(person_id=7, quote="Forecast store sales")]
+
+    # An unverified quote on an alternative falls back to the solver rationale without failing.
+    post.return_value = reply(
+        choice(
+            alternatives=[
+                {
+                    "key": "A",
+                    "rationale": "Invented claim.",
+                    "evidence": [{"person_id": 7, "quote": "Not in bio"}],
+                }
+            ]
+        )
+    )
+    ranked2, meta2 = ai.recommend(conn, detail, 10, options)
+    assert meta2 and ranked2[1] == options[0]
+
+
+def test_an_explanation_naming_someone_from_another_team_is_rejected(conn, detail, post, options):
+    sam = options[0].assignments[0].model_copy(update={"person_id": 9, "full_name": "Sam"})
+    options.append(options[0].model_copy(update={"key": "C", "assignments": [sam]}))
+
+    # Jo belongs to team A only: the sentence cannot explain why team B was chosen.
+    post.return_value = reply(choice(rationale="Alex and Jo have both worked on grid load."))
+    assert ai.recommend(conn, detail, 10, options) == (options, None)
+
+    def review_of_a(rationale: str) -> s.StaffingOption:
+        quote = {"person_id": 7, "quote": "Forecast store sales"}
+        review = {"key": "A", "evidence": [quote], "rationale": rationale}
+        post.return_value = reply(choice(alternatives=[review]))
+        ranked, meta = ai.recommend(conn, detail, 10, options)
+        assert meta and [option.key for option in ranked] == ["B", "A", "C"]
+        return ranked[1]
+
+    # An alternative may be compared with the chosen team, not with a third one.
+    compared = "Jo knows store sales, while Alex knows grid load."
+    assert review_of_a(compared).rationale == compared
+    assert review_of_a("Jo and Sam know store sales.") == options[0]
+
+
+def test_a_first_name_shared_with_a_member_is_not_an_outsider(conn, detail, post, options):
+    options[0].assignments[0].full_name = "Alex Morel"
+    options[1].assignments[0].full_name = "Alex Roy"
+    post.return_value = reply(choice())
+    ranked, meta = ai.recommend(conn, detail, 10, options)
+    assert meta and ranked[0].rationale == choice()["rationale"]
+
+
+def test_the_schedule_is_computed_and_the_model_never_reads_its_dates(conn, detail, post, options):
+    options[1].handover = "Alex covers 1 FTE through 19 Mar. Jo takes over at 1 FTE on 22 Mar."
+    post.return_value = reply(choice())
+    ranked, _ = ai.recommend(conn, detail, 10, options)
+    assert ranked[0].handover == options[1].handover
+    inputs = json.loads(sent_payload(post)["messages"][1]["content"])
+    assert inputs["options"][1] == {
+        "key": "B",
+        "title": "Option B",
+        "handover": options[1].handover,
+        "coverage_pct": 100,
+        "short_days": 0,
+        "members": [{"person_id": 8, "name": "Alex"}],
+    }
+    assert inputs["profiles"][1] == {
+        "person_id": 8,
+        "name": "Alex",
+        "bio": "Forecast grid load in winter.",
+    }
+
+
+def test_answer_draft_detects_remote_and_stays_empty_for_conversational_reply(conn, detail, post):
+    conn.execute.return_value = [("FR", "France"), ("DACH", "DACH")]
+    post.return_value = reply(
+        {
+            "edits": [edit(line_id=10, source_quote="Ok for remote work", remote_ok=True)],
+            "needs_more_time": False,
+        }
+    )
+    detected = ai.answer_draft(conn, detail, "Ok for remote work, go ahead!", TODAY)
+    assert detected.ai is not None and not detected.keep_open
+    assert len(detected.diff) == 1
+    assert (detected.diff[0].line_id, detected.diff[0].field, detected.diff[0].after) == (
+        10,
+        "remote_ok",
+        "true",
+    )
+    assert len(detected.lines) == 1 and detected.lines[0].remote_ok is True
+
+    # A postponed answer changes nothing and keeps the question open.
+    post.return_value = reply({"edits": [], "needs_more_time": True})
+    later = ai.answer_draft(conn, detail, "I will check with the client tomorrow.", TODAY)
+    assert later.ai is not None and later.diff == [] and later.lines == [] and later.keep_open
+
+    # A refusal changes nothing either, but it answers the question.
+    post.return_value = reply({"edits": [], "needs_more_time": False})
+    refusal = ai.answer_draft(conn, detail, "No, on-site only.", TODAY)
+    assert refusal.ai is not None and refusal.diff == [] and not refusal.keep_open
+
+    # During a model outage the draft stays empty, so the lead decides alone.
+    post.side_effect = TimeoutError()
+    fallback = ai.answer_draft(conn, detail, "Ok for remote work", TODAY)
+    assert fallback.ai is None and fallback.diff == [] and fallback.lines == []
+    assert not fallback.keep_open
+
+
+def test_analyze_accepts_source_quote_when_model_flattens_newlines(conn, post, missing_fields):
+    missing_fields.return_value = []
+    conn.execute.side_effect = [[*REGIONS, ("DACH", "DACH")], SKILLS]
+    multiline = (
+        "I need two full-time people in Germany (on-site) for semantic search.\n"
+        "Very good knowledge in time series analysis needed. From 1st feb 2027 to 12 march 2027"
+    )
+    flattened = multiline.replace("\n", " ")
+    post.return_value = reply(
+        {
+            "title": "Semantic search",
+            "lines": [
+                need(
+                    label="Semantic search",
+                    headcount=2,
+                    region_code="DACH",
+                    remote_ok=False,
+                    location_quote="in Germany (on-site)",
+                    source_quote=flattened,
+                    effort={"amount": None, "unit": "full_time", "quote": "full-time"},
+                    start_date={
+                        "quote": "1st feb 2027",
+                        "month": 2,
+                        "day_quote": "1st",
+                        "day": 1,
+                        "year": 2027,
+                        "year_quote": "2027",
+                    },
+                    end_date={
+                        "quote": "12 march 2027",
+                        "month": 3,
+                        "day_quote": "12",
+                        "day": 12,
+                        "year": 2027,
+                        "year_quote": "2027",
+                    },
+                    skills=[skill(19, "time series analysis")],
+                )
+            ],
+        }
+    )
+    body = s.AnalyzeIn(customer_id=1, contract_id=1, engagement_type="delivery", raw_text=multiline)
+    result = ai.analyze(conn, body, TODAY)
+    assert len(result.lines) == 1
+    assert (result.lines[0].start_date, result.lines[0].end_date) == (
+        date(2027, 2, 1),
+        date(2027, 3, 12),
+    )
+
+
+@pytest.mark.parametrize("gap", [" ", "\n", "\r\n  ", " "])
+@pytest.mark.parametrize(
+    ("text", "facts", "expected"),
+    [
+        (
+            "Two people in France full time from 22 to 26~February for time series analysis.",
+            {
+                "start_date": mention("22 February", 2, 22, day_quote="22"),
+                "end_date": mention("26 February", 2, 26, day_quote="26"),
+            },
+            (date(2027, 2, 22), date(2027, 2, 26)),
+        ),
+        (
+            "Two people in France full time in two~weeks for time series analysis.",
+            {"start_date": {"after_today": TWO_WEEKS}, "end_date": None, "duration": TWO_WEEKS},
+            (date(2026, 12, 26), None),
+        ),
+        (
+            "Two people in France full time for two weeks from 1~March for time series analysis.",
+            {
+                "start_date": mention("1 March", 3, 1),
+                "end_date": None,
+                "duration": {**TWO_WEEKS, "quote": "two weeks from 1 March"},
+            },
+            (date(2027, 3, 1), date(2027, 3, 12)),
+        ),
+    ],
+    ids=["shared-month", "wait-is-not-a-length", "length-quoted-with-its-start"],
+)
+@pytest.mark.usefixtures("missing_fields")
+def test_line_breaks_never_change_the_dates_of_a_draft(conn, post, text, facts, expected, gap):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    # The model sees the original message and copies the break as a plain space.
+    line = need(source_quote=text.replace("~", " "), **facts)
+    post.return_value = reply({"title": "Forecast", "lines": [line]})
+    raw_text = text.replace("~", gap)
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": raw_text}), TODAY).lines
+    assert (draft.start_date, draft.end_date) == expected
+    assert json.loads(sent_payload(post)["messages"][1]["content"])["raw_text"] == raw_text
+
+
+@pytest.mark.usefixtures("missing_fields")
+def test_a_line_break_does_not_drop_the_skill_named_before_the_clause(conn, post):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    clause = "two people in France full time from 1 March to 30 April."
+    line = need(source_quote=clause, skills=[skill(19, "Time series analysis")])
+    scoping = need(source_quote=SCOPING, skills=[skill(45, "scoping")])
+    post.return_value = reply({"title": "Forecast", "lines": [line, scoping]})
+    raw_text = f"Time series analysis: {clause.replace('France full', 'France\nfull')}\n{SCOPING}"
+    draft, _ = ai.analyze(conn, BODY.model_copy(update={"raw_text": raw_text}), TODAY).lines
+    assert [item.name for item in draft.skills] == ["Forecasting"]
+
+
+def test_a_line_break_does_not_block_a_plan_change(conn, post, detail):
+    text = "Move delivery: from 22 to 26~April."
+    dates = {
+        "start_date": mention("22 April", 4, 22, day_quote="22"),
+        "end_date": mention("26 April", 4, 26, day_quote="26"),
+    }
+    post.return_value = reply({"edits": [edit(source_quote=text.replace("~", " "), dates=dates)]})
+    diff, _ = ai.plan_change(conn, detail, text.replace("~", "\n"), TODAY)
+    assert [(c.field, c.after) for c in diff] == [
+        ("start_date", "2027-04-22"),
+        ("end_date", "2027-04-26"),
+    ]
+
+
+@pytest.mark.usefixtures("missing_fields")
+def test_a_single_need_keeps_the_facts_written_in_other_paragraphs(conn, post):
+    conn.execute.side_effect = [REGIONS, SKILLS]
+    first = "We need two people for time series analysis at a retailer."
+    raw_text = (
+        f"{first}\n\nTheir planning team is now ready.\n\n"
+        "They should be based in France and work full time, from 1 March to 30 April."
+    )
+    post.return_value = reply({"title": "Forecast", "lines": [need(source_quote=first)]})
+    [draft] = ai.analyze(conn, BODY.model_copy(update={"raw_text": raw_text}), TODAY).lines
+    assert (draft.fte, draft.region_code) == (1, "FR")
+    assert (draft.start_date, draft.end_date) == (date(2027, 3, 1), date(2027, 4, 30))
+    assert draft.source_quote == first
+
+
+@pytest.mark.parametrize(
+    ("last", "accepted"),
+    [("Also we now need three people.", True), ("Also we now need thirty people.", False)],
+)
+def test_a_change_can_quote_sentences_that_do_not_follow_each_other(
+    conn, post, detail, last, accepted
+):
+    first = "Push delivery back by two weeks, same length."
+    text = f"{first} The customer is reorganising its plant. Also we now need three people."
+    change = edit(source_quote=f"{first} {last}", dates=move(DELAY), headcount=3)
+    post.return_value = reply({"edits": [change]})
+    if accepted:
+        diff, _ = ai.plan_change(conn, detail, text, TODAY)
+        assert [c.field for c in diff] == ["start_date", "end_date", "headcount"]
+    else:
+        with pytest.raises(HTTPException, match="invalid draft"):
+            ai.plan_change(conn, detail, text, TODAY)
+
+
 def test_sdk_sends_one_bounded_chat_request(conn, post, detail, audit):
     post.return_value = reply({"edits": [edit(dates=move(DELAY), source_quote="two weeks")]})
     ai.plan_change(conn, detail, "Delay delivery by two weeks.", TODAY)
@@ -1464,8 +1736,9 @@ def test_unstated_region_and_cross_phase_skills_stay_unknown(conn, post):
             skill(45, "scoping"),
         ],
     )
-    post.return_value = reply({"title": "Scoping", "lines": [scope]})
-    [line] = ai.analyze(conn, BODY, TODAY).lines
+    delivery = need(region_code=None, location_quote=None)
+    post.return_value = reply({"title": "Scoping", "lines": [delivery, scope]})
+    _, line = ai.analyze(conn, BODY, TODAY).lines
     assert line.region_code is None
     assert [s.name for s in line.skills] == ["Use-case discovery"]
     assert "Region" in line.missing_fields

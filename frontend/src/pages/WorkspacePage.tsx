@@ -5,12 +5,14 @@ import { useNavigation } from "../layout/AppLayout";
 import { useApi } from "../layout/useApi";
 import type { Conflict, Region, RequestDetail } from "../types";
 import { MissingDetails } from "./request/Discussion";
+import { changeLabel, changeValue } from "./request/RequestUi";
+import { BookedTeam } from "./workspace/BookedTeam";
 import { BookingSummary } from "./workspace/BookingSummary";
-import { Failure, link, messageOf } from "./workspace/common";
+import { day, Failure, link, messageOf } from "./workspace/common";
 import { Matching } from "./workspace/Matching";
 import { awaitsRelease, hasDraft, needState, resolveStep, type WorkspaceStep } from "./workspace/plan";
 import { PlanChangeReview } from "./workspace/PlanChangeReview";
-import { Activity, RequestHeader } from "./workspace/RequestPanel";
+import { Activity, type PrefillNote, RequestHeader } from "./workspace/RequestPanel";
 
 type Props = { userId: number; today: string };
 
@@ -27,6 +29,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const [replaceLineId, setReplaceLineId] = useState<number | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [summaryTab, setSummaryTab] = useState<"plan" | "discussion">();
+  const [prefillNote, setPrefillNote] = useState<PrefillNote>();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ message: string; optionLine?: number }>();
   const [notice, setNotice] = useState("");
@@ -59,7 +62,10 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
     try {
       await api(userId, path, body);
       // Stay in place after selecting a team/person (never violently teleport!); only reset on full confirm.
-      if (path.endsWith("/confirm")) setSelected(undefined);
+      if (path.endsWith("/confirm")) {
+        setSelected(undefined);
+        setReplaceLineId(null);
+      }
       reload();
       setNotice(message);
     } catch (reason) {
@@ -87,6 +93,9 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const events = [...request.events].sort((a, b) => b.at.localeCompare(a.at) || b.event_id - a.event_id);
   const latestPlan = events.find((event) => event.type === "plan_changed" || event.type === "confirmed");
   const change = latestPlan?.type === "plan_changed" && request.status !== "cancelled" ? latestPlan : undefined;
+  const latestReply = request.status === "ready_to_staff" && events[0]?.type === "question_answered"
+    ? events[0]
+    : undefined;
   const isPlanChangeReview = request.conflicts.length > 0 || (!!change && request.status === "proposed");
   const step = resolveStep(request, selected);
   const line = typeof step === "number" ? request.lines.find((item) => item.line_id === step) : undefined;
@@ -94,12 +103,50 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const lineHasAnyAssignment = !!line && line.assignments.some((a) => a.status === "proposed" || a.status === "confirmed");
   // A need whose bookings no longer fit goes straight to the search for a new team.
   const needsNewTeam = !!line && awaitsRelease(line);
-  const showMatching = !isPlanChangeReview || !lineHasAnyAssignment || needsNewTeam || replaceLineId === line?.line_id;
+  const region = regions?.find((item) => item.region_code === line?.region_code)?.name ?? line?.region_code ?? "Region pending";
+  const replacing = !!line && replaceLineId === line.line_id;
+  const toggleReplace = () => setReplaceLineId(replacing || !line ? null : line.line_id);
+  // Once a need is fully booked, show the team in place instead of searching for others.
+  const showBooked = !!line && !isPlanChangeReview && needState(request, line).key === "booked";
+  const showMatching = replacing || (!showBooked && (!isPlanChangeReview || !lineHasAnyAssignment || needsNewTeam));
 
   return (
-    <fieldset disabled={saving} className="min-w-0 space-y-5 wrap-anywhere">
+    <div aria-busy={saving || undefined} className="min-w-0 space-y-5 wrap-anywhere">
       <RequestHeader request={request} refresh={reload} planChange={isPlanChangeReview} />
       <MissingDetails request={request} />
+      {latestReply && (
+        <section className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[#bfd5f6] bg-ready-bg/75 px-4 py-3 text-xs sm:text-sm">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-ready">
+                <span className="size-1.5 rounded-full bg-current" />
+                Reply from {latestReply.actor?.full_name ?? request.account_lead.full_name}
+              </span>
+              <span className="font-mono text-[11px] text-muted">{day(latestReply.at, true)}</span>
+            </div>
+            {latestReply.text && (
+              <p dir="auto" className="line-clamp-3 whitespace-pre-line text-ink" title={latestReply.text}>“{latestReply.text}”</p>
+            )}
+            {latestReply.diff.length > 0 && (
+              <div className="flex flex-wrap gap-x-4 gap-y-0.5 pt-0.5 text-xs text-ink-soft">
+                {latestReply.diff.map((d, i) => (
+                  <span key={i}>
+                    <strong>{changeLabel(d)}:</strong>{" "}
+                    <span className="font-mono text-ready">{changeValue(d.after)}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setSummaryTab("discussion")}
+            className="shrink-0 text-xs font-semibold text-ready hover:underline"
+          >
+            View in Discussion →
+          </button>
+        </section>
+      )}
 
       {/* Horizontal Need Tab Strip (zero duplicate Plan change tab!) */}
       {request.status !== "cancelled" && (
@@ -166,9 +213,13 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
                   change={change}
                   save={save}
                   selectLine={(lineId) => select(lineId)}
-                  replacingTeam={replaceLineId === line.line_id}
-                  onToggleReplace={() => setReplaceLineId(replaceLineId === line.line_id ? null : line.line_id)}
+                  replacingTeam={replacing}
+                  onToggleReplace={toggleReplace}
                 />
+              )}
+
+              {showBooked && (
+                <BookedTeam userId={userId} line={line} region={region} replacing={replacing} onToggleReplace={toggleReplace} />
               )}
 
               {showMatching && (
@@ -179,12 +230,16 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
                   save={(path, body, message) => save(path, body, message, line.line_id)}
                   clearProposalError={saveError?.optionLine === line.line_id ? () => setSaveError(undefined) : undefined}
                   line={line}
-                  region={regions?.find((item) => item.region_code === line.region_code)?.name ?? line.region_code ?? "Region pending"}
+                  region={region}
                   awaitingInfo={needsInfo}
                   conflict={conflict}
                   clearPeriod={() => setConflict(null)}
                   selectLine={(lineId) => select(lineId)}
                   openDiscussion={() => setSummaryTab("discussion")}
+                  onDraftNote={(text) => {
+                    setPrefillNote({ id: Date.now(), text });
+                    setSummaryTab("discussion");
+                  }}
                 />
               )}
             </>
@@ -199,10 +254,13 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
           step={step}
           select={select}
           save={save}
+          saving={saving}
+          hasLeadReply={!!latestReply}
+          prefillNote={prefillNote}
           tab={summaryTab ?? (request.status === "needs_info" ? "discussion" : "plan")}
           onTabChange={setSummaryTab}
         />
       </div>
-    </fieldset>
+    </div>
   );
 }

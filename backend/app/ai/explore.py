@@ -46,10 +46,11 @@ percentage points ("coverage_change_points"): positive is a gain, zero brings no
 negative is worse. Mention every option that ran, with its coverage and the periods it leaves
 uncovered. Then say what each one costs the customer: remote work, moved dates and a
 date outside the contract ("exceeds_contract"), a lower level or a shared seat, and
-handovers. For a concession, always say whether it can be sent to the account lead now
-and, when it cannot, why. Name the people an option brings in and say in a few words why they fit
-the work, using only what their biography states. Say plainly when a lever brings
-nothing. When asked about near misses, name every person returned with the one
+handovers. When "exceeds_contract" is null the request has no contract: do not mention
+one. For a concession that adds coverage, say whether it can be sent to the account lead
+now and, when it cannot, why. Name the people an option brings in and say in a few
+words why they fit the work, using only what their biography states. Say plainly when a
+lever brings nothing. When asked about near misses, name every person returned with the one
 constraint each misses.
 
 Your recommendation is advice. Nothing is applied from this panel: never say that
@@ -60,7 +61,8 @@ note for the account lead, write a short message the manager can send, with the
 options and their figures.
 
 Write coverage with its sign, like 75% coverage. Answer in at most 170 words: one or
-two sentences per option, then your recommendation.
+two factual sentences per option. Do not add a closing recommendation; let the staffing
+manager decide which trade-off to pursue with the account lead.
 """
 
 
@@ -125,7 +127,7 @@ def tools(
             "simulate_date_shift",
             "Teams the solver finds when the need keeps its length but starts "
             "shift_weeks weeks later (or earlier when negative), and whether the moved "
-            "dates leave the contract window.",
+            "dates leave the contract window, when there is a contract.",
             Shift,
             lambda args: _compared(
                 simulations.date_shift(conn, request, line, args.shift_weeks), baseline

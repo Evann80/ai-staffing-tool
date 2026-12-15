@@ -904,6 +904,75 @@
         }
       }
     },
+    "/api/requests/{request_id}/answers/draft": {
+      "post": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Draft Answer",
+        "description": "Detect structured line updates implied by an account lead's reply before approval.\n\nArgs:\n    request_id: Request awaiting information.\n    body: Free-text reply typed by the account lead.\n    user_id: The customer's account lead.\n\nReturns:\n    Proposed line updates and diffs when the reply implies changes, or empty lists\n    when it implies none, and whether the lead will answer later.\n\nRaises:\n    HTTPException: If access is denied or the request is not awaiting information.",
+        "operationId": "draft_answer_api_requests__request_id__answers_draft_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TextIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnswerDraft"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/requests/{request_id}/answers": {
       "post": {
         "tags": [
@@ -2749,6 +2818,43 @@
         "title": "AnalyzeIn",
         "description": "The text of a new request, before it is turned into lines."
       },
+      "AnswerDraft": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineAnswerIn"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "diff": {
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            },
+            "type": "array",
+            "title": "Diff"
+          },
+          "keep_open": {
+            "type": "boolean",
+            "title": "Keep Open",
+            "description": "The lead will answer later.",
+            "default": false
+          },
+          "ai": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "AnswerDraft",
+        "description": "Structured field edits detected in an account lead's reply, awaiting confirmation."
+      },
       "AnswerIn": {
         "properties": {
           "lines": {
@@ -2768,6 +2874,12 @@
               }
             ],
             "title": "Note"
+          },
+          "keep_open": {
+            "type": "boolean",
+            "title": "Keep Open",
+            "description": "The note postpones the answer. Ignored if a field changes.",
+            "default": false
           }
         },
         "type": "object",
@@ -3780,6 +3892,7 @@
               "submitted",
               "question_asked",
               "question_answered",
+              "answer_pending",
               "proposed",
               "confirmed",
               "plan_changed",
@@ -4035,6 +4148,7 @@
               "submitted",
               "question_asked",
               "question_answered",
+              "answer_pending",
               "proposed",
               "confirmed",
               "plan_changed",
@@ -6343,6 +6457,12 @@
           "rationale": {
             "type": "string",
             "title": "Rationale"
+          },
+          "handover": {
+            "type": "string",
+            "title": "Handover",
+            "description": "Who takes over from whom, computed by code. Empty if nobody.",
+            "default": ""
           },
           "coverage_pct": {
             "type": "integer",

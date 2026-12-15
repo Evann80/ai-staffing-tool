@@ -11,7 +11,7 @@ from app import flow, matching
 from app.ai.fixes import FixAdvice
 from app.api import schemas as s
 from app.request_actions import validate_line
-from app.request_coverage import outdated_lines
+from app.request_coverage import booked_days, outdated_lines
 from app.requests_data import detail
 
 EDITABLE = {"start_date", "end_date", "fte", "headcount", "region_code", "remote_ok"}
@@ -213,12 +213,27 @@ def change_plan(conn: Connection, request_id: int, user_id: int, payload: dict) 
     return status
 
 
+def _working_days(conn: Connection, request_id: int, line_id: int) -> list[date]:
+    """List the days a line needs people, without weekends and customer holidays.
+
+    Args:
+        conn: Connection used to read the calendar.
+        request_id: Request holding the line.
+        line_id: Line whose current dates apply.
+
+    Returns:
+        Ordered working days of the line.
+    """
+    return [day for day, _ in booked_days(conn, [request_id])[line_id]]
+
+
 def _build_replacement_team(
     line: s.RequestLine,
     old: s.LineAssignment,
     start: date,
     end: date,
     replacement: s.PersonRef,
+    working_days: list[date],
 ) -> list[s.ProposedAssignment]:
     """Build the revised proposed assignments after carving out one conflicting period.
 
@@ -228,9 +243,11 @@ def _build_replacement_team(
         start: First day of the conflict window.
         end: Last day of the conflict window.
         replacement: Person covering the conflicting days.
+        working_days: Days the line needs people.
 
     Returns:
         Proposed assignments with the conflicting dates reassigned to the replacement.
+        What is left before or after them is dropped if it holds no working day.
     """
     team = []
     for a in line.assignments:
@@ -244,7 +261,7 @@ def _build_replacement_team(
                 (old.person, end + timedelta(days=1), old.end_date),
             ]
         for person, first, last in spans:
-            if first <= last:
+            if any(first <= day <= last for day in working_days):
                 team.append(
                     s.ProposedAssignment(
                         **person.model_dump(), start_date=first, end_date=last, fte=a.fte
@@ -317,7 +334,8 @@ def replace_conflict(
         and line.region_code is not None
         and pick.person.region_code != line.region_code
     )
-    team = _build_replacement_team(line, old, start, end, replacement)
+    days = _working_days(conn, request.request_id, line.line_id)
+    team = _build_replacement_team(line, old, start, end, replacement, days)
     return line.line_id, team, old.person, replacement, enable_remote
 
 
@@ -332,6 +350,7 @@ class FixShortlist:
         ranked: Eligible people, best first. Someone on an adjacent booking comes
             before a higher score.
         adjacent: People already on the line within three days of the gap.
+        working_days: Days the line needs people.
     """
 
     gap: s.Conflict
@@ -339,6 +358,7 @@ class FixShortlist:
     old: s.LineAssignment
     ranked: list[s.Candidate]
     adjacent: set[int]
+    working_days: list[date]
 
 
 def fix_shortlist(conn: Connection, request: s.RequestDetail) -> FixShortlist:
@@ -386,7 +406,8 @@ def fix_shortlist(conn: Connection, request: s.RequestDetail) -> FixShortlist:
     ranked = sorted(
         eligible, key=lambda c: (c.person.person_id in adjacent, c.score), reverse=True
     )
-    return FixShortlist(gap, line, old, ranked, adjacent)
+    days = _working_days(conn, request.request_id, line.line_id)
+    return FixShortlist(gap, line, old, ranked, adjacent, days)
 
 
 def _fix_payload(shortlist: FixShortlist, pick: s.Candidate, rationale: str) -> dict:
@@ -409,7 +430,7 @@ def _fix_payload(shortlist: FixShortlist, pick: s.Candidate, rationale: str) -> 
         )
         for action, aid, p in [("end", old.assignment_id, old.person), ("add", None, replacement)]
     ]
-    team = _build_replacement_team(line, old, start, end, replacement)
+    team = _build_replacement_team(line, old, start, end, replacement, shortlist.working_days)
     return {
         "line_id": line.line_id,
         "conflict": gap.model_dump(mode="json"),

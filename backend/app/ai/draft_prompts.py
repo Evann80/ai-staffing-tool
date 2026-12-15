@@ -196,3 +196,21 @@ Include direction words in the quote when adjacent. Never compute a date.
 """
     + MEASUREMENTS
 )
+
+ANSWER = (
+    """The account lead is replying to a staffing manager's question on an existing request.
+Extract only concrete updates that the reply explicitly confirms or provides for existing
+request lines (for example: allowing remote work, supplying missing dates, FTE, headcount
+or region, or agreeing to shift dates).
+If the reply is purely conversational, asks for more time, declines the suggested change,
+or does not clearly confirm any concrete line update, return edits as an empty list [].
+Never invent updates that the reply does not clearly confirm.
+Set needs_more_time to true only if the lead postpones the answer, for example to check with
+the client first. A refusal, a decision or any information about the question is an answer,
+even a partial one: set it to false. When in doubt, set it to false.
+If there is only one request line and the reply clearly confirms a change (such as
+"ok for remote", "remote is fine", or "let's shift by two weeks"), apply that edit to
+that line.
+"""
+    + CHANGE
+)

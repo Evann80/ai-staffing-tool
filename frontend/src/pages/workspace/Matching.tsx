@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ConflictError } from "../../api";
 import { CopilotPanel } from "../../layout/CopilotPanel";
-import { SegmentedControl, ToggleSwitch } from "../../layout/Controls";
-import { skillLabel } from "../../layout/format";
+import { Collapse, SegmentedControl, ToggleSwitch } from "../../layout/Controls";
 import { useApi } from "../../layout/useApi";
 import type { Conflict, ExploreLineOut, RequestDetail, RequestLine, StaffingOptions } from "../../types";
 import { ConcessionStatus } from "../request/Concession";
 import { Spark } from "../request/RequestUi";
 import { Alternatives } from "./Alternatives";
-import { type Actions, Failure, link, messageOf, period, primary, secondary, volume } from "./common";
+import { type Actions, Failure, link, messageOf, period, primary, secondary } from "./common";
 import { FindPerson } from "./FindPerson";
+import { NeedSummary } from "./NeedSummary";
 import { hasDraft, nextOpenLine } from "./plan";
 import { TeamOptions, type TeamLookup } from "./TeamOptions";
 
@@ -23,10 +23,11 @@ type Props = Actions & {
   clearProposalError?: () => void;
   selectLine: (lineId: number) => void;
   openDiscussion?: () => void;
+  onDraftNote?: (text: string) => void;
 };
 
 export function Matching({
-  request, line, region, awaitingInfo, conflict, clearPeriod, clearProposalError, selectLine, openDiscussion, userId, save,
+  request, line, region, awaitingInfo, conflict, clearPeriod, clearProposalError, selectLine, openDiscussion, onDraftNote, userId, save,
 }: Props) {
   const multiple = line.headcount !== 1;
   const complete = !line.missing_fields.length;
@@ -47,6 +48,9 @@ export function Matching({
   const [busy, setBusy] = useState(false);
   const [compared, setCompared] = useState(false);
   const [optError, setOptError] = useState("");
+  const [diagnoseTrigger, setDiagnoseTrigger] = useState<{ id: number; prompt: string } | null>(null);
+  const [explorerActive, setExplorerActive] = useState(false);
+  const [explorerPinnedTop, setExplorerPinnedTop] = useState(false);
   const saved = useApi<StaffingOptions | null>(userId, !complete || remote || manualOptions !== undefined ? null : base);
   const data = manualOptions === undefined ? saved.data : manualOptions;
   const failure = optError || saved.error;
@@ -127,31 +131,91 @@ export function Matching({
   const available = !!data?.options.length;
   // Changes to the need that Python found when nobody fits it as written.
   const alternatives = !remote && !awaitingInfo && data?.alternatives?.variants.length ? data.alternatives : undefined;
+  const bestOption = available ? data.options[0] : undefined;
+  const bestCoverage = bestOption?.coverage_pct ?? 0;
+  const hasConfirmed = request.lines.some((l) => l.assignments.some((a) => a.status === "confirmed"));
+  const canAskLead = request.status === "ready_to_staff" || request.status === "needs_info" || (request.status === "proposed" && !hasConfirmed);
+  const leadFirstName = request.account_lead.full_name.split(" ")[0];
+  const isHardNeed = !awaitingInfo && !waiting && (!!empty || !!alternatives || !!conflict || (available && bestCoverage < 100));
+
+  // Keep the trade-off explorer pinned at the top once shown for a hard need or used,
+  // so toggling "Include remote" recomputes teams without moving or wiping the chat.
+  useEffect(() => {
+    if (isHardNeed || explorerActive) setExplorerPinnedTop(true);
+  }, [isHardNeed, explorerActive]);
+
+  const showExplorerTop = explorerPinnedTop || isHardNeed;
+
+  const explorerPanel = !awaitingInfo && (
+    <CopilotPanel<ExploreLineOut["suggested_levers"]>
+      key={line.line_id}
+      title="Explore trade-offs with Mistral"
+      subtitle="Simulate remote, date shifts, concessions, or near-miss profiles without changing bookings."
+      placeholder="Ask e.g. compare remote vs +2 weeks vs lowering a skill level…"
+      toolLabel="simulation"
+      loadingLabel="Running deterministic simulations with Mistral…"
+      tone={showExplorerTop ? "accent" : "default"}
+      collapsible
+      defaultOpen={showExplorerTop}
+      trigger={diagnoseTrigger}
+      onActiveChange={setExplorerActive}
+      suggestions={[
+        "Compare remote work, a +2 week shift, and lowering a skill level",
+        "Who are the closest near-miss candidates and what blocks them?",
+        "Check if a +1 week or +4 week shift unlocks full coverage",
+      ]}
+      ask={async (messages) => {
+        const res = await api<ExploreLineOut>(userId, `/lines/${line.line_id}/explore`, { messages });
+        return { answer: res.answer, tools_used: res.tools_used, ai: res.ai, extra: res.suggested_levers };
+      }}
+      renderActions={(turn) => {
+        const levers = turn.extra ?? [];
+        const canEnableRemote = levers.includes("enable_remote") && !remote && !line.remote_ok;
+        const canDraftForLead = canAskLead && !!onDraftNote;
+        const cleanSummary = turn.content.replaceAll("**", "").trim();
+        if (!canEnableRemote && !canDraftForLead && !(levers.includes("ask_lead") && openDiscussion)) return null;
+        return (
+          <div className="flex flex-wrap gap-2 pt-0.5">
+            {canDraftForLead && (
+              <button
+                type="button"
+                onClick={() => onDraftNote(
+                  `Hi ${leadFirstName}, regarding “${line.label}” (${period(line, true)}):\n\n${cleanSummary}\n\nWhat flexibility does ${request.customer.name} have on this need?`,
+                )}
+                className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
+              >
+                <Spark size={11} /> Draft note for {leadFirstName}
+              </button>
+            )}
+            {canEnableRemote && (
+              <button
+                type="button"
+                onClick={() => handleRemoteToggle(true)}
+                className="btn btn-secondary min-h-0 px-3 py-1 text-xs"
+              >
+                Turn on “Include remote”
+              </button>
+            )}
+            {!canDraftForLead && levers.includes("ask_lead") && openDiscussion && (
+              <button
+                type="button"
+                onClick={openDiscussion}
+                className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
+              >
+                Open Discussion →
+              </button>
+            )}
+          </div>
+        );
+      }}
+    />
+  );
 
   return (
     <div className="surface space-y-5 p-5">
       {/* Clean Single Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft pb-4">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-soft">
-            <span className="text-sm font-semibold text-ink">{volume(line)}</span>
-            <span className="text-line">|</span>
-            <span className="font-mono">
-              {period(line, true)}{line.working_days != null && ` · ${line.working_days} working ${line.working_days === 1 ? "day" : "days"}`}
-            </span>
-            <span className="text-line">|</span>
-            <span>{region}{line.remote_ok ? " · Remote OK" : " · On site"}</span>
-          </div>
-          {line.skills.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {line.skills.map((skill) => (
-                <span key={skill.skill_id} className="rounded-md bg-subtle px-2 py-0.5 text-[11px] font-medium text-ink-soft">
-                  {skillLabel(skill)}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
+        <NeedSummary line={line} region={region} />
 
         {complete && (
           <div className="flex flex-wrap items-center gap-3">
@@ -177,13 +241,46 @@ export function Matching({
           Missing details ({line.missing_fields.join(", ")}). Use the <strong>Discussion</strong> tab on the right to ask {request.account_lead.full_name}.
         </div>
       ) : (
-        <>
+        <div className="flex flex-col gap-5">
           {awaitingInfo && (
-            <p className="rounded-lg bg-needs-info-bg px-3.5 py-2 text-xs text-needs-info">
+            <p className="order-1 rounded-lg bg-needs-info-bg px-3.5 py-2 text-xs text-needs-info">
               Preview only while other details on this request are missing. You can select once the request is ready.
             </p>
           )}
 
+          {/* Single stable slot for diagnosis banner & trade-off explorer (never unmounts on remote toggle) */}
+          {!awaitingInfo && (
+            <div className={`${showExplorerTop ? "order-1" : "order-3"} space-y-3`}>
+              <Collapse open={isHardNeed && !explorerActive}>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f0c7a8] bg-[#fffaf4] px-4 py-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink sm:text-sm">
+                      <span className="inline-flex items-center gap-1 text-action"><Spark size={12} /></span>
+                      {available && bestOption
+                        ? `Current constraints cap coverage at ${bestCoverage}% (${bestOption.short_days} FTE-days open)`
+                        : "No full-coverage team under current constraints"}
+                    </div>
+                    <p className="text-xs text-ink-soft">
+                      Before confirming an incomplete schedule, ask Mistral to compare remote work, date shifts, and skill concessions.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDiagnoseTrigger({
+                      id: Date.now(),
+                      prompt: "Compare remote work, a +2 week shift, and lowering a skill level",
+                    })}
+                    className="btn btn-primary min-h-0 shrink-0 px-3.5 py-2 text-xs"
+                  >
+                    <Spark size={12} /> Diagnose & compare trade-offs
+                  </button>
+                </div>
+              </Collapse>
+              {explorerPanel}
+            </div>
+          )}
+
+          <div className="order-2 space-y-5">
           {concession && (
             <div className="space-y-2">
               <ConcessionStatus concession={concession} line={line} lead={request.account_lead.full_name} />
@@ -296,60 +393,11 @@ export function Matching({
               )}
             </section>
           )}
-
-          {/* What-If Staffing Explorer (expanded by default on hard/partial/blocked needs, collapsed on clean 100% matches) */}
-          {!awaitingInfo && (
-            <CopilotPanel<ExploreLineOut["suggested_levers"]>
-              key={line.line_id}
-              title="Explore trade-offs with Mistral"
-              subtitle="Simulate remote, date shifts, concessions, or near-miss profiles without changing bookings."
-              placeholder="Ask e.g. compare remote vs +2 weeks vs lowering a skill level…"
-              toolLabel="simulation"
-              collapsible
-              defaultOpen={!!(empty || alternatives || conflict || (available && (data.options[0]?.short_days ?? 0) > 0))}
-              suggestions={[
-                "Compare remote, a +2 week shift, and lowering a skill level",
-                "Who are the closest near-miss candidates and what blocks them?",
-                "What is the safest trade-off to propose to the account lead?",
-              ]}
-              ask={async (messages) => {
-                const res = await api<ExploreLineOut>(userId, `/lines/${line.line_id}/explore`, { messages });
-                return { answer: res.answer, tools_used: res.tools_used, ai: res.ai, extra: res.suggested_levers };
-              }}
-              renderActions={(turn) => {
-                const levers = turn.extra ?? [];
-                const canEnableRemote = levers.includes("enable_remote") && !remote && !line.remote_ok;
-                const canAskLead = levers.includes("ask_lead") && !!openDiscussion;
-                if (!canEnableRemote && !canAskLead) return null;
-                return (
-                  <div className="flex flex-wrap gap-2 pt-0.5">
-                    {canEnableRemote && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoteToggle(true)}
-                        className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
-                      >
-                        Turn on “Include remote”
-                      </button>
-                    )}
-                    {canAskLead && (
-                      <button
-                        type="button"
-                        onClick={openDiscussion}
-                        className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
-                      >
-                        Open Discussion →
-                      </button>
-                    )}
-                  </div>
-                );
-              }}
-            />
-          )}
+          </div>
 
           {/* Gentle Natural Flow Nudge to the Next Open Need (never forcefully teleports!) */}
           {nextNeed && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f4ccb4] bg-action-tint px-4 py-3">
+            <div className="order-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f4ccb4] bg-action-tint px-4 py-3">
               <span className="text-xs font-medium text-ink">
                 ✓ Selection staged for <strong>{line.label}</strong>.
               </span>
@@ -358,7 +406,7 @@ export function Matching({
               </button>
             </div>
           )}
-        </>
+        </div>
       )}
     </div>
   );

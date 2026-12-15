@@ -1,19 +1,25 @@
 import { useState } from "react";
+import { isDiscussion } from "../request/Discussion";
 import { SegmentedControl } from "../../layout/Controls";
 import type { RequestDetail } from "../../types";
 import { type Actions, period } from "./common";
 import { awaitsRelease, hasDraft, lineHasConflict, needState, plannedAssignments, type WorkspaceStep } from "./plan";
-import { WorkspaceDiscussion } from "./RequestPanel";
+import { type PrefillNote, WorkspaceDiscussion } from "./RequestPanel";
 
 type Props = Actions & {
   request: RequestDetail;
   step: WorkspaceStep | null;
   select: (step: WorkspaceStep) => void;
+  saving?: boolean;
+  hasLeadReply?: boolean;
+  prefillNote?: PrefillNote;
   tab?: "plan" | "discussion";
   onTabChange?: (tab: "plan" | "discussion") => void;
 };
 
-export function BookingSummary({ request, step, select, userId, save, tab: controlledTab, onTabChange }: Props) {
+export function BookingSummary({
+  request, step, select, userId, save, saving = false, hasLeadReply = false, prefillNote, tab: controlledTab, onTabChange,
+}: Props) {
   const [localTab, setLocalTab] = useState<"plan" | "discussion">(request.status === "needs_info" ? "discussion" : "plan");
   const tab = controlledTab ?? localTab;
   const setTab = onTabChange ?? setLocalTab;
@@ -29,7 +35,7 @@ export function BookingSummary({ request, step, select, userId, save, tab: contr
   const releaseOnly = !!projection && !request.lines.some(hasDraft);
   const canConfirm = request.status === "proposed" && !blocked && request.event_id !== null && !!projection;
   const isConfirmed = request.status === "confirmed";
-  const discussionCount = request.events.filter((e) => e.type === "question_asked" || e.type === "question_answered").length;
+  const discussionCount = request.events.filter(isDiscussion).length;
 
   return (
     <aside className="lg:sticky lg:top-20">
@@ -46,7 +52,12 @@ export function BookingSummary({ request, step, select, userId, save, tab: contr
               {
                 value: "discussion",
                 label: "Discussion",
-                badge: discussionCount > 0 ? (
+                badge: hasLeadReply ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-ready-bg px-1.5 font-mono text-[10px] font-semibold text-ready">
+                    <span className="size-1.5 rounded-full bg-current" />
+                    {discussionCount || "New"}
+                  </span>
+                ) : discussionCount > 0 ? (
                   <span className="rounded-full bg-subtle px-1.5 font-mono text-[10px] text-ink-soft">{discussionCount}</span>
                 ) : undefined,
               },
@@ -160,67 +171,70 @@ export function BookingSummary({ request, step, select, userId, save, tab: contr
                 <a href="#contract-notice" className="underline underline-offset-2">Some work falls outside contract dates</a>. Booking does not edit the contract.
               </div>
             )}
-
-            {/* Sticky Primary Committing Action */}
-            {request.status !== "cancelled" && (
-              <div className="space-y-2 border-t border-line-soft pt-3">
-                {request.status === "proposed" && (
-                  <div className="flex justify-between text-xs">
-                    <span className="text-muted">Booked now</span>
-                    <span className="font-mono text-ink-soft">
-                      {request.staffing.covered_fte_days} / {demand ?? "—"} FTE-d
-                    </span>
-                  </div>
-                )}
-                {blocked ? (
-                  <button
-                    type="button"
-                    onClick={() => firstConflictLineId !== undefined && select(firstConflictLineId)}
-                    className="btn w-full bg-conflict text-white hover:bg-[#911106]"
-                  >
-                    Resolve {request.conflicts.length} {request.conflicts.length === 1 ? "conflict" : "conflicts"} →
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={!canConfirm}
-                    onClick={() => save(
-                      `/requests/${request.request_id}/confirm`,
-                      { event_id: request.event_id },
-                      releaseOnly
-                        ? "Outdated bookings released. The remaining work is open for staffing."
-                        : partial
-                          ? "Bookings confirmed. Remaining work stays visible in Open seats."
-                          : "Bookings confirmed. All needs are covered.",
-                    )}
-                    className="btn btn-primary w-full"
-                  >
-                    {isConfirmed
-                      ? "✓ Bookings confirmed"
-                      : !projection
-                        ? "Select a team or person to confirm"
-                        : releaseOnly
-                          ? "Confirm and release bookings"
-                          : partial
-                            ? `Confirm partial bookings (${pct}%)`
-                            : request.staffing.covered_fte_days > 0
-                              ? "Confirm updated bookings"
-                              : "Confirm bookings (100%)"}
-                  </button>
-                )}
-                <p className="text-center text-[11px] text-muted">
-                  {isConfirmed
-                    ? "Reserved atomically. Select any need to revise."
-                    : releaseOnly
-                      ? "Outdated bookings stay reserved until you confirm."
-                      : "No capacity is reserved until you confirm."}
-                </p>
-              </div>
-            )}
           </div>
         ) : (
           <div className="p-3">
-            <WorkspaceDiscussion userId={userId} save={save} request={request} embedded />
+            <WorkspaceDiscussion userId={userId} save={save} request={request} prefillNote={prefillNote} embedded />
+          </div>
+        )}
+
+        {/* Always-Visible Primary Committing Action Footer (stays visible even while reading Discussion) */}
+        {request.status !== "cancelled" && (
+          <div className="space-y-2 border-t border-line-soft bg-page/50 px-4 py-3.5">
+            {request.status === "proposed" && (
+              <div className="flex justify-between text-xs">
+                <span className="text-muted">Booked now</span>
+                <span className="font-mono text-ink-soft">
+                  {request.staffing.covered_fte_days} / {demand ?? "—"} FTE-d
+                </span>
+              </div>
+            )}
+            {blocked ? (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => firstConflictLineId !== undefined && select(firstConflictLineId)}
+                className="btn w-full bg-conflict text-white hover:bg-[#911106]"
+              >
+                Resolve {request.conflicts.length} {request.conflicts.length === 1 ? "conflict" : "conflicts"} →
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!canConfirm || saving}
+                onClick={() => save(
+                  `/requests/${request.request_id}/confirm`,
+                  { event_id: request.event_id },
+                  releaseOnly
+                    ? "Outdated bookings released. The remaining work is open for staffing."
+                    : partial
+                      ? "Bookings confirmed. Remaining work stays visible in Open seats."
+                      : "Bookings confirmed. All needs are covered.",
+                )}
+                className="btn btn-primary w-full"
+              >
+                {saving
+                  ? "Saving…"
+                  : isConfirmed
+                    ? "✓ Bookings confirmed"
+                    : !projection
+                      ? "Select a team or person to confirm"
+                      : releaseOnly
+                        ? "Confirm and release bookings"
+                        : partial
+                          ? `Confirm partial bookings (${pct}%)`
+                          : request.staffing.covered_fte_days > 0
+                            ? "Confirm updated bookings"
+                            : "Confirm bookings (100%)"}
+              </button>
+            )}
+            <p className="text-center text-[11px] text-muted">
+              {isConfirmed
+                ? "Reserved atomically. Select any need to revise."
+                : releaseOnly
+                  ? "Outdated bookings stay reserved until you confirm."
+                  : "No capacity is reserved until you confirm."}
+            </p>
           </div>
         )}
       </div>

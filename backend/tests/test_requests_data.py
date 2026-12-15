@@ -251,6 +251,11 @@ def test_one_answer_updates_two_lines_and_records_one_diff(
         ("end_date", None, "2027-03-05"),
     }
     assert client.post(f"{url}/answers", headers=CLAIRE, json=answer).status_code == 409
+    follow_up = client.post(
+        f"{url}/answers", headers=CLAIRE, json={"lines": [], "note": "Client also approved remote."}
+    )
+    assert follow_up.status_code == 200 and follow_up.json()["status"] == "ready_to_staff"
+    assert detail(conn, rid).events[-1].summary == "Added a follow-up note"
 
 
 def test_an_answer_can_allow_remote_work_on_a_complete_need(
@@ -287,6 +292,56 @@ def test_an_answer_can_allow_remote_work_on_a_complete_need(
     assert (later.headcount, later.remote_ok) == (3, True)
 
 
+def test_answer_draft_route_detects_remote_update_without_writing(
+    conn: Connection, client: TestClient, delivery: dict, mistral
+) -> None:
+    import httpx2
+
+    delivery["lines"][0]["remote_ok"] = False
+    rid = client.post("/requests", headers=CLAIRE, json=delivery).json()["request_id"]
+    conn.execute("UPDATE staffing_requests SET status='needs_info' WHERE request_id=%s", (rid,))
+    flow.record(conn, rid, 1, "question_asked", "Asked a question", text="Can it be remote?")
+    line = detail(conn, rid).lines[0]
+
+    mistral.return_value = httpx2.Response(
+        200,
+        json={
+            "id": "draft-1",
+            "model": "mistral-medium-2604",
+            "object": "chat.completion",
+            "created": 1,
+            "usage": {"prompt_tokens": 200, "completion_tokens": 60},
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "stop",
+                    "message": {
+                        "role": "assistant",
+                        "content": (
+                            f'{{"edits":[{{"line_id":{line.line_id},'
+                            '"source_quote":"Ok for remote work","dates":null,"effort":null,'
+                            '"headcount":null,"headcount_delta":null,"region_code":null,'
+                            '"remote_ok":true}],"needs_more_time":false}'
+                        ),
+                    },
+                }
+            ],
+        },
+    )
+
+    res = client.post(
+        f"/requests/{rid}/answers/draft", headers=CLAIRE, json={"text": "Ok for remote work"}
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert len(body["diff"]) == 1 and body["diff"][0]["field"] == "remote_ok"
+    assert body["diff"][0]["after"] == "true"
+    assert len(body["lines"]) == 1
+    assert body["lines"][0]["line_id"] == line.line_id and body["lines"][0]["remote_ok"] is True
+    # Read-only: database row stays unchanged until the user approves.
+    assert detail(conn, rid).lines[0].remote_ok is False
+
+
 @pytest.mark.parametrize("complete", [True, False])
 def test_message_only_answer_closes_question_without_editing_fields(
     conn: Connection, client: TestClient, delivery: dict, complete: bool
@@ -316,6 +371,31 @@ def test_message_only_answer_closes_question_without_editing_fields(
     assert client.get(f"/requests/{rid}", headers=SOFIA).json()["events"][-1]["text"] == (
         saved.events[-1].text
     )
+
+
+def test_a_postponed_answer_keeps_the_question_open_until_the_real_one(
+    conn: Connection, client: TestClient, delivery: dict
+) -> None:
+    rid = client.post("/requests", headers=CLAIRE, json=delivery).json()["request_id"]
+    conn.execute("UPDATE staffing_requests SET status='needs_info' WHERE request_id=%s", (rid,))
+    flow.record(conn, rid, 1, "question_asked", "Asked a question", text="Can it be remote?")
+    before = detail(conn, rid)
+    path = f"/requests/{rid}/answers"
+
+    later = {"lines": [], "note": "Let me check with my client", "keep_open": True}
+    assert client.post(path, headers=CLAIRE, json=later).json()["status"] == "needs_info"
+    saved = detail(conn, rid)
+    assert saved.status == "needs_info"
+    assert saved.pending_question == before.pending_question
+    assert (saved.events[-1].type, saved.events[-1].text) == ("answer_pending", later["note"])
+
+    # A confirmed field change is an answer, whatever the flag says.
+    line = {"line_id": saved.lines[0].line_id, "remote_ok": not saved.lines[0].remote_ok}
+    final = {"lines": [line], "note": "Remote is ok", "keep_open": True}
+    assert client.post(path, headers=CLAIRE, json=final).json()["status"] == "ready_to_staff"
+    answered = detail(conn, rid)
+    assert answered.pending_question is None
+    assert answered.events[-1].type == "question_answered"
 
 
 def test_invalid_answer_preserves_all_lines_and_activity(

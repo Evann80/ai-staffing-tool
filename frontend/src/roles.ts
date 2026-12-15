@@ -53,15 +53,7 @@ export function demoUsers(users: User[], leadId: number): DemoRole[] {
   });
 }
 
-/** Keep the current request open when switching between Account Lead and Staffing Manager in the demo. */
-export function demoDestination(role: DemoRole, current: Role, request?: DemoRequest) {
-  if (!request) return { person: role.user, to: role.home, requestId: undefined };
-  if (role.id === "staffing_manager" && current !== "staffing_manager") {
-    return { person: role.user, to: `/queue/${request.id}${request.search}`, requestId: request.id };
-  }
-  if (role.id === "account_lead" && current !== "account_lead") {
-    const owner = role.accounts.find((a) => a.user_id === request.ownerId) ?? role.user;
-    return { person: owner, to: `/requests/${request.id}`, requestId: request.id };
-  }
+/** Always land on each role's home view when switching personas in the header. */
+export function demoDestination(role: DemoRole) {
   return { person: role.user, to: role.home, requestId: undefined };
 }

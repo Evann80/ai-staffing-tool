@@ -9,7 +9,7 @@ from psycopg import Connection, Error
 
 from app import flow
 from app.ai.client import completion
-from app.ai.draft_prompts import ANALYZE, CHANGE
+from app.ai.draft_prompts import ANALYZE, ANSWER, CHANGE
 from app.ai.intents import (
     AfterToday,
     ChangeTarget,
@@ -23,7 +23,10 @@ from app.ai.intents import (
     Offset,
     Plan,
     RelativeDay,
+    Reply,
     quoted,
+    sentences_quoted,
+    single_spaced,
     with_trailing_year,
 )
 from app.api import schemas as s
@@ -159,6 +162,8 @@ def _draft(
     skills: dict[int, s.Skill],
     regions: dict[str, str],
     dates: RequestDates,
+    *,
+    alone: bool,
 ) -> s.DraftLine:
     """Check quotes and catalog references, then run the same checks as submission.
 
@@ -168,6 +173,7 @@ def _draft(
         skills: Official catalog entries by database id.
         regions: Allowed staffing regions.
         dates: Calendar for resolving and checking the proposed period.
+        alone: Whether this is the only need of the message.
 
     Returns:
         An editable line, including a question only when information is missing.
@@ -176,24 +182,23 @@ def _draft(
 
     if not quoted(need.source_quote, raw_text):
         raise ValueError("Invalid source quote")
+    # A phase cannot borrow facts from another one. A single need owns the whole message,
+    # because people often write the dates or the allocation in a later paragraph.
+    scope = raw_text if alone else need.source_quote
     matches = []
     seen = set()
     for match in need.skills:
         skill = skills[match.skill_id]
         # A broader quote cannot override a phrase borrowed from another phase.
-        if quoted(match.matched_from, raw_text) and match.matched_from not in need.source_quote:
+        if quoted(match.matched_from, raw_text) and match.matched_from not in scope:
             continue
         # A broader fallback clause may describe only the country of the project.
         if skill.category == "language":
             phrase = match.matched_from
             location = need.location_quote or ""
-            if (
-                not quoted(phrase, need.source_quote)
-                or phrase in location
-                or location in phrase.split()
-            ):
+            if not quoted(phrase, scope) or phrase in location or location in phrase.split():
                 continue
-        evidence = match.evidence(need.source_quote)
+        evidence = match.evidence(scope)
         if evidence is None:
             raise ValueError("Invalid skill quote")
         if match.skill_id in seen:
@@ -209,7 +214,7 @@ def _draft(
             )
         )
 
-    source = with_trailing_year(need.source_quote, raw_text)
+    source = with_trailing_year(scope, raw_text)
     start_date, end_date, duration = need.start_date, need.end_date, need.duration
     first, last = _date_mentions(start_date, end_date, source, dates.today)
     if duration and source.count(duration.quote) == 1:
@@ -264,7 +269,7 @@ def _draft(
     line = s.LineIn(
         label=need.label.strip(),
         headcount=need.headcount,
-        fte=need.effort.fte(need.source_quote) if need.effort else None,
+        fte=need.effort.fte(scope) if need.effort else None,
         start_date=start,
         end_date=end,
         region_code=region,
@@ -280,7 +285,7 @@ def _draft(
     return s.DraftLine(
         **line.model_dump(exclude={"skills"}),
         skills=matches,
-        source_quote=source,
+        source_quote=with_trailing_year(need.source_quote, raw_text),
         missing_fields=missing,
         question=question,
         warning=" ".join(filter(None, [mismatch, dates.warning(start, end)])) or None,
@@ -330,10 +335,12 @@ def analyze(
         if not draft.lines or not draft.title.strip():
             raise HTTPException(422, "Describe the staffing need and try again.")
         dates = RequestDates(today, contract)
-        needs = [_line_evidence(need, draft.lines, body.raw_text) for need in draft.lines]
-        lines = [_draft(need, body.raw_text, skills, regions, dates) for need in needs]
+        text = single_spaced(body.raw_text)
+        needs = [_line_evidence(need, draft.lines, text) for need in draft.lines]
+        alone = len(needs) == 1
+        lines = [_draft(need, text, skills, regions, dates, alone=alone) for need in needs]
         # Keep the writer's order even if the model sorts the phases chronologically.
-        lines.sort(key=lambda line: body.raw_text.index(line.source_quote))
+        lines.sort(key=lambda line: text.index(line.source_quote))
         return s.Analysis(title=draft.title.strip(), lines=lines, ai=ai)
 
 
@@ -432,7 +439,7 @@ def _diff(
         HTTPException: If the change is ambiguous or infeasible.
     """
     source = edit.source_quote
-    if not quoted(source, text):
+    if not sentences_quoted(source, text):
         raise ValueError("Invalid change quote")
     # A preserved phase may be present with all fields null. It contributes no changes.
     start, end = _changed_period(line, edit, dates, with_trailing_year(source, text))
@@ -515,7 +522,93 @@ def plan_change(
         for edit in plan.edits:
             # Popping also rejects two incompatible edits to the same line.
             line = lines.pop(edit.line_id)
-            changes.extend(_diff(line, edit, regions, text, dates))
+            changes.extend(_diff(line, edit, regions, single_spaced(text), dates))
         if not changes:
             raise HTTPException(422, "Specify which line should change and give its new values.")
         return changes, ai
+
+
+def _line_answer(line_id: int, changes: list[s.FieldChange]) -> s.LineAnswerIn:
+    """Build a partial LineAnswerIn from validated field changes on one line.
+
+    Args:
+        line_id: Target request line.
+        changes: Validated field changes produced by _diff().
+
+    Returns:
+        A LineAnswerIn carrying only the changed fields.
+    """
+    payload: dict[str, object] = {"line_id": line_id}
+    for change in changes:
+        val = change.after
+        if val is None:
+            continue
+        if change.field in {"start_date", "end_date"}:
+            payload[change.field] = date.fromisoformat(val)
+        elif change.field == "headcount":
+            payload["headcount"] = int(val)
+        elif change.field == "fte":
+            payload["fte"] = float(val)
+        elif change.field == "remote_ok":
+            payload["remote_ok"] = val == "true"
+        elif change.field == "region_code":
+            payload["region_code"] = val
+    return s.LineAnswerIn.model_validate(payload)
+
+
+def answer_draft(
+    conn: Connection,
+    detail: s.RequestDetail,
+    text: str,
+    today: date,
+    contract: ContractPeriod | None = None,
+) -> s.AnswerDraft:
+    """Read what an account lead's reply changes or postpones, without writing to the database.
+
+    Args:
+        conn: Read connection for valid region codes.
+        detail: Current request awaiting information, including the pending question.
+        text: Free-text reply typed by the account lead.
+        today: Reference date shown in the application.
+        contract: Inclusive bounds of the selected contract, absent for pre-sales.
+
+    Returns:
+        Proposed line updates and field diffs, or empty lists when no update is implied.
+        `keep_open` tells that the lead will answer later. If the model is unavailable,
+        nothing is proposed and the lead decides whether the reply answers the question.
+    """
+    if not text.strip():
+        return s.AnswerDraft()
+    regions = _regions(conn)
+    lines = {line.line_id: line for line in detail.lines}
+    pending = getattr(detail, "pending_question", None)
+    data = {
+        "today": today.isoformat(),
+        "contract_period": [day.isoformat() for day in contract] if contract else None,
+        "pending_question": pending.text if pending else None,
+        "reply": text,
+        "title": detail.title,
+        "regions": regions,
+        "lines": [
+            line.model_dump(mode="json", include={"line_id", "label", "skills", *FIELDS})
+            for line in detail.lines
+        ],
+    }
+    try:
+        with completion("answer_draft", detail.request_id, ANSWER, data, Reply) as (reply, ai):
+            dates = RequestDates(today, contract)
+            all_changes: list[s.FieldChange] = []
+            line_edits: list[s.LineAnswerIn] = []
+            for edit in reply.edits:
+                if edit.line_id not in lines:
+                    continue
+                line = lines.pop(edit.line_id)
+                line_changes = _diff(line, edit, regions, single_spaced(text), dates)
+                if line_changes:
+                    all_changes.extend(line_changes)
+                    line_edits.append(_line_answer(line.line_id, line_changes))
+            return s.AnswerDraft(
+                lines=line_edits, diff=all_changes, keep_open=reply.needs_more_time, ai=ai
+            )
+    except (HTTPException, Error, KeyError, ValueError):
+        return s.AnswerDraft()
