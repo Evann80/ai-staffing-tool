@@ -21,8 +21,8 @@ All customers, people, biographies and contracts are fictional.
 | --- | --- | --- | --- |
 | Describe a need | Turns a message into structured needs | **Enter manually** | Account lead submits |
 | Clarify | Words the question to ask | Fixed question, or your own text | Staffing manager sends |
-| Reply to a question | Finds the field updates in the reply | **Update details** | Account lead applies them or sends only the message |
-| Choose a team | Recommends one of the computed teams and explains what experience each one brings | Computed teams, or **Pick manually** | Staffing manager selects, then confirms |
+| Reply to a question | Finds the changes the reply agrees to, including skill levels | **Update details** | Account lead applies them or sends only the message |
+| Choose a team | Recommends one of the computed teams and explains what experience each one brings | Computed teams, or your own team in **Pick manually** | Staffing manager selects, then confirms |
 | Change the plan | Turns a sentence into field changes | **Edit manually** | Account lead sends, staffing manager confirms |
 | Resolve a conflict | Compares the people who can cover the gap | Computed replacement, or your own choice | Staffing manager applies, then confirms |
 | Relax a need nobody can staff | Advises on the computed alternatives | Computed alternatives | Staffing manager sends, account lead accepts |
@@ -106,7 +106,12 @@ This walkthrough follows one request through the three roles. It also works with
 
 To see a need nobody can staff, create a second request as **Claire** for **Orvane Energy**: one full-time person in France from 1 to 26 March 2027, with **Cloud infrastructure** at **expert** level and **Security and compliance** at **advanced** level. As **Sofia**, open it. No team fits, so the workspace shows the computed alternatives with Mistral's advice: lower Cloud infrastructure to advanced, or share the seat between two half-time roles. Send one to Claire. As **Claire**, open the request from **Decide →**, then accept it or decline it with a reason. After a decline, Sofia reads the reason and Mistral no longer recommends that alternative. After an acceptance, Sofia staffs the changed need as usual. Bookings made earlier can change who is available, and with it the alternatives. With a key, **Diagnose & compare trade-offs** also simulates remote work, a date shift and a lower skill level on the same need.
 
-To choose someone yourself, open **Pick manually** on the scoping line and type a name. Checking skills and availability leaves the request unchanged. A qualified person can cover a single-seat line for the full period, even after a team has been selected. **Select** or **Replace with** followed by the name updates the proposal for that line only. Existing bookings stay in place until you confirm. Once a need is fully staffed, the workspace shows the booked team, and **Change team** brings these choices back. The server rechecks availability at both steps. Use team options for multiple seats, partial coverage and handovers.
+To choose people yourself, open **Pick manually** on a need. Checking someone's skills and availability leaves the request unchanged.
+
+- **One person for the whole period.** On a single-seat need, choose **Select** next to a candidate, or search for a name and choose **Select** or **Replace with** followed by that name.
+- **Several people, or partial coverage.** Choose **+ Add to team** on each person. The **Manual team builder** shows the dates each one can take, the coverage and what stays open. **Stage manual team** saves the draft. The button says so when this replaces the current team or enables remote work. Someone below a required skill level can be added to the preview, but the team cannot be staged with them.
+
+Both update the proposal for that need only. Existing bookings stay in place until you confirm, and the server checks availability at both steps. Once a need is fully staffed, the workspace shows the booked team, and **Change team** brings these choices back.
 
 For a separate case, choose **Pre-sales** and ask for one expert in France for a one-hour workshop on retrieval-augmented generation on 19 January 2027. The workload is 0.125 FTE for one day. It contributes to pre-sales figures separately from contract staffing.
 
@@ -159,7 +164,7 @@ Two opt-in sets exercise the same functions on inputs kept separate from the pro
 (cd backend && ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k test_date)
 ```
 
-Start with [the cross-role integration tests](backend/tests/test_api_contract.py), [matching examples](backend/tests/test_matching.py), [model validation tests](backend/tests/test_ai.py) and [hand-calculated metrics](backend/tests/test_reporting.py). The assistants are covered by [the tool loop](backend/tests/test_tool_loop.py), [the KPI tools against the SQL views](backend/tests/test_leadership_assistant.py), [the read-only simulations](backend/tests/test_line_explorer.py) and [the fallbacks without Mistral](backend/tests/test_ai_fallbacks.py). After changing the API contract, regenerate the OpenAPI snapshot and frontend types.
+Start with [the cross-role integration tests](backend/tests/test_api_contract.py), [matching examples](backend/tests/test_matching.py), [teams composed by hand](backend/tests/test_manual_team.py), [model validation tests](backend/tests/test_ai.py) and [hand-calculated metrics](backend/tests/test_reporting.py). The assistants are covered by [the tool loop](backend/tests/test_tool_loop.py), [the KPI tools against the SQL views](backend/tests/test_leadership_assistant.py), [the read-only simulations](backend/tests/test_line_explorer.py) and [the fallbacks without Mistral](backend/tests/test_ai_fallbacks.py). After changing the API contract, regenerate the OpenAPI snapshot and frontend types.
 
 ```bash
 cd backend
