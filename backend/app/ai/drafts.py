@@ -575,7 +575,7 @@ def answer_draft(
     Returns:
         Proposed line updates and field diffs, or empty lists when no update is implied.
         `keep_open` tells that the lead will answer later. If the model is unavailable,
-        nothing is proposed and the reply counts as an answer, so staffing is never blocked.
+        nothing is proposed and the lead decides whether the reply answers the question.
     """
     if not text.strip():
         return s.AnswerDraft()

@@ -39,20 +39,24 @@ function changesBookings(lines: RequestLine[], diff: PlanChangeDraft["diff"]) {
   return lines.some((line) => touched.has(line.line_id) && line.assignments.some((a) => a.status === "confirmed"));
 }
 
-function ReplyUpdatesModal({
+/** The lead confirms what the reply does: apply the detected updates or, without any, close the question. */
+function ReplyModal({
   draft,
+  note,
   saving,
   onApply,
   onTextOnly,
   onClose,
 }: {
   draft: AnswerDraft;
+  note: string;
   saving: boolean;
   onApply: () => void;
   onTextOnly: () => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const changes = draft.diff ?? [];
 
   useEffect(() => {
     const dialog = ref.current;
@@ -74,20 +78,27 @@ function ReplyUpdatesModal({
       <div className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-action-tint text-action">
-              <Spark size={13} />
-            </span>
-            <h2 className="text-base font-semibold tracking-tight">Apply updates from your reply?</h2>
+            {changes.length > 0 && (
+              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-action-tint text-action">
+                <Spark size={13} />
+              </span>
+            )}
+            <h2 className="text-base font-semibold tracking-tight">
+              {changes.length ? "Apply updates from your reply?" : "Is this your answer to Staffing?"}
+            </h2>
           </div>
-          {draft.ai && <AiBadge ai={draft.ai} />}
+          {changes.length > 0 && draft.ai && <AiBadge ai={draft.ai} />}
         </div>
 
         <p className="text-xs leading-relaxed text-ink-soft sm:text-sm">
-          Mistral detected the following request {(draft.diff ?? []).length === 1 ? "update" : "updates"} in your message. Confirm to update the request details before notifying Staffing.
+          {changes.length
+            ? `Mistral detected the following request ${changes.length === 1 ? "update" : "updates"} in your message. Confirm to update the request details before notifying Staffing.`
+            : "This message leaves the request details unchanged. If it is your answer, the request goes back to Staffing as it stands. If you need more time, keep the question open."}
         </p>
 
         <div className="divide-y divide-line-soft rounded-xl border border-line bg-page px-4 py-1 text-xs sm:text-sm">
-          {(draft.diff ?? []).map((item, idx) => (
+          {!changes.length && <p dir="auto" className="whitespace-pre-line py-2.5">“{note}”</p>}
+          {changes.map((item, idx) => (
             <div key={idx} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5">
               <span className="font-medium text-ink">{changeLabel(item)}</span>
               <span className="font-mono text-xs">
@@ -104,10 +115,10 @@ function ReplyUpdatesModal({
             Cancel
           </button>
           <button type="button" disabled={saving} onClick={onTextOnly} className={secondary + " min-h-0 px-3.5 py-2 text-xs"}>
-            Send message only
+            {changes.length ? "Send message only" : "Keep question open"}
           </button>
           <button type="button" disabled={saving} onClick={onApply} className={primary + " min-h-0 px-4 py-2 text-xs"}>
-            {saving ? "Applying…" : "Apply updates & send"}
+            {changes.length ? "Apply updates & send" : "Send as my answer"}
           </button>
         </div>
       </div>
@@ -211,32 +222,36 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
     );
   }
 
+  /** Send a message that changes no field. Closing the question sends the request back to Staffing: the lead confirms it. */
+  function sendMessage(text: string, keepOpen: boolean) {
+    if (keepOpen || incomplete) {
+      setPendingDraft(null);
+      onSend({ lines: [], note: text, keep_open: keepOpen });
+    } else {
+      setPendingDraft({ draft: {}, note: text });
+    }
+  }
+
   async function submitReply() {
     if (saving || checking) return;
-    if (editing || lines.length) {
+    if (lines.length || !canEdit) {
       if (lines.length || reply) onSend({ lines, note: reply || null });
       return;
     }
     if (!reply) return;
-    // In needs_info, ask Mistral whether the reply implies structured field updates (e.g. "ok for remote")
+    // Ask Mistral whether the reply implies structured field updates (e.g. "ok for remote")
     // or only postpones the answer (e.g. "let me check with my client").
-    let keepOpen = false;
-    if (canEdit) {
-      setChecking(true);
-      try {
-        const draft = await api<AnswerDraft>(userId, `/requests/${request.request_id}/answers/draft`, { text: reply });
-        if ((draft.diff ?? []).length > 0) {
-          setPendingDraft({ draft, note: reply });
-          return;
-        }
-        keepOpen = draft.keep_open ?? false;
-      } catch {
-        // Silent fallback: never block sending a plain reply when AI is unavailable.
-      } finally {
-        setChecking(false);
-      }
+    let draft: AnswerDraft = {};
+    setChecking(true);
+    try {
+      draft = await api<AnswerDraft>(userId, `/requests/${request.request_id}/answers/draft`, { text: reply });
+    } catch {
+      // Never block a reply when AI is unavailable: the lead decides without it.
+    } finally {
+      setChecking(false);
     }
-    onSend({ lines: [], note: reply, keep_open: keepOpen });
+    if (draft.diff?.length) setPendingDraft({ draft, note: reply });
+    else sendMessage(reply, draft.keep_open ?? false);
   }
 
   const composer = (
@@ -279,14 +294,15 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
   return (
     <>
       {pendingDraft && (
-        <ReplyUpdatesModal
+        <ReplyModal
           draft={pendingDraft.draft}
+          note={pendingDraft.note}
           saving={saving === "answers"}
           onClose={() => setPendingDraft(null)}
           onTextOnly={() => {
             const { draft, note: text } = pendingDraft;
-            setPendingDraft(null);
-            onSend({ lines: [], note: text, keep_open: draft.keep_open });
+            // Without updates on screen, this button is "Keep question open".
+            sendMessage(text, draft.diff?.length ? draft.keep_open ?? false : true);
           }}
           onApply={() => {
             const payload: AnswerIn = { lines: pickDiffLines(pendingDraft.draft), note: pendingDraft.note };

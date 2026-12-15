@@ -1454,7 +1454,7 @@ def test_answer_draft_detects_remote_and_stays_empty_for_conversational_reply(co
     refusal = ai.answer_draft(conn, detail, "No, on-site only.", TODAY)
     assert refusal.ai is not None and refusal.diff == [] and not refusal.keep_open
 
-    # During a model outage the reply can still be sent, and it counts as an answer.
+    # During a model outage the draft stays empty, so the lead decides alone.
     post.side_effect = TimeoutError()
     fallback = ai.answer_draft(conn, detail, "Ok for remote work", TODAY)
     assert fallback.ai is None and fallback.diff == [] and fallback.lines == []
