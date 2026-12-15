@@ -51,6 +51,36 @@ def booked_days(conn: Connection, request_ids: list[int]) -> dict[int, Workdays]
     return days
 
 
+def outdated_lines(conn: Connection, request_ids: list[int]) -> set[int]:
+    """Find lines whose confirmed bookings no longer fit the need after a change of plan.
+
+    A change of plan edits the need at once and leaves its bookings in force until
+    the manager confirms. A line is outdated when, on any weekday, it holds a booking
+    outside its dates or more confirmed FTE than it asks for.
+
+    Args:
+        conn: Open database connection.
+        request_ids: Requests to check.
+
+    Returns:
+        Ids of the lines whose bookings must be replaced or released at confirmation.
+    """
+    rows = conn.execute(
+        """
+        SELECT l.line_id
+        FROM request_lines l
+        JOIN assignments a ON a.line_id = l.line_id AND a.status = 'confirmed'
+        JOIN calendar d ON d.is_weekday AND d.day BETWEEN a.start_date AND a.end_date
+        WHERE l.request_id = ANY(%s)
+        GROUP BY l.line_id, d.day
+        HAVING d.day NOT BETWEEN l.start_date AND l.end_date
+            OR sum(a.fte) > l.headcount * l.fte
+        """,
+        (request_ids,),
+    )
+    return {line_id for (line_id,) in rows}
+
+
 def line_coverage(
     line: LineIn | RequestLine, days: Workdays
 ) -> tuple[Staffing, list[UncoveredPeriod]]:
@@ -141,14 +171,16 @@ def request_coverage(lines: list[Staffing]) -> Staffing:
 def confirmation_coverage(
     lines: list[RequestLine], days: dict[int, Workdays]
 ) -> ConfirmationCoverage | None:
-    """Mirror confirmation, which replaces bookings only on lines with a proposal.
+    """Mirror confirmation, which replaces bookings on lines with a proposal or outdated bookings.
 
     Args:
         lines: All lines on the request under review.
         days: Confirmed allocations by line, including empty customer working days.
 
     Returns:
-        Projected totals and gaps by need, or None without a proposed team or known demand.
+        Projected totals and gaps by need, or None if confirmation would change
+        nothing or the demand is unknown. An outdated line without a proposed team
+        is projected empty, because confirmation releases its bookings.
     """
     projected = []
     gaps = []
@@ -156,7 +188,7 @@ def confirmation_coverage(
     for line in lines:
         staffing, uncovered = line.staffing, line.uncovered
         team = [a for a in line.assignments if a.status == "proposed"]
-        if team:
+        if team or line.outdated_bookings:
             has_proposal = True
             proposed_days = []
             for day, _ in days.get(line.line_id, []):

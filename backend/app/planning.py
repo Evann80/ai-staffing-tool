@@ -9,6 +9,7 @@ from psycopg import Connection
 from app import flow, matching
 from app.api import schemas as s
 from app.request_actions import validate_line
+from app.request_coverage import outdated_lines
 from app.requests_data import detail
 
 EDITABLE = {"start_date", "end_date", "fte", "headcount", "region_code", "remote_ok"}
@@ -150,12 +151,13 @@ def change_plan(conn: Connection, request_id: int, user_id: int, payload: dict) 
         payload: Saved field changes and the text to record in the activity feed.
 
     Returns:
-        "proposed" if any bookings were staged for review. Changes to unstaffed
-        lines alone keep the current "ready_to_staff" or "confirmed" status.
+        "proposed" if bookings were staged for review or existing bookings no
+        longer fit their line. Changes to unstaffed lines alone keep the current
+        "ready_to_staff" or "confirmed" status.
 
     Raises:
-        HTTPException: If a review is pending, the edits fail validation or no
-            team can be staged under the new constraints.
+        HTTPException: If a review is pending, the edits fail validation or a new
+            search finds no team under the new constraints.
     """
     request = detail(conn, request_id)
     if request.status in {"proposed", "needs_info"}:
@@ -187,8 +189,13 @@ def change_plan(conn: Connection, request_id: int, user_id: int, payload: dict) 
                 if not replacements:
                     raise HTTPException(409, "No eligible team for the new constraints.")
                 team = replacements[0].assignments
-            stage(conn, line.line_id, team)
-            status = "proposed"
+            # Nobody may be left once bookings are clipped to the new dates.
+            if team:
+                stage(conn, line.line_id, team)
+                status = "proposed"
+    # Bookings that no longer fit a revised line wait for the manager, even without a draft.
+    if outdated_lines(conn, [request_id]):
+        status = "proposed"
     conn.execute("UPDATE staffing_requests SET status=%s WHERE request_id=%s", (status, request_id))
     flow.record(
         conn,
