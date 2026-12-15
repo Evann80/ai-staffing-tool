@@ -113,7 +113,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
               <span className="font-mono text-[11px] text-muted">{day(latestReply.at, true)}</span>
             </div>
             {latestReply.text && (
-              <p dir="auto" className="whitespace-pre-line text-ink">“{latestReply.text}”</p>
+              <p dir="auto" className="line-clamp-3 whitespace-pre-line text-ink" title={latestReply.text}>“{latestReply.text}”</p>
             )}
             {latestReply.diff.length > 0 && (
               <div className="flex flex-wrap gap-x-4 gap-y-0.5 pt-0.5 text-xs text-ink-soft">

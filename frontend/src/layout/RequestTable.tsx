@@ -149,9 +149,11 @@ function OpenRequest({ request, today }: { request: RequestSummary; today: strin
           <span className="font-semibold text-action">Decide →</span>
         </div>
       ) : question ? (
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-needs-info-bg px-4 py-2.5 text-xs text-needs-info sm:text-sm">
-          <span className="min-w-0 flex-1 wrap-anywhere"><b>{question.asked_by}</b> asked “{question.text}”</span>
-          <span className="font-semibold text-action">Answer →</span>
+        <div className="mt-4 flex items-center gap-3 rounded-xl bg-needs-info-bg px-4 py-2.5 text-xs text-needs-info sm:text-sm">
+          <span className="min-w-0 flex-1 line-clamp-2 wrap-anywhere" title={question.text}>
+            <b>{question.asked_by}</b> asked “{question.text}”
+          </span>
+          <span className="shrink-0 font-semibold text-action">Answer →</span>
         </div>
       ) : request.status === "needs_info" ? (
         <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs text-needs-info sm:ml-13">
