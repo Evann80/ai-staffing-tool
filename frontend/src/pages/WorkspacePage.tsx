@@ -5,6 +5,7 @@ import { useNavigation } from "../layout/AppLayout";
 import { useApi } from "../layout/useApi";
 import type { Conflict, Region, RequestDetail } from "../types";
 import { MissingDetails } from "./request/Discussion";
+import { changeLabel, changeValue } from "./request/RequestUi";
 import { BookingSummary } from "./workspace/BookingSummary";
 import { day, Failure, link, messageOf } from "./workspace/common";
 import { Matching } from "./workspace/Matching";
@@ -121,8 +122,8 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
               <div className="flex flex-wrap gap-x-4 gap-y-0.5 pt-0.5 text-xs text-ink-soft">
                 {latestReply.diff.map((d, i) => (
                   <span key={i}>
-                    <strong>{d.line_label ? `${d.line_label} · ` : ""}{d.field.replaceAll("_", " ")}:</strong>{" "}
-                    <span className="font-mono text-ready">{d.after ?? "—"}</span>
+                    <strong>{changeLabel(d)}:</strong>{" "}
+                    <span className="font-mono text-ready">{changeValue(d.after)}</span>
                   </span>
                 ))}
               </div>

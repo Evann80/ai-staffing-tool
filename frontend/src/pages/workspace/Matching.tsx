@@ -180,7 +180,7 @@ export function Matching({
               <button
                 type="button"
                 onClick={() => onDraftNote(
-                  `Hi ${leadFirstName}, regarding “${line.label}” (${period(line, true)}):\n\n${cleanSummary}\n\nWhich option should we align on with ${request.customer.name}?`,
+                  `Hi ${leadFirstName}, regarding “${line.label}” (${period(line, true)}):\n\n${cleanSummary}\n\nWhat flexibility does ${request.customer.name} have on this need?`,
                 )}
                 className="btn btn-secondary min-h-0 px-3 py-1 text-xs text-action"
               >

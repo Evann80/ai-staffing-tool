@@ -170,8 +170,8 @@ def date_shift(
         shift_weeks: Weeks to move both dates by, earlier when negative.
 
     Returns:
-        The moved dates, whether they leave the contract window and the teams the
-        solver finds for them.
+        The moved dates, whether they leave the contract window (None without a
+        contract) and the teams the solver finds for them.
 
     Raises:
         HTTPException: 422 if the moved period leaves the staffing calendar.
@@ -186,7 +186,8 @@ def date_shift(
         "shift_weeks": shift_weeks,
         "new_start_date": start.isoformat(),
         "new_end_date": end.isoformat(),
-        "exceeds_contract": warning is not None,
+        # None, not False: without a contract, "inside the contract" would mean nothing.
+        "exceeds_contract": warning is not None if window else None,
         "contract_warning": warning,
         **_teams(conn, matching.options(conn, line.line_id, shift_days=days)),
     }

@@ -119,7 +119,9 @@ def test_a_simulated_shift_equals_the_solver_on_really_moved_dates(
 
     assert (simulated["new_start_date"], simulated["new_end_date"]) == (start, end)
     assert simulated["best_coverage_pct"] == coverage
-    assert (simulated["exceeds_contract"], simulated["contract_warning"]) == (False, None)
+    # This prototype has no contract, so there is no window to stay inside.
+    assert request.contract is None
+    assert (simulated["exceeds_contract"], simulated["contract_warning"]) == (None, None)
     assert load(conn, SANDMOOR)[1].start_date == date(2027, 2, 8)  # The line did not move.
     # Really move the line inside this test's rolled-back transaction, then solve again.
     conn.execute(
