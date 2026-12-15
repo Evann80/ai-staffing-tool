@@ -1430,7 +1430,7 @@ def test_answer_draft_detects_remote_and_stays_empty_for_conversational_reply(co
     conn.execute.return_value = [("FR", "France"), ("DACH", "DACH")]
     post.return_value = reply(
         {
-            "edits": [edit(line_id=10, source_quote="Ok for remote work", remote_ok=True)],
+            "edits": [edit(source_quote="Ok for remote work", remote_ok=True, skills=[])],
             "needs_more_time": False,
         }
     )
@@ -1459,6 +1459,85 @@ def test_answer_draft_detects_remote_and_stays_empty_for_conversational_reply(co
     fallback = ai.answer_draft(conn, detail, "Ok for remote work", TODAY)
     assert fallback.ai is None and fallback.diff == [] and fallback.lines == []
     assert not fallback.keep_open
+
+
+@pytest.mark.parametrize(
+    "target, level, required, shown",
+    [
+        ("one_level_lower", 1, True, "Working"),
+        ("one_level_higher", 3, True, "Expert"),
+        ("working", 1, True, "Working"),
+        ("preferred", 2, False, "Advanced (preferred)"),
+    ],
+)
+def test_a_reply_can_change_a_listed_skill(conn, detail, post, target, level, required, shown):
+    conn.execute.return_value = [("FR", "France"), ("DACH", "DACH")]
+    rag = s.LineSkill(skill_id=5, name="RAG", required=True, min_level=2)
+    retail = s.LineSkill(skill_id=6, name="Retail", required=False, min_level=1)
+    detail.lines[0].skills = [rag, retail]
+    change = {"skill_id": 5, "target": target}
+    answer = edit(source_quote="Yes no pb", skills=[change])
+    post.return_value = reply({"edits": [answer], "needs_more_time": False})
+
+    draft = ai.answer_draft(conn, detail, "Yes no pb", TODAY)
+
+    assert [(c.field, c.before, c.after) for c in draft.diff] == [("RAG level", "Advanced", shown)]
+    # The answer replaces the whole list, so the other skill has to come along.
+    assert draft.lines[0].model_dump(exclude_unset=True) == {
+        "line_id": 10,
+        "skills": [
+            {"skill_id": 5, "required": required, "min_level": level},
+            {"skill_id": 6, "required": False, "min_level": 1},
+        ],
+    }
+    assert rag.min_level == 2 and rag.required
+
+
+LATER = {"quote": "two weeks", "amount": 2, "unit": "weeks", "direction": "later"}
+PERCENT = {"quote": "60%", "unit": "percent", "amount": 60}
+
+
+@pytest.mark.parametrize(
+    "question, change, expected",
+    [
+        (
+            "Could we start two weeks later?",
+            {"dates": {"action": "move_keep_duration", "target": LATER}},
+            {"start_date": "2027-03-15", "end_date": "2027-05-14"},
+        ),
+        ("Could they work at 60%?", {"effort": PERCENT}, {"fte": "0.6"}),
+        # Neither message mentions these values, so nothing is proposed.
+        ("Could we start later?", {"dates": {"action": "end_only", "target": LATER}}, {}),
+        ("Could they work part time?", {"effort": PERCENT}, {}),
+    ],
+)
+def test_a_short_yes_agrees_to_the_values_of_the_question(
+    conn, detail, post, question, change, expected
+):
+    conn.execute.return_value = [("FR", "France"), ("DACH", "DACH")]
+    detail.pending_question = s.PendingQuestion.model_construct(text=question)
+    answer = edit(source_quote="Yes no pb", skills=[], **change)
+    post.return_value = reply({"edits": [answer], "needs_more_time": False})
+
+    draft = ai.answer_draft(conn, detail, "Yes no pb", TODAY)
+
+    assert {c.field: c.after for c in draft.diff} == expected
+    assert (draft.ai is not None) == bool(expected)
+
+
+def test_a_reply_never_leaves_the_scale_or_adds_a_skill(conn, detail, post):
+    conn.execute.return_value = [("FR", "France"), ("DACH", "DACH")]
+    detail.lines[0].skills = [s.LineSkill(skill_id=5, name="RAG", required=True, min_level=1)]
+
+    def draft(skill_id: int) -> s.AnswerDraft:
+        change = {"skill_id": skill_id, "target": "one_level_lower"}
+        answer = edit(source_quote="Yes no pb", skills=[change])
+        post.return_value = reply({"edits": [answer], "needs_more_time": False})
+        return ai.answer_draft(conn, detail, "Yes no pb", TODAY)
+
+    lowest = draft(5)
+    assert lowest.diff == [] and lowest.lines == [] and lowest.ai is not None
+    assert draft(99) == s.AnswerDraft()
 
 
 def test_analyze_accepts_source_quote_when_model_flattens_newlines(conn, post, missing_fields):

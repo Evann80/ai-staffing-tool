@@ -10,6 +10,8 @@ from app.api.schemas import (
     AnswerIn,
     EngagementType,
     LineIn,
+    LineSkill,
+    LineSkillIn,
     NewRequestIn,
     RequestStatus,
     RequestStatusChange,
@@ -130,6 +132,20 @@ def validate_line(conn: Connection, line: LineIn) -> None:
         ).fetchone()[0]
         if count != len(ids):
             raise HTTPException(422, "Unknown skill.")
+
+
+def _named_skills(conn: Connection, skills: list[LineSkillIn]) -> list[LineSkill]:
+    """Add the catalog names the history needs to the skills sent by a form.
+
+    Args:
+        conn: Connection used to read the catalog.
+        skills: Skills already checked against the catalog.
+
+    Returns:
+        The same skills with their names.
+    """
+    names = dict(conn.execute("SELECT skill_id, name FROM skills"))
+    return [LineSkill(name=names[skill.skill_id], **skill.model_dump()) for skill in skills]
 
 
 def _save_skills(conn: Connection, line_id: int, line: LineIn) -> None:
@@ -253,6 +269,7 @@ def answer(conn: Connection, request_id: int, user_id: int, body: AnswerIn) -> R
         raise HTTPException(409, "This request is not awaiting information.")
     current = detail(conn, request_id)
     lines = {line.line_id: LineIn.model_validate(line.model_dump()) for line in current.lines}
+    skills = {line.line_id: line.skills for line in current.lines}
     edits = {}
     diff = []
     for edit in body.lines:
@@ -263,6 +280,13 @@ def answer(conn: Connection, request_id: int, user_id: int, body: AnswerIn) -> R
         updated = LineIn.model_validate({**original.model_dump(), **changes})
         validate_line(conn, updated)
         for field in changes:
+            if field == "skills":
+                named = _named_skills(conn, updated.skills)
+                changed = flow.skill_changes(
+                    edit.line_id, original.label, skills[edit.line_id], named
+                )
+                diff.extend(change.model_dump() for change in changed)
+                continue
             before = getattr(original, field)
             after = getattr(updated, field)
             if before != after:

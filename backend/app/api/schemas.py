@@ -767,6 +767,70 @@ class ProposePersonIn(BaseModel):
     include_remote: bool = False
 
 
+ManualWarningKind = Literal["skill_gap", "remote", "partial", "no_capacity", "redundant"]
+
+
+class ManualWarning(BaseModel):
+    """One warning on a manually composed team. Only a skill gap prevents staging."""
+
+    kind: ManualWarningKind
+    message: str
+
+
+class ManualMemberPreview(BaseModel):
+    """Server-computed slots and warnings for one person in a manual team."""
+
+    person: PersonSummary
+    skill_matches: list[SkillMatch]
+    assignments: list[ProposedAssignment]
+    covered_fte_days: float
+    warnings: list[ManualWarning] = Field(default_factory=list)
+
+
+class ManualPreviewIn(BaseModel):
+    """Ordered people chosen manually to preview a custom team on one line."""
+
+    person_ids: list[int] = Field(min_length=1, max_length=20)
+
+
+class ManualPreviewOut(BaseModel):
+    """Conflict-free schedule, coverage and warnings computed for a manual team."""
+
+    line_id: int
+    event_id: int | None
+    members: list[ManualMemberPreview]
+    assignments: list[ProposedAssignment]
+    coverage_pct: int
+    covered_fte_days: float
+    demand_fte_days: float
+    short_days: float
+    uncovered: list[UncoveredPeriod] = Field(default_factory=list)
+    replaces: list[str] = Field(
+        default_factory=list,
+        description="Names on the current proposal or, if none, the confirmed schedule.",
+    )
+    enables_remote: bool
+    warnings: list[ManualWarning] = Field(default_factory=list)
+    can_stage: bool
+
+
+class ManualAssignmentIn(BaseModel):
+    """One reviewed assignment slot in a manually composed team."""
+
+    person_id: int = Field(strict=True, gt=0)
+    start_date: date
+    end_date: date
+    fte: float = Field(gt=0, le=1)
+
+
+class ManualStageIn(BaseModel):
+    """Reviewed manual team staged as a draft on one request line."""
+
+    event_id: int | None
+    include_remote: bool = False
+    assignments: list[ManualAssignmentIn] = Field(min_length=1, max_length=100)
+
+
 class StaffingOption(BaseModel):
     """One way to staff a line, calculated by code and optionally explained by Mistral.
 

@@ -6,6 +6,7 @@ import { useApi } from "../../layout/useApi";
 import type { AvailabilitySegment, Candidate, CandidateList, Conflict, PersonFit, RequestLine } from "../../types";
 import { Spark } from "../request/RequestUi";
 import { type Actions, Failure, label, link, messageOf, period } from "./common";
+import { ManualToggleButton } from "./ManualTeamBuilder";
 import { Person } from "./Person";
 
 const availability = {
@@ -83,11 +84,13 @@ type Props = {
   draftPersonIds?: Set<number>;
   confirmedPersonIds?: Set<number>;
   onUnstage?: () => void;
+  manualIds?: Set<number>;
+  onToggleManual?: (personId: number) => void;
   query?: string;
 };
 
 export function Candidates({
-  userId, line, remote, conflict, clearPeriod, check, directSelect, readOnly, pickPersonId, pickQuote, draftPersonIds, confirmedPersonIds, onUnstage, query = "",
+  userId, line, remote, conflict, clearPeriod, check, directSelect, readOnly, pickPersonId, pickQuote, draftPersonIds, confirmedPersonIds, onUnstage, manualIds, onToggleManual, query = "",
 }: Props) {
   const dates = conflict ? `&start=${conflict.start_date}&end=${conflict.end_date}` : "";
   const path = `/lines/${line.line_id}/candidates?include_remote=${remote}${dates}`;
@@ -176,22 +179,35 @@ export function Candidates({
               const isDraft = !!draftPersonIds?.has(p.person_id);
               const isConfirmed = !isDraft && !!confirmedPersonIds?.has(p.person_id);
               const isSelected = isDraft || isConfirmed;
+              const inManual = !!manualIds?.has(p.person_id);
+              const hasManualTeam = (manualIds?.size ?? 0) > 0;
               const fullCover = candidate.free_days >= candidate.total_days && candidate.total_days > 0;
-              const canOneClick = !!directSelect && !readOnly && line.headcount === 1 && fullCover;
+              const canOneClick = !!directSelect && !readOnly && !isConfirmed && line.headcount === 1 && fullCover;
+              const canManual = !conflict && !readOnly && !!onToggleManual;
               return (
                 <li
                   key={p.person_id}
-                  className={`p-4 transition-colors ${isSelected ? "bg-[#fffaf4]" : "bg-surface"}`}
+                  className={`p-4 transition-colors ${inManual || isSelected ? "bg-[#fffaf4]" : "bg-surface"}`}
                 >
                   <div className="grid items-center gap-3 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_auto]">
                     <div className="flex items-start gap-3 min-w-0">
-                      <Avatar name={p.full_name} tone={isSelected ? "peach" : "blue"} />
+                      <Avatar name={p.full_name} tone={inManual || isSelected ? "peach" : "blue"} />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Person userId={userId} person={p} range={data} className="font-semibold text-sm text-ink hover:text-action hover:underline" />
                           {isPick && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-action-tint px-2 py-0.5 text-[11px] font-semibold text-action">
                               <Spark size={10} /> Mistral’s pick
+                            </span>
+                          )}
+                          {canManual && isDraft && (
+                            <span className="rounded-full bg-proposed-bg px-2 py-0.5 text-[10px] font-semibold text-proposed">
+                              In draft
+                            </span>
+                          )}
+                          {canManual && isConfirmed && (
+                            <span className="rounded-full bg-confirmed-bg px-2 py-0.5 text-[10px] font-semibold text-confirmed">
+                              Booked
                             </span>
                           )}
                         </div>
@@ -220,30 +236,84 @@ export function Candidates({
                     </div>
 
                     <div className="flex items-center justify-end gap-2">
-                      {isDraft && onUnstage && !readOnly ? (
-                        <button
-                          type="button"
-                          disabled={pickingId !== null}
-                          onClick={() => { setPickError(""); onUnstage(); }}
-                          title="Click to remove from draft"
-                          className="group btn btn-dark anim-pop min-h-0 min-w-[98px] px-3.5 py-1.5 text-xs whitespace-nowrap hover:bg-conflict hover:text-white"
-                        >
-                          <span className="group-hover:hidden">✓ Selected</span>
-                          <span className="hidden group-hover:inline">✕ Remove</span>
-                        </button>
+                      {canManual && inManual ? (
+                        <ManualToggleButton
+                          personName={p.full_name}
+                          inTeam={true}
+                          onToggle={() => onToggleManual(p.person_id)}
+                        />
+                      ) : isDraft && onUnstage && !readOnly && !hasManualTeam ? (
+                        <>
+                          {canManual && line.headcount !== 1 && (
+                            <ManualToggleButton
+                              personName={p.full_name}
+                              inTeam={false}
+                              onToggle={() => onToggleManual(p.person_id)}
+                            />
+                          )}
+                          <button
+                            type="button"
+                            disabled={pickingId !== null}
+                            onClick={() => { setPickError(""); onUnstage(); }}
+                            title="Click to remove from draft"
+                            className="group btn btn-dark anim-pop min-h-0 min-w-[98px] px-3.5 py-1.5 text-xs whitespace-nowrap hover:bg-conflict hover:text-white focus-visible:bg-conflict focus-visible:text-white"
+                          >
+                            <span className="group-hover:hidden group-focus-visible:hidden">✓ Selected</span>
+                            <span className="hidden group-hover:inline group-focus-visible:inline">✕ Remove</span>
+                          </button>
+                        </>
+                      ) : isConfirmed && !hasManualTeam ? (
+                        <>
+                          {canManual && (
+                            <ManualToggleButton
+                              personName={p.full_name}
+                              inTeam={false}
+                              onToggle={() => onToggleManual(p.person_id)}
+                            />
+                          )}
+                          <span className="rounded-lg bg-confirmed-bg px-3 py-1.5 text-xs font-semibold text-confirmed whitespace-nowrap">
+                            ✓ Booked
+                          </span>
+                        </>
+                      ) : canOneClick && !hasManualTeam ? (
+                        <>
+                          {canManual && (
+                            <ManualToggleButton
+                              personName={p.full_name}
+                              inTeam={false}
+                              onToggle={() => onToggleManual(p.person_id)}
+                            />
+                          )}
+                          <button
+                            type="button"
+                            disabled={pickingId !== null}
+                            onClick={() => void selectDirectly(candidate)}
+                            className="btn btn-secondary min-h-0 px-3.5 py-1.5 text-xs whitespace-nowrap"
+                          >
+                            {pickingId === p.person_id ? "Selecting…" : "Select"}
+                          </button>
+                        </>
+                      ) : canManual ? (
+                        <>
+                          {check && (
+                            <button
+                              type="button"
+                              className={link + " text-xs whitespace-nowrap"}
+                              onClick={() => check(p.person_id)}
+                            >
+                              Inspect
+                            </button>
+                          )}
+                          <ManualToggleButton
+                            personName={p.full_name}
+                            inTeam={false}
+                            onToggle={() => onToggleManual(p.person_id)}
+                          />
+                        </>
                       ) : isConfirmed ? (
                         <span className="rounded-lg bg-confirmed-bg px-3 py-1.5 text-xs font-semibold text-confirmed whitespace-nowrap">
                           ✓ Booked
                         </span>
-                      ) : canOneClick ? (
-                        <button
-                          type="button"
-                          disabled={pickingId !== null}
-                          onClick={() => void selectDirectly(candidate)}
-                          className="btn btn-secondary min-h-0 px-3.5 py-1.5 text-xs whitespace-nowrap"
-                        >
-                          {pickingId === p.person_id ? "Selecting…" : "Select"}
-                        </button>
                       ) : check ? (
                         <button
                           type="button"

@@ -24,6 +24,7 @@ from app.ai.intents import (
     Plan,
     RelativeDay,
     Reply,
+    SkillChange,
     quoted,
     sentences_quoted,
     single_spaced,
@@ -421,7 +422,12 @@ def _changed_period(
 
 
 def _diff(
-    line: s.RequestLine, edit: Edit, regions: dict[str, str], text: str, dates: RequestDates
+    line: s.RequestLine,
+    edit: Edit,
+    regions: dict[str, str],
+    text: str,
+    dates: RequestDates,
+    question: str = "",
 ) -> list[s.FieldChange]:
     """Compute one line's changes from the current values, never from model-supplied totals.
 
@@ -431,6 +437,8 @@ def _diff(
         regions: Allowed staffing regions.
         text: User instructions supporting the proposed changes.
         dates: Calendar for absolute dates in the change request.
+        question: Question the text replies to. A short "yes" agrees to values that only
+            the question spells out, so they can be quoted from either one.
 
     Returns:
         The changed fields only, with ISO dates and lowercase booleans.
@@ -441,8 +449,10 @@ def _diff(
     source = edit.source_quote
     if not sentences_quoted(source, text):
         raise ValueError("Invalid change quote")
+    # The separator prevents a quote or a year from running across the two messages.
+    asked = f" | {question}" if question else ""
     # A preserved phase may be present with all fields null. It contributes no changes.
-    start, end = _changed_period(line, edit, dates, with_trailing_year(source, text))
+    start, end = _changed_period(line, edit, dates, with_trailing_year(source, text) + asked)
 
     count = edit.headcount if edit.headcount is not None else line.headcount
     if edit.headcount_delta is not None:
@@ -450,7 +460,7 @@ def _diff(
             raise HTTPException(422, "Specify the new total number of people.")
         count = line.headcount + edit.headcount_delta
 
-    fte = edit.effort.fte(source) if edit.effort else line.fte
+    fte = edit.effort.fte(source + asked) if edit.effort else line.fte
     if edit.effort and fte is None:
         raise HTTPException(422, "Specify the new allocation per person.")
     proposed = s.LineIn(
@@ -528,17 +538,50 @@ def plan_change(
         return changes, ai
 
 
-def _line_answer(line_id: int, changes: list[s.FieldChange]) -> s.LineAnswerIn:
-    """Build a partial LineAnswerIn from validated field changes on one line.
+def _changed_skills(line: s.RequestLine, changes: list[SkillChange]) -> list[s.LineSkill]:
+    """Apply the requested levels and priorities to the skills a line already lists.
 
     Args:
-        line_id: Target request line.
+        line: Current request line.
+        changes: New requirement of each affected skill. One step never leaves the scale.
+
+    Returns:
+        Every skill of the line, in the same order.
+
+    Raises:
+        KeyError: If the model names a skill that the line does not list.
+    """
+    levels = {name.lower(): level for level, name in s.SKILL_LEVELS.items()}
+    skills = {skill.skill_id: skill.model_copy() for skill in line.skills}
+    for change in changes:
+        skill = skills[change.skill_id]
+        if change.target in {"preferred", "required"}:
+            skill.required = change.target == "required"
+        elif change.target == "one_level_lower":
+            skill.min_level = max(skill.min_level - 1, min(s.SKILL_LEVELS))
+        elif change.target == "one_level_higher":
+            skill.min_level = min(skill.min_level + 1, max(s.SKILL_LEVELS))
+        else:
+            skill.min_level = levels[change.target]
+    return list(skills.values())
+
+
+def _line_answer(
+    line: s.RequestLine, changes: list[s.FieldChange], skills: list[s.LineSkill]
+) -> s.LineAnswerIn:
+    """Build a partial LineAnswerIn from validated changes on one line.
+
+    Args:
+        line: Target request line.
         changes: Validated field changes produced by _diff().
+        skills: Skills of the line after the reply.
 
     Returns:
         A LineAnswerIn carrying only the changed fields.
     """
-    payload: dict[str, object] = {"line_id": line_id}
+    payload: dict[str, object] = {"line_id": line.line_id}
+    if skills != line.skills:
+        payload["skills"] = [skill.model_dump(exclude={"name"}) for skill in skills]
     for change in changes:
         val = change.after
         if val is None:
@@ -582,10 +625,11 @@ def answer_draft(
     regions = _regions(conn)
     lines = {line.line_id: line for line in detail.lines}
     pending = getattr(detail, "pending_question", None)
+    question = pending.text if pending else None
     data = {
         "today": today.isoformat(),
         "contract_period": [day.isoformat() for day in contract] if contract else None,
-        "pending_question": pending.text if pending else None,
+        "pending_question": question,
         "reply": text,
         "title": detail.title,
         "regions": regions,
@@ -603,10 +647,14 @@ def answer_draft(
                 if edit.line_id not in lines:
                     continue
                 line = lines.pop(edit.line_id)
-                line_changes = _diff(line, edit, regions, single_spaced(text), dates)
-                if line_changes:
-                    all_changes.extend(line_changes)
-                    line_edits.append(_line_answer(line.line_id, line_changes))
+                line_changes = _diff(
+                    line, edit, regions, single_spaced(text), dates, single_spaced(question or "")
+                )
+                skills = _changed_skills(line, edit.skills)
+                skill_changes = flow.skill_changes(line.line_id, line.label, line.skills, skills)
+                if line_changes or skill_changes:
+                    all_changes.extend(line_changes + skill_changes)
+                    line_edits.append(_line_answer(line, line_changes, skills))
             return s.AnswerDraft(
                 lines=line_edits, diff=all_changes, keep_open=reply.needs_more_time, ai=ai
             )

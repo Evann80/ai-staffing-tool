@@ -4,11 +4,17 @@ import type { RequestLine, StaffingOption, StaffingOptions } from "../../types";
 import { Spark } from "../request/RequestUi";
 import { type Actions, AiBadge, day, link, period } from "./common";
 import { selectedTeam, teamsWithPerson } from "./comparison";
+import { ManualToggleButton } from "./ManualTeamBuilder";
 import { Person } from "./Person";
 import { matchesConfirmed, matchesDraft } from "./plan";
 import { personColours, TeamTimeline, TimelineAxis } from "./TeamTimeline";
 
-export type TeamLookup = { personId: number; showTeams: () => void };
+export type TeamLookup = {
+  personId: number;
+  showTeams: () => void;
+  inManualTeam?: boolean;
+  onToggleManual?: () => void;
+};
 
 type Props = {
   lookup?: TeamLookup;
@@ -126,8 +132,21 @@ export function TeamOptions(props: Props) {
           </div>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <p className="text-muted">No calculated team includes this person.</p>
-            <button type="button" className={link + " text-xs"} onClick={lookup.showTeams}>View all team options →</button>
+            <p className="text-muted">
+              No calculated team includes this person.
+              {lookup.onToggleManual && " You can still add them to the Manual team builder above."}
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              {lookup.onToggleManual && (
+                <ManualToggleButton
+                  inTeam={!!lookup.inManualTeam}
+                  onToggle={lookup.onToggleManual}
+                  addLabel="+ Add to manual team"
+                  compact
+                />
+              )}
+              <button type="button" className={link + " text-xs"} onClick={lookup.showTeams}>View all team options →</button>
+            </div>
           </div>
         )}
       </div>

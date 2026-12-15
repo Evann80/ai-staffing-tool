@@ -54,8 +54,8 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
     refresh();
   }
 
-  async function save(path: string, body: unknown, message: string, optionLine?: number) {
-    if (saving) return;
+  async function save(path: string, body: unknown, message: string, optionLine?: number): Promise<boolean> {
+    if (saving) return false;
     setSaving(true);
     setSaveError(undefined);
     setNotice("");
@@ -68,12 +68,14 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
       }
       reload();
       setNotice(message);
+      return true;
     } catch (reason) {
       if (reason instanceof ConflictError && optionLine) {
         setSelected(optionLine);
         reload();
       }
       setSaveError({ message: messageOf(reason), optionLine });
+      return false;
     } finally {
       setSaving(false);
     }
