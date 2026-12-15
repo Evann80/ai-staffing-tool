@@ -127,9 +127,14 @@ function Question({ request, userId, save, prefillNote }: PanelProps) {
       <label className="block text-xs font-medium text-ink-soft">
         Question for {request.account_lead.full_name}
         <textarea
-          dir="auto" maxLength={4000} rows={3} value={question} onChange={(event) => setText(event.target.value)}
-          disabled={draft.loading} placeholder="Write your question…"
-          className="field mt-1.5 w-full resize-none py-2 text-xs"
+          dir="auto"
+          maxLength={4000}
+          rows={Math.min(12, Math.max(5, question.split("\n").reduce((sum, l) => sum + Math.max(1, Math.ceil(l.length / 38)), 0)))}
+          value={question}
+          onChange={(event) => setText(event.target.value)}
+          disabled={draft.loading}
+          placeholder="Write your question…"
+          className="field mt-1.5 w-full resize-y py-2.5 text-xs leading-relaxed"
         />
       </label>
       {request.status === "proposed" && (
