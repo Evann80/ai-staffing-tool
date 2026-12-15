@@ -910,7 +910,7 @@
           "requests"
         ],
         "summary": "Draft Answer",
-        "description": "Detect structured line updates implied by an account lead's reply before approval.\n\nArgs:\n    request_id: Request awaiting information.\n    body: Free-text reply typed by the account lead.\n    user_id: The customer's account lead.\n\nReturns:\n    Proposed line updates and diffs when the reply implies changes, or empty lists\n    when it implies none, and whether the lead will answer later.\n\nRaises:\n    HTTPException: If access is denied or the request is not awaiting information.",
+        "description": "Detect structured line updates implied by an account lead's reply before approval.\n\nArgs:\n    request_id: Request awaiting information.\n    body: Free-text reply typed by the account lead.\n    user_id: The customer's account lead.\n\nReturns:\n    Proposed line updates and diffs when the reply implies changes, or empty lists\n    when it implies none, and whether the lead will answer later. Each line carries\n    only the fields that change, so that it can be sent back as the answer.\n\nRaises:\n    HTTPException: If access is denied or the request is not awaiting information.",
         "operationId": "draft_answer_api_requests__request_id__answers_draft_post",
         "parameters": [
           {

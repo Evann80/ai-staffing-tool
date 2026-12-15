@@ -46,6 +46,7 @@ function ReplyModal({
   saving,
   onApply,
   onTextOnly,
+  onEdit,
   onClose,
 }: {
   draft: AnswerDraft;
@@ -53,6 +54,7 @@ function ReplyModal({
   saving: boolean;
   onApply: () => void;
   onTextOnly: () => void;
+  onEdit: () => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -97,7 +99,7 @@ function ReplyModal({
         </p>
         {!changes.length && !draft.ai && (
           <p className="rounded-xl bg-needs-info-bg px-4 py-2.5 text-xs leading-relaxed text-needs-info sm:text-sm">
-            Mistral could not read your message. To change the request, cancel and use Update details.
+            Mistral could not read your message.
           </p>
         )}
 
@@ -115,6 +117,13 @@ function ReplyModal({
           ))}
         </div>
 
+        <p className="text-xs text-muted">
+          {changes.length ? "Something wrong or missing?" : "Should this change the request?"}{" "}
+          <button type="button" disabled={saving} onClick={onEdit} className={textButton + " text-xs"}>
+            Update the details yourself
+          </button>
+        </p>
+
         <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
           <button type="button" disabled={saving} onClick={onClose} className={textButton + " mr-auto text-xs text-muted"}>
             Cancel
@@ -129,28 +138,6 @@ function ReplyModal({
       </div>
     </dialog>
   );
-}
-
-/** Keep only line_id and the exact fields listed in draft.diff so untouched defaults never overwrite existing values. */
-function pickDiffLines(draft: AnswerDraft): LineAnswerIn[] {
-  const fieldsByLine = new Map<number, Set<string>>();
-  for (const item of draft.diff ?? []) {
-    if (item.line_id === null) continue;
-    const set = fieldsByLine.get(item.line_id) ?? new Set<string>();
-    set.add(item.field);
-    fieldsByLine.set(item.line_id, set);
-  }
-  return (draft.lines ?? [])
-    .map((line) => {
-      const allowed = fieldsByLine.get(line.line_id);
-      if (!allowed?.size) return null;
-      const out: Record<string, unknown> = { line_id: line.line_id };
-      for (const field of allowed) {
-        if (field in line) out[field] = line[field as keyof LineAnswerIn];
-      }
-      return out as LineAnswerIn;
-    })
-    .filter((item): item is LineAnswerIn => item !== null);
 }
 
 export function RequestBody({ userId, request, regions, regionError, retryRegions, saving, onSend, children }: BodyProps) {
@@ -304,13 +291,17 @@ export function RequestBody({ userId, request, regions, regionError, retryRegion
           note={pendingDraft.note}
           saving={saving === "answers"}
           onClose={() => setPendingDraft(null)}
+          onEdit={() => {
+            setPendingDraft(null);
+            setEditing(true);
+          }}
           onTextOnly={() => {
             const { draft, note: text } = pendingDraft;
             // Without updates on screen, this button is "Keep question open".
             sendMessage(text, draft.diff?.length ? draft.keep_open ?? false : true, draft.ai);
           }}
           onApply={() => {
-            const payload: AnswerIn = { lines: pickDiffLines(pendingDraft.draft), note: pendingDraft.note };
+            const payload: AnswerIn = { lines: pendingDraft.draft.lines ?? [], note: pendingDraft.note };
             setPendingDraft(null);
             onSend(payload);
           }}

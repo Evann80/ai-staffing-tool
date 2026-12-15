@@ -85,7 +85,7 @@ def get_request(request_id: int, user_id: UserId) -> RequestDetail:
         return request
 
 
-@router.post("/requests/{request_id}/answers/draft")
+@router.post("/requests/{request_id}/answers/draft", response_model_exclude_unset=True)
 def draft_answer(request_id: int, body: TextIn, user_id: UserId) -> AnswerDraft:
     """Detect structured line updates implied by an account lead's reply before approval.
 
@@ -96,7 +96,8 @@ def draft_answer(request_id: int, body: TextIn, user_id: UserId) -> AnswerDraft:
 
     Returns:
         Proposed line updates and diffs when the reply implies changes, or empty lists
-        when it implies none, and whether the lead will answer later.
+        when it implies none, and whether the lead will answer later. Each line carries
+        only the fields that change, so that it can be sent back as the answer.
 
     Raises:
         HTTPException: If access is denied or the request is not awaiting information.

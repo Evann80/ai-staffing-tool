@@ -549,9 +549,31 @@ class Plan(Output):
     edits: list[Edit]
 
 
-class Reply(Plan):
+class SkillChange(Output):
+    """A new requirement on a skill the line already lists. Code computes the resulting level."""
+
+    skill_id: int
+    target: Literal[
+        "one_level_lower",
+        "one_level_higher",
+        "working",
+        "advanced",
+        "expert",
+        "preferred",
+        "required",
+    ]
+
+
+class ReplyEdit(Edit):
+    """An edit confirmed by a reply, which can also relax or raise a listed skill."""
+
+    skills: list[SkillChange]
+
+
+class Reply(Output):
     """Changes confirmed by an account lead's reply, and whether the answer is still to come."""
 
+    edits: list[ReplyEdit]
     needs_more_time: bool = Field(
         description="True only if the reply postpones the answer, for example to ask the client."
     )

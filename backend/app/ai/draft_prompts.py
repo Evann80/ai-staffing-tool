@@ -201,7 +201,7 @@ ANSWER = (
     """The account lead is replying to a staffing manager's question on an existing request.
 Extract only concrete updates that the reply explicitly confirms or provides for existing
 request lines (for example: allowing remote work, supplying missing dates, FTE, headcount
-or region, or agreeing to shift dates).
+or region, agreeing to shift dates or to change the level of a skill).
 If the reply is purely conversational, asks for more time, declines the suggested change,
 or does not clearly confirm any concrete line update, return edits as an empty list [].
 Never invent updates that the reply does not clearly confirm.
@@ -211,6 +211,21 @@ even a partial one: set it to false. When in doubt, set it to false.
 If there is only one request line and the reply clearly confirms a change (such as
 "ok for remote", "remote is fine", or "let's shift by two weeks"), apply that edit to
 that line.
+
+## Short agreements
+pending_question tells what "yes", "ok" or "no problem" agrees to. If it asks for one specific
+change, return that change and quote the agreement in source_quote. If it only asks for
+information, or offers several choices and the reply picks none, return edits as [].
+
+## Skills
+skills holds the changes to skills already listed on that line, or [] for none. Match names and
+abbreviations to the listed skill_id. min_level 1 is working, 2 is advanced and 3 is expert.
+target is the new level when one is named, one_level_lower or one_level_higher when only the
+direction is known, preferred when the skill becomes optional and required when it becomes
+mandatory.
+Example: pending_question "Could we lower the Kubernetes level?", reply "Sure, go ahead" ->
+"source_quote":"Sure, go ahead","skills":[{"skill_id":12,"target":"one_level_lower"}]
+
 """
     + CHANGE
 )
