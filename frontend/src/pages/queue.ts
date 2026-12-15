@@ -1,4 +1,4 @@
-import type { RequestSummary } from "../types";
+import type { QueueTriage, RequestSummary } from "../types";
 
 const MULTI_KEYS = new Set(["region", "lead", "customer", "status"]);
 
@@ -50,4 +50,14 @@ export function visibleLeadRequests(
       || row.customer.name.toLowerCase().includes(q)
       || String(row.request_id).includes(q.replace(/^#/, "")))
   );
+}
+
+/** Say where the manager's time should go. Empty groups are left out. */
+export function triageSummary({ full_team, trade_off, awaiting_lead }: QueueTriage) {
+  const parts = [
+    full_team.length && `${full_team.length} ${full_team.length === 1 ? "has" : "have"} a full team available`,
+    trade_off.length && `${trade_off.length} ${trade_off.length === 1 ? "needs" : "need"} a trade-off`,
+    awaiting_lead.length && `${awaiting_lead.length} ${awaiting_lead.length === 1 ? "is" : "are"} waiting for the account lead`,
+  ].filter(Boolean);
+  return parts.length ? `${parts.join(" · ")}.` : "";
 }

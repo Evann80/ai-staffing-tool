@@ -333,6 +333,16 @@ class RequestList(BaseModel):
     requests: list[RequestSummary]
 
 
+class QueueTriage(BaseModel):
+    """The open requests by what they need next, as request ids in queue order."""
+
+    full_team: list[int] = Field(description="Every need has a team covering its whole period.")
+    trade_off: list[int] = Field(description="At least one need cannot be covered as written.")
+    awaiting_lead: list[int] = Field(
+        description="Details are missing or a proposed change awaits the account lead."
+    )
+
+
 # Requests: detail -----------------------------------------------------------------------
 
 

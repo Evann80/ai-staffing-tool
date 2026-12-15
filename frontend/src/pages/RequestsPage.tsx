@@ -6,9 +6,9 @@ import LoadError from "../layout/LoadError";
 import RequestTable, { hasLeadReply, isPlanChange, LeadRequests } from "../layout/RequestTable";
 import { statusLabel } from "../layout/StatusBadge";
 import { useApi } from "../layout/useApi";
-import type { QueueCounts, Region, RequestList, User } from "../types";
+import type { QueueCounts, QueueTriage, Region, RequestList, User } from "../types";
 import { QueueFilter } from "./QueueFilter";
-import { updateQueueParam, visibleLeadRequests, visibleRequests } from "./queue";
+import { triageSummary, updateQueueParam, visibleLeadRequests, visibleRequests } from "./queue";
 
 type Props = {
   userId: number;
@@ -184,6 +184,8 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
 
   const list = useApi<RequestList>(userId, `/requests?queue=${queue}`);
   const regions = useApi<Region[]>(userId, manager ? "/regions" : null);
+  // Runs the solver on every line still to staff, so the queue does not wait for it.
+  const triage = useApi<QueueTriage>(userId, manager ? "/queue/triage" : null).data;
   const { setOpenCount } = useNavigation();
   const query = params.get("q") ?? "";
   const counts = (list.data ?? list.previous)?.counts;
@@ -229,6 +231,7 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
           <div>
             <h1 className="page-title">{manager ? "Staffing requests" : `Hi, ${firstName}.`}</h1>
             {counts && <p className="mt-1.5 text-sm text-muted">{overview(counts, manager, planChangeCount, decisions, replyCount)}</p>}
+            {manager && <p className="mt-0.5 min-h-5 text-sm font-medium text-ink-soft">{triage && triageSummary(triage)}</p>}
           </div>
         </div>
         {!manager && (
@@ -346,7 +349,7 @@ export default function RequestsPage({ userId, today, manager, firstName, leads 
             </div>
           ) : manager ? (
             <>
-              <RequestTable requests={visible} manager regions={regions.data ?? []} today={today} latest={latest} toggleStart={toggleStart} />
+              <RequestTable requests={visible} manager triage={triage} regions={regions.data ?? []} today={today} latest={latest} toggleStart={toggleStart} />
               {queue === "open" && !!counts?.open_seats && (
                 <button type="button" className="text-action-link self-start text-xs" onClick={() => update("queue", "open_seats")}>
                   View confirmed requests with open seats →

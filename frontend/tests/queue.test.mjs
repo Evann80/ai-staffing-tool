@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { updateQueueParam, visibleRequests } from "../src/pages/queue.ts";
+import { triageSummary, updateQueueParam, visibleRequests } from "../src/pages/queue.ts";
 
 const pilot = { account_lead: { user_id: 3 }, regions: ["FR", "UKI"], start_date: "2027-03-01" };
 const demo = { account_lead: { user_id: 4 }, regions: ["FR"], start_date: "2027-02-01" };
@@ -45,4 +45,13 @@ test("unknown starts stay last in both directions and ties retain API order", ()
   const tie = { ...pilot, regions: ["NA"] };
   assert.deepEqual(filter(rows, [], []), [demo, pilot, pending]);
   assert.deepEqual(filter([...rows, tie], [], [], true), [pilot, tie, demo, pending]);
+});
+
+test("the triage sentence agrees in number and leaves out empty groups", () => {
+  assert.equal(
+    triageSummary({ full_team: [91, 92, 101], trade_off: [86, 96], awaiting_lead: [102] }),
+    "3 have a full team available · 2 need a trade-off · 1 is waiting for the account lead.",
+  );
+  assert.equal(triageSummary({ full_team: [91], trade_off: [], awaiting_lead: [] }), "1 has a full team available.");
+  assert.equal(triageSummary({ full_team: [], trade_off: [], awaiting_lead: [] }), "");
 });

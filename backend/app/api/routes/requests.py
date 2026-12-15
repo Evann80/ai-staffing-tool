@@ -2,13 +2,14 @@
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 
-from app import access, ai, concessions, db, request_actions, requests_data, suggestions
+from app import access, ai, concessions, db, request_actions, requests_data, suggestions, triage
 from app.api.identity import UserId
 from app.api.schemas import (
     AnswerDraft,
     AnswerIn,
     NewRequestIn,
     Queue,
+    QueueTriage,
     RequestDetail,
     RequestList,
     RequestStatusChange,
@@ -36,6 +37,28 @@ def list_requests(user_id: UserId, queue: Queue = "open") -> RequestList:
         role = access.require_role(conn, user_id, "account_lead", "staffing_manager")
         owner_id = user_id if role == "account_lead" else None
         return requests_data.list_requests(conn, owner_id, queue)
+
+
+@router.get("/queue/triage")
+def triage_queue(user_id: UserId) -> QueueTriage:
+    """Tell which open requests can be booked in full and which need a decision.
+
+    The queue loads without waiting for this calculation, which runs the solver on every
+    line still to staff.
+
+    Args:
+        user_id: Staffing manager reading the queue.
+
+    Returns:
+        Request ids by next step, computed from current bookings and leave.
+
+    Raises:
+        HTTPException: If the caller is not a staffing manager.
+    """
+    # The queue and the solver must read the same bookings.
+    with db.connect(snapshot=True) as conn:
+        access.require_role(conn, user_id, "staffing_manager")
+        return triage.triage(conn)
 
 
 @router.post("/requests", status_code=201)
