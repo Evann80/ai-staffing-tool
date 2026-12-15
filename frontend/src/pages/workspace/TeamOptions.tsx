@@ -5,7 +5,7 @@ import { Spark } from "../request/RequestUi";
 import { type Actions, AiBadge, day, link, period } from "./common";
 import { selectedTeam, teamsWithPerson } from "./comparison";
 import { Person } from "./Person";
-import { axisTicks, matchesDraft } from "./plan";
+import { axisTicks, matchesConfirmed, matchesDraft } from "./plan";
 import { timeline } from "./timeline";
 
 // Editorial soft-tinted person palette (Mistral precision, high-contrast dark ink)
@@ -88,11 +88,12 @@ export function TeamOptions(props: Props) {
             <div className="grid gap-2.5 sm:grid-cols-2">
               {matches.map(({ team, slots }) => {
                 const isStaged = matchesDraft(line, team);
+                const isBooked = matchesConfirmed(line, team);
                 return (
                   <div
                     key={team.key}
                     className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 ${
-                      isStaged ? "border-ink bg-surface" : "border-line bg-page"
+                      isStaged ? "border-ink bg-surface" : isBooked ? "border-confirmed/50 bg-surface" : "border-line bg-page"
                     }`}
                   >
                     <div className="min-w-0">
@@ -115,6 +116,10 @@ export function TeamOptions(props: Props) {
                           <span className="group-hover:hidden">✓ Selected</span>
                           <span className="hidden group-hover:inline">✕ Remove</span>
                         </button>
+                      ) : isBooked ? (
+                        <span className="rounded-lg bg-confirmed-bg px-3 py-1.5 text-xs font-semibold text-confirmed whitespace-nowrap">
+                          ✓ Booked
+                        </span>
                       ) : (
                         <button
                           type="button"
@@ -164,6 +169,7 @@ export function TeamOptions(props: Props) {
       {data.options.map((team, index) => {
         const isPick = !!data.ai && index === 0;
         const isStaged = matchesDraft(line, team);
+        const isBooked = matchesConfirmed(line, team);
         const isExpanded = (current?.key ?? expandedKey) === team.key && expandedKey !== null;
         const rows = timeline(line, team.assignments);
         const individual = line.headcount === 1 && team.assignments.length === 1;
@@ -178,9 +184,11 @@ export function TeamOptions(props: Props) {
             className={`st-team-card cursor-pointer overflow-hidden rounded-2xl border ${
               isStaged
                 ? "border-ink bg-surface shadow-[0_4px_16px_-6px_rgba(31,29,26,0.12)]"
-                : isExpanded
-                  ? "border-[#cfc9bd] bg-surface"
-                  : "border-line bg-surface-warm"
+                : isBooked
+                  ? "border-confirmed/55 bg-surface shadow-[0_4px_16px_-6px_rgba(24,121,88,0.1)]"
+                  : isExpanded
+                    ? "border-[#cfc9bd] bg-surface"
+                    : "border-line bg-surface-warm"
             }`}
           >
             <div className="space-y-3.5 p-4">
@@ -218,6 +226,10 @@ export function TeamOptions(props: Props) {
                       <span className="group-hover:hidden">✓ Selected</span>
                       <span className="hidden group-hover:inline">✕ Remove</span>
                     </button>
+                  ) : isBooked ? (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-confirmed-bg px-3 py-1.5 text-xs font-semibold text-confirmed whitespace-nowrap">
+                      ✓ Currently booked
+                    </span>
                   ) : (
                     <button
                       type="button"

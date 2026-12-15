@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { teamsWithPerson } from "../src/pages/workspace/comparison.ts";
-import { mergeContiguous, needState, resolveStep } from "../src/pages/workspace/plan.ts";
+import { matchesConfirmed, mergeContiguous, needState, resolveStep } from "../src/pages/workspace/plan.ts";
 
 test("merges contiguous assignments for the same person across a weekend", () => {
   const ines = { person_id: 7, full_name: "Inès Marchetti", city: "Paris" };
@@ -59,4 +59,29 @@ test("finds all team options containing a searched person", () => {
   ];
   const matches = teamsWithPerson(options, 2);
   assert.deepEqual(matches.map((m) => m.team.key), ["A"]);
+});
+
+test("identifies a team option that matches currently confirmed bookings", () => {
+  const option = {
+    key: "A",
+    title: "Team A",
+    rationale: "",
+    coverage_pct: 100,
+    short_days: 0,
+    assignments: [{ person_id: 2, full_name: "Karim", start_date: "2027-03-01", end_date: "2027-04-09", fte: 1 }],
+  };
+  const confirmedLine = {
+    assignments: [
+      { assignment_id: 1, person: { person_id: 2, full_name: "Karim", city: "Paris" }, start_date: "2027-03-01", end_date: "2027-04-09", fte: 1, status: "confirmed" },
+    ],
+  };
+  assert.equal(matchesConfirmed(confirmedLine, option), true);
+  // Once a draft overrides the line, it is no longer shown as the active booked team.
+  const overriddenLine = {
+    assignments: [
+      ...confirmedLine.assignments,
+      { assignment_id: 2, person: { person_id: 5, full_name: "Hélène", city: "Paris" }, start_date: "2027-03-01", end_date: "2027-04-09", fte: 1, status: "proposed" },
+    ],
+  };
+  assert.equal(matchesConfirmed(overriddenLine, option), false);
 });

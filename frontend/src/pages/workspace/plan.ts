@@ -125,15 +125,24 @@ export function nextOpenLine(request: RequestDetail, currentLineId: number): Req
   );
 }
 
-/** Check if a saved StaffingOption matches the currently staged draft on a line. */
-export function matchesDraft(line: RequestLine, option: StaffingOption) {
-  const draft = line.assignments.filter((a) => a.status === "proposed");
-  if (draft.length !== option.assignments.length || !draft.length) return false;
+function matchesAssignments(assignments: LineAssignment[], option: StaffingOption) {
+  if (assignments.length !== option.assignments.length || !assignments.length) return false;
   const sig = (a: { person_id: number; start_date: string; end_date: string; fte: number }) =>
     `${a.person_id}:${a.start_date}:${a.end_date}:${a.fte}`;
-  const left = draft.map((a) => sig({ person_id: a.person.person_id, start_date: a.start_date, end_date: a.end_date, fte: a.fte })).sort();
+  const left = assignments.map((a) => sig({ person_id: a.person.person_id, start_date: a.start_date, end_date: a.end_date, fte: a.fte })).sort();
   const right = option.assignments.map(sig).sort();
   return left.every((val, i) => val === right[i]);
+}
+
+/** Check if a saved StaffingOption matches the currently staged draft on a line. */
+export function matchesDraft(line: RequestLine, option: StaffingOption) {
+  return matchesAssignments(line.assignments.filter((a) => a.status === "proposed"), option);
+}
+
+/** Check if a saved StaffingOption matches the currently confirmed bookings on a line (with no overriding draft). */
+export function matchesConfirmed(line: RequestLine, option: StaffingOption) {
+  if (hasDraft(line)) return false;
+  return matchesAssignments(line.assignments.filter((a) => a.status === "confirmed"), option);
 }
 
 /** Build 4 evenly spaced date tick labels for an aligned Gantt axis. */

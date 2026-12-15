@@ -54,6 +54,10 @@ export function isPlanChange(request: RequestSummary) {
     && (request.conflict_count > 0 || request.last_event?.type === "plan_changed" || request.staffing.covered_fte_days > 0);
 }
 
+export function hasLeadReply(request: RequestSummary) {
+  return request.status === "ready_to_staff" && request.last_event?.type === "question_answered";
+}
+
 /** Single crisp action label per row — eliminates redundant start dates & FTE-day repeats (fixes F9!). */
 function nextAction(request: RequestSummary) {
   if (request.conflict_count) {
@@ -61,6 +65,9 @@ function nextAction(request: RequestSummary) {
   }
   if (isPlanChange(request)) {
     return { label: "Review plan change →", urgent: false };
+  }
+  if (hasLeadReply(request)) {
+    return { label: "Review reply & staff →", urgent: false };
   }
   if (request.concession_pending) {
     return { label: "Awaiting account lead →", urgent: false };
@@ -225,10 +232,16 @@ export default function RequestTable({ requests, manager = false, regions = [], 
             const date = row.start_date;
             const action = nextAction(row);
             const planChange = manager && isPlanChange(row);
+            const leadReply = manager && hasLeadReply(row);
             return (
               <tr
                 key={row.request_id}
-                className={manager && row.conflict_count ? "bg-[#fff9f8]" : planChange ? "bg-[#fffdf6]" : undefined}
+                className={
+                  manager && row.conflict_count ? "bg-[#fff9f8]"
+                    : planChange ? "bg-[#fffdf6]"
+                    : leadReply ? "bg-[#f6f9ff]"
+                    : undefined
+                }
               >
                 <th scope="row">
                   <Link
@@ -270,6 +283,13 @@ export default function RequestTable({ requests, manager = false, regions = [], 
                       <span className="size-1.5 rounded-full bg-current" />
                       Plan change
                     </span>
+                  ) : leadReply ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#bfd5f6] bg-ready-bg px-2.5 py-0.5 text-xs font-semibold text-ready">
+                        <span className="size-1.5 rounded-full bg-current" />
+                        Reply received
+                      </span>
+                    </div>
                   ) : (
                     <StatusBadge status={row.status} compact />
                   )}

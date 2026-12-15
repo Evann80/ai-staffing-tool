@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { demoDestination, type DemoRequest, type DemoRole } from "../roles";
+import { demoDestination, type DemoRole } from "../roles";
 import { SearchMenu } from "../pages/SearchMenu";
 import type { Meta, User } from "../types";
 import { formatDate } from "./format";
@@ -17,15 +17,9 @@ export type HeaderProps = {
 
 const tones = { account_lead: "peach", staffing_manager: "lilac", leadership: "green" } as const;
 
-export default function Header({ meta, roles, current, onLeadChange, openCount, requestLead }: HeaderProps) {
-  const { pathname, search, state } = useLocation();
+export default function Header({ meta, roles, current, onLeadChange, openCount }: HeaderProps) {
+  const { pathname, search } = useLocation();
   const requestId = pathname.match(/^\/(?:requests|queue)\/(\d+)\/?$/)?.[1];
-  const request: DemoRequest | undefined = requestId ? {
-    id: requestId,
-    ownerId: current.id === "account_lead" ? current.user?.user_id : requestLead?.user_id,
-    source: current.id,
-    search,
-  } : current.id === "leadership" ? state?.request : undefined;
   const back = pathname === current.home ? current.home : current.home + search;
 
   const trackRef = useRef<HTMLElement>(null);
@@ -93,11 +87,11 @@ export default function Header({ meta, roles, current, onLeadChange, openCount, 
             />
             {roles.map((role) => {
               const { id, label, accounts } = role;
-              const { person, to, requestId: targetId } = demoDestination(role, current.id, request);
+              const { person, to } = demoDestination(role);
               if (!person) return null;
               const selected = id === current.id;
               const lead = id === "account_lead";
-              const title = targetId ? `View request #${targetId} as ${person.full_name}` : person.full_name;
+              const title = person.full_name;
               const style = "flex min-h-8 min-w-0 items-center gap-1.5 px-2.5 py-1 max-sm:text-center";
               const identity = (
                 <>
@@ -119,12 +113,9 @@ export default function Header({ meta, roles, current, onLeadChange, openCount, 
                   }}
                   className={`relative z-10 flex min-w-0 items-center justify-center rounded-lg transition-colors ${selected ? "font-semibold text-ink" : "text-muted hover:text-ink"}`}
                 >
-                  {lead && targetId ? (
-                    <button type="button" className={style} title={title} onClick={() => onLeadChange(person.user_id, to)}>{identity}</button>
-                  ) : (
-                    <Link to={to} title={title} aria-current={selected ? "page" : undefined} className={style}
-                      state={id === "leadership" && requestId ? { request } : undefined}>{identity}</Link>
-                  )}
+                  <Link to={to} title={title} aria-current={selected ? "page" : undefined} className={style}>
+                    {identity}
+                  </Link>
                   {lead && accounts.length > 1 && (
                     <SearchMenu
                       label="Account lead"

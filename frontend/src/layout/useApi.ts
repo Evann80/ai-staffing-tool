@@ -20,7 +20,8 @@ export function useApi<T>(userId: number, path: string | null) {
   }, [userId, path, attempt]);
 
   const retry = useCallback(() => {
-    setResult(undefined);
+    // Keep previously loaded data visible during refreshes to avoid unmount flicker; clear only errors.
+    setResult((prev) => (prev?.error ? undefined : prev));
     setAttempt((value) => value + 1);
   }, []);
 

@@ -6,7 +6,7 @@ import { useApi } from "../layout/useApi";
 import type { Conflict, Region, RequestDetail } from "../types";
 import { MissingDetails } from "./request/Discussion";
 import { BookingSummary } from "./workspace/BookingSummary";
-import { Failure, link, messageOf } from "./workspace/common";
+import { day, Failure, link, messageOf } from "./workspace/common";
 import { Matching } from "./workspace/Matching";
 import { hasDraft, needState, resolveStep, type WorkspaceStep } from "./workspace/plan";
 import { PlanChangeReview } from "./workspace/PlanChangeReview";
@@ -87,6 +87,9 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const events = [...request.events].sort((a, b) => b.at.localeCompare(a.at) || b.event_id - a.event_id);
   const latestPlan = events.find((event) => event.type === "plan_changed" || event.type === "confirmed");
   const change = latestPlan?.type === "plan_changed" && request.status !== "cancelled" ? latestPlan : undefined;
+  const latestReply = request.status === "ready_to_staff" && events[0]?.type === "question_answered"
+    ? events[0]
+    : undefined;
   const isPlanChangeReview = request.conflicts.length > 0 || (!!change && request.status === "proposed");
   const step = resolveStep(request, selected);
   const line = typeof step === "number" ? request.lines.find((item) => item.line_id === step) : undefined;
@@ -95,9 +98,42 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
   const showMatching = !isPlanChangeReview || !lineHasAnyAssignment || replaceLineId === line?.line_id;
 
   return (
-    <fieldset disabled={saving} className="min-w-0 space-y-5 wrap-anywhere">
+    <div aria-busy={saving || undefined} className="min-w-0 space-y-5 wrap-anywhere">
       <RequestHeader request={request} refresh={reload} planChange={isPlanChangeReview} />
       <MissingDetails request={request} />
+      {latestReply && (
+        <section className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[#bfd5f6] bg-ready-bg/75 px-4 py-3 text-xs sm:text-sm">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-ready">
+                <span className="size-1.5 rounded-full bg-current" />
+                Reply from {latestReply.actor?.full_name ?? request.account_lead.full_name}
+              </span>
+              <span className="font-mono text-[11px] text-muted">{day(latestReply.at, true)}</span>
+            </div>
+            {latestReply.text && (
+              <p dir="auto" className="whitespace-pre-line text-ink">“{latestReply.text}”</p>
+            )}
+            {latestReply.diff.length > 0 && (
+              <div className="flex flex-wrap gap-x-4 gap-y-0.5 pt-0.5 text-xs text-ink-soft">
+                {latestReply.diff.map((d, i) => (
+                  <span key={i}>
+                    <strong>{d.line_label ? `${d.line_label} · ` : ""}{d.field.replaceAll("_", " ")}:</strong>{" "}
+                    <span className="font-mono text-ready">{d.after ?? "—"}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setSummaryTab("discussion")}
+            className="shrink-0 text-xs font-semibold text-ready hover:underline"
+          >
+            View in Discussion →
+          </button>
+        </section>
+      )}
 
       {/* Horizontal Need Tab Strip (zero duplicate Plan change tab!) */}
       {request.status !== "cancelled" && (
@@ -197,10 +233,12 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
           step={step}
           select={select}
           save={save}
+          saving={saving}
+          hasLeadReply={!!latestReply}
           tab={summaryTab ?? (request.status === "needs_info" ? "discussion" : "plan")}
           onTabChange={setSummaryTab}
         />
       </div>
-    </fieldset>
+    </div>
   );
 }
