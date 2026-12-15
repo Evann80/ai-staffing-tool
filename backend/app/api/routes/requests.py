@@ -106,7 +106,7 @@ def draft_answer(request_id: int, body: TextIn, user_id: UserId) -> AnswerDraft:
         detail = requests_data.detail(conn, request_id)
         if detail.status != "needs_info":
             raise HTTPException(409, "This request is not awaiting information.")
-        today = db.today(conn)
+        today = access.today(conn)
         contract = (
             (detail.contract.start_date, detail.contract.end_date)
             if detail.contract and detail.contract.start_date and detail.contract.end_date
