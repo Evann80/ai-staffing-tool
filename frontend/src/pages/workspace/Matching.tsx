@@ -123,6 +123,8 @@ export function Matching({
   }, [autoKey, generate, needsAutoFetch, outdated, staleId]);
 
   function handleRemoteToggle(next: boolean) {
+    // Each switch starts a new search, even when it returns to a setting already tried.
+    autoKeyRef.current = "";
     setRemote(next);
     setManualOptions(undefined);
     setOptError("");
