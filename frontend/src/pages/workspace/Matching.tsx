@@ -86,20 +86,21 @@ export function Matching({
     setManualOptions((prev) => (recommend ? (prev ?? saved.data) : null));
     try {
       setManualOptions(await api<StaffingOptions>(userId, recommend ? path : `${path}&recommend=false`, {}));
+      return true;
     } catch (reason) {
       if (reason instanceof ConflictError) setManualOptions(null);
       setOptError(messageOf(reason));
+      return false;
     } finally {
       setBusy(false);
     }
   }, [clearProposalError, path, saved.data, userId]);
 
   // Someone was booked or took leave since the saved teams were calculated. Show the current
-  // ones at once, like the queue does, and leave a new Mistral ranking to the manager.
+  // ones at once, like the queue does, then let Mistral compare them.
   const staleId = saved.data?.issue === "stale" ? saved.data.proposal_id : undefined;
   const outdated = staleId !== undefined && staleId !== refreshedId && manualOptions === undefined;
-  // Only that refresh runs without Mistral, so a ranking or a remote search hides the message.
-  const refreshed = refreshedId !== undefined && !compared && !!manualOptions;
+  const refreshed = refreshedId !== undefined && !remote && !!manualOptions;
   const autoKey = `${line.line_id}:${remote}:${request.event_id ?? 0}:${outdated}`;
   const needsAutoFetch = complete
     && !awaitingInfo
@@ -113,8 +114,12 @@ export function Matching({
   useEffect(() => {
     if (!needsAutoFetch || autoKeyRef.current === autoKey) return;
     autoKeyRef.current = autoKey;
-    if (outdated) setRefreshedId(staleId);
-    void generate(!outdated);
+    if (!outdated) {
+      void generate(true);
+      return;
+    }
+    setRefreshedId(staleId);
+    void generate(false).then((found) => found && generate(true));
   }, [autoKey, generate, needsAutoFetch, outdated, staleId]);
 
   function handleRemoteToggle(next: boolean) {
@@ -243,7 +248,7 @@ export function Matching({
         {complete && (
           <div className="flex flex-wrap items-center gap-3">
             {!line.remote_ok && (
-              <ToggleSwitch checked={remote} onChange={handleRemoteToggle} label="Include remote" />
+              <ToggleSwitch checked={remote} onChange={handleRemoteToggle} label="Include remote" disabled={busy} />
             )}
             <SegmentedControl
               ariaLabel="Staffing view"
@@ -271,9 +276,9 @@ export function Matching({
             </p>
           )}
 
-          {refreshed && !busy && !failure && (
+          {refreshed && !failure && (
             <p role="status" className="order-1 rounded-lg bg-ready-bg px-3.5 py-2 text-xs text-ink-soft">
-              <strong className="font-semibold">Availability changed</strong> since the last search. These teams are up to date.
+              <strong className="font-semibold">Availability changed</strong> since the last search, so this need was recalculated.
             </p>
           )}
 

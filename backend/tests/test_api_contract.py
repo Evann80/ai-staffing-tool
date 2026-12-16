@@ -644,7 +644,7 @@ def test_competing_booking_invalidates_preview_on_read_and_apply(database, monke
     assert manager.post(apply, json={"option_key": "A"}).status_code == 409
     unchanged = lead.get(f"/api/requests/{first}").json()
     assert unchanged["status"] == "ready_to_staff" and not unchanged["lines"][0]["assignments"]
-    # The workspace runs this refresh on its own, so it must never reach Mistral.
+    # The workspace shows these teams before it asks for a ranking, so they cannot wait on Mistral.
     monkeypatch.setattr(ai, "recommend", lambda *args: pytest.fail("Mistral was called"))
     fresh = post(manager, path + "?recommend=false")
     assert fresh["options"] != original["options"] and fresh["issue"] is None
