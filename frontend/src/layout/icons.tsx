@@ -1,4 +1,4 @@
-/** The app's mark: five horizontal bands from yellow to red. Not the Mistral logo. */
+/** The app's mark: five horizontal bands from yellow to red. */
 export function BrandMark() {
   const bands = ["#FFD800", "#FFAF00", "#FF8205", "#FA500F", "#E10500"];
   return (

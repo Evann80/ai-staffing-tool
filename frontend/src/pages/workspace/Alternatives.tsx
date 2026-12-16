@@ -81,7 +81,7 @@ export function Alternatives({ request, line, found, busy, refresh, declined, ke
 
       {advice ? (
         <section aria-label="Mistral’s advice" className="flex gap-3 rounded-xl border border-line bg-surface p-4">
-          <span aria-hidden="true" className="mistral-rail shrink-0" />
+          <span aria-hidden="true" className="ai-rail shrink-0" />
           <div className="min-w-0 space-y-2 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-sm font-semibold text-ink">
