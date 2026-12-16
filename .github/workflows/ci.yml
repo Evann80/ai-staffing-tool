@@ -1,8 +1,7 @@
 # Checks run on every pull request: lint, then the tests against a real Postgres.
 #
-# Everything runs in one job on one Linux runner. A private repository on the free
-# plan has a monthly allowance of runner time, counted per job, and Linux is the
-# cheapest runner.
+# Everything runs in one job on one Linux runner: the tests need the dependencies
+# and the database that the first steps prepare.
 name: CI
 
 on:
