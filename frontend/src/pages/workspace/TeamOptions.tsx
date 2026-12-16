@@ -275,7 +275,7 @@ export function TeamOptions(props: Props) {
                 className="flex gap-3 border-t border-line-soft bg-page px-4 py-3.5"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="mistral-rail my-0.5 shrink-0" aria-hidden="true" />
+                <div className="ai-rail my-0.5 shrink-0" aria-hidden="true" />
                 <div className="min-w-0 flex-1 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {(isAiRanked || (team.evidence?.length ?? 0) > 0) && data.ai ? (

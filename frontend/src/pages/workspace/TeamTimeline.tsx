@@ -4,7 +4,7 @@ import { Person } from "./Person";
 import { axisTicks } from "./plan";
 import { timeline } from "./timeline";
 
-// Editorial soft-tinted person palette (Mistral precision, high-contrast dark ink)
+// Editorial soft-tinted person palette (high-contrast dark ink)
 const PALETTE = [
   { bg: "#eef4fc", border: "#c4d9f8", accent: "#2f66c4" },
   { bg: "#fef5ea", border: "#f5d4a6", accent: "#c76b12" },

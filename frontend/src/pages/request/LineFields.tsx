@@ -30,7 +30,7 @@ function stepFte(current: number | null, delta: number) {
   return Math.min(1, Math.max(0.1, next));
 }
 
-/** Each form exposes only the fields its endpoint accepts, using 100% custom Mistral controls. */
+/** Each form exposes only the fields its endpoint accepts, using the app's own controls. */
 export default function LineFields({ line, regions = [], skills = [], matches, mode, onChange }: Props) {
   const plan = mode === "plan";
   const available = skillOptions(skills, line.skills);

@@ -114,7 +114,7 @@ type SwitchProps = {
   disabled?: boolean;
 };
 
-/** Custom Mistral pill toggle switch — replaces raw HTML checkboxes everywhere. */
+/** Pill toggle switch — replaces raw HTML checkboxes everywhere. */
 export function ToggleSwitch({ checked, onChange, label, disabled }: SwitchProps) {
   return (
     <button
@@ -161,7 +161,7 @@ type ConfirmProps = {
   onClose: () => void;
 };
 
-/** Accessible modal confirmation dialog styled in the Mistral palette. */
+/** Accessible modal confirmation dialog styled with the app's colours. */
 export function ConfirmDialog({ title, detail, action, destructive = false, stay, onConfirm, onClose }: ConfirmProps) {
   return (
     <dialog
