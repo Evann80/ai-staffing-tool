@@ -225,6 +225,19 @@ def test_a_line_with_two_mandatory_skills_counts_under_both(conn, ref):
     assert [entry["fte"] for entry in france["entries"]] == [1.0, 1.0]
     customers = unfilled_demand(conn, ref, Demand(month=MARCH, group_by="customer"))
     assert customers["entries"] == [{"label": "Dunmark Power", "fte": 1.22}]
+    # Each region brings its own ranking, so that the first entries of the whole company
+    # are never credited to the region with the largest gap.
+    assert everywhere["largest_entries_in_each_region"] == {
+        "APAC": [],
+        "DACH": [{"label": "Retrieval-augmented generation", "fte": 0.22}],
+        "France": [
+            {"label": "Agent design", "fte": 1.0},
+            {"label": "Retrieval-augmented generation", "fte": 1.0},
+        ],
+        "North America": [],
+        "UK & Ireland": [],
+    }
+    assert "largest_entries_in_each_region" not in france
 
 
 def test_monthly_trend_repeats_the_monthly_tools_for_at_most_six_months(conn, ref):

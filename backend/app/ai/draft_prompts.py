@@ -103,7 +103,8 @@ framing use cases are discovery. Keep delivery skills off discovery unless
 explicitly requested. Do not infer language or industry from location or
 input language. A language skill needs an explicit proficiency request. Quote the
 language separately. Preferences use required=false. Levels are 1 working
-(default), 2 experienced, 3 expert.
+(default), 2 advanced (also experienced or senior), 3 expert (also "an expert in X" or
+"X experts").
 """
     + MEASUREMENTS
 )
@@ -147,11 +148,11 @@ Use dates=null only for no schedule change. Choose one shape per phase.
    - move_keep_duration moves a phase by an offset or TO a date. The date
      is the new START by default. A phase name identifies a period of work,
      even if it sounds like a milestone. Keep staffing edits alongside the move.
-   - finish_keep_duration requires an explicit LAST day or a change to the
-     end AND a constraint to keep the length.
+   - end_only sets a new finish, last day or deadline, or extends or shortens
+     BY an amount. The start stays. A phase name alone cannot mean its end.
+   - finish_keep_duration also moves the start. Use it only when the text
+     itself asks to keep the length along with the new finish.
    - start_keep_end requires a fixed deadline for THIS phase.
-   - end_only requires an explicit deadline, finish, extension or shortening
-     BY an amount, with the original start. A phase name alone cannot mean its end.
 2. Two new boundaries use start_date and end_date. For all of next week
    use next_workweek for both. Never copy old dates to keep the length.
 3. Only a NEW quantified length uses total_duration, including a short booking
@@ -174,6 +175,9 @@ Include direction words in the quote when adjacent. Never compute a date.
 - "Bring integration forward by nine days" ->
   {"action":"move_keep_duration","target":{"quote":"nine days","amount":9,"unit":"days",
     "direction":"earlier"}}
+- "The pilot now ends on August 6" ->
+  {"action":"end_only","target":{"quote":"August 6","month":8,"day_quote":"6",
+    "day":6,"year":null,"year_quote":null}}
 - "The pilot now ends on August 6. Preserve the time we booked." ->
   {"action":"finish_keep_duration","target":{"quote":"August 6","month":8,"day_quote":"6",
     "day":6,"year":null,"year_quote":null}}

@@ -1,5 +1,6 @@
 """A change of plan stays under review until the bookings fit the revised need."""
 
+import pytest
 from fastapi.testclient import TestClient
 from psycopg import Connection
 
@@ -221,6 +222,61 @@ def test_removing_the_draft_of_an_extended_need_keeps_the_fitting_booking(databa
     assert kept["lines"][0]["uncovered"] == [
         {"start_date": "2027-03-15", "end_date": "2027-03-19", "fte": 1.0}
     ]
+
+
+def test_removing_the_draft_of_a_moved_need_keeps_the_review_open(database: Connection):
+    path, line_id, person = booked_request("2027-03-01", "2027-03-12")
+    draft = post(lead, path + "/plan-change", {"line_id": line_id, "remote_ok": True})
+    # Only free text can change the region: save the edit the model would have drafted.
+    database.execute(
+        """UPDATE proposals SET payload = jsonb_set(payload, '{diff,0}', payload #> '{diff,0}'
+               || '{"field":"region_code","before":"FR","after":"DACH"}') WHERE proposal_id=%s""",
+        (draft["proposal_id"],),
+    )
+    assert post(lead, f"/proposals/{draft['proposal_id']}/apply")["status"] == "proposed"
+
+    # Dates and volume still match, but the person booked is based in France.
+    assert post(manager, f"/lines/{line_id}/unstage")["status"] == "proposed"
+    assert review(path)["lines"][0]["outdated_bookings"] is True
+
+    # Selecting somebody in the new region releases the old booking and closes the review.
+    replacement = free_person(line_id, excluding=person)
+    propose(line_id, replacement)
+    assert confirm(path)["status"] == "confirmed"
+    assert bookings(path) == [(replacement, "2027-03-01", "2027-03-12", 1.0, "confirmed")]
+    assert review(path)["lines"][0]["outdated_bookings"] is False
+
+
+def test_removing_the_draft_of_a_merged_seat_keeps_the_review_open(database: Connection):
+    path, line_id, person = booked_request("2027-03-01", "2027-03-12")
+    # Two people hold two half-time seats.
+    second = free_person(line_id, excluding=person)
+    database.execute("UPDATE request_lines SET headcount=2, fte=0.5 WHERE line_id=%s", (line_id,))
+    database.execute("UPDATE assignments SET fte=0.5 WHERE line_id=%s", (line_id,))
+    database.execute(
+        """INSERT INTO assignments (line_id, person_id, start_date, end_date, fte, status)
+           VALUES (%s, %s, '2027-03-01', '2027-03-12', 0.5, 'confirmed')""",
+        (line_id, second),
+    )
+    assert review(path)["lines"][0]["outdated_bookings"] is False
+
+    # One full-time seat has the same dates and volume, but is for one person.
+    assert change_plan(path, line_id, headcount=1, fte=1)["status"] == "proposed"
+    assert post(manager, f"/lines/{line_id}/unstage")["status"] == "proposed"
+    assert review(path)["lines"][0]["outdated_bookings"] is True
+
+
+@pytest.mark.parametrize("seats", [(1, 2), (3, 2)])
+def test_changing_the_open_seats_keeps_the_person_already_booked(database: Connection, seats):
+    path, line_id, person = booked_request("2027-03-01", "2027-03-12")
+    before, after = seats
+    database.execute("UPDATE request_lines SET headcount=%s WHERE line_id=%s", (before, line_id))
+    change_plan(path, line_id, headcount=after)
+    post(manager, f"/lines/{line_id}/unstage")
+    kept = review(path)
+    assert kept["status"] == "confirmed"
+    assert bookings(path) == [(person, "2027-03-01", "2027-03-12", 1.0, "confirmed")]
+    assert kept["lines"][0]["outdated_bookings"] is False
 
 
 def half_covered_request(database: Connection) -> tuple[str, int, int]:

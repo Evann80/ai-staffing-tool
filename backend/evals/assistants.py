@@ -1,6 +1,6 @@
 """Opt-in live evaluation of the two assistants on the seeded demo database.
 
-Nine conversations, about twenty billable calls. Set MISTRAL_LEADERSHIP_MODEL or
+Ten conversations, about twenty-two billable calls. Set MISTRAL_LEADERSHIP_MODEL or
 MISTRAL_EXPLORE_MODEL to compare models: the checks only use what code can verify,
 namely the tools called, their arguments, exact figures quoted from their results and
 the levers returned. Run with `-s` to read the answers.
@@ -120,6 +120,14 @@ def test_a_french_question_keeps_figures_and_skill_names() -> None:
     ]
     assert "On-premise deployment" in answer["answer"]
     assert "3,81" in answer["answer"] or "3.81" in answer["answer"]
+
+
+def test_the_customers_behind_a_region_are_the_customers_of_that_region() -> None:
+    """Name DACH customers only, although a UK customer ranks second in the company."""
+    answer = ask("Which region has the most unfilled demand in March 2027, and who drives it?")
+    answer = answer["answer"]
+    assert "DACH" in answer and "Halvane Motors" in answer
+    assert "Lunaris" not in answer
 
 
 @pytest.mark.parametrize(
