@@ -57,6 +57,7 @@ export function Matching({
   const [manualOptions, setManualOptions] = useState<StaffingOptions | null>();
   const [busy, setBusy] = useState(false);
   const [compared, setCompared] = useState(false);
+  const [refreshedId, setRefreshedId] = useState<number>();
   const [optError, setOptError] = useState("");
   const [diagnoseTrigger, setDiagnoseTrigger] = useState<{ id: number; prompt: string } | null>(null);
   const [explorerActive, setExplorerActive] = useState(false);
@@ -85,15 +86,22 @@ export function Matching({
     setManualOptions((prev) => (recommend ? (prev ?? saved.data) : null));
     try {
       setManualOptions(await api<StaffingOptions>(userId, recommend ? path : `${path}&recommend=false`, {}));
+      return true;
     } catch (reason) {
       if (reason instanceof ConflictError) setManualOptions(null);
       setOptError(messageOf(reason));
+      return false;
     } finally {
       setBusy(false);
     }
   }, [clearProposalError, path, saved.data, userId]);
 
-  const autoKey = `${line.line_id}:${remote}:${request.event_id ?? 0}`;
+  // Someone was booked or took leave since the saved teams were calculated. Show the current
+  // ones at once, like the queue does, then let Mistral compare them.
+  const staleId = saved.data?.issue === "stale" ? saved.data.proposal_id : undefined;
+  const outdated = staleId !== undefined && staleId !== refreshedId && manualOptions === undefined;
+  const refreshed = refreshedId !== undefined && !remote && !!manualOptions;
+  const autoKey = `${line.line_id}:${remote}:${request.event_id ?? 0}:${outdated}`;
   const needsAutoFetch = complete
     && !awaitingInfo
     && !awaitingDecision
@@ -101,13 +109,18 @@ export function Matching({
     && !optError
     && (remote
       ? manualOptions === undefined
-      : (!saved.loading && !saved.error && saved.data === null && manualOptions === undefined));
+      : outdated || (!saved.loading && !saved.error && saved.data === null && manualOptions === undefined));
 
   useEffect(() => {
     if (!needsAutoFetch || autoKeyRef.current === autoKey) return;
     autoKeyRef.current = autoKey;
-    void generate(true);
-  }, [autoKey, generate, needsAutoFetch]);
+    if (!outdated) {
+      void generate(true);
+      return;
+    }
+    setRefreshedId(staleId);
+    void generate(false).then((found) => found && generate(true));
+  }, [autoKey, generate, needsAutoFetch, outdated, staleId]);
 
   function handleRemoteToggle(next: boolean) {
     setRemote(next);
@@ -205,6 +218,7 @@ export function Matching({
             {canEnableRemote && (
               <button
                 type="button"
+                disabled={busy}
                 onClick={() => handleRemoteToggle(true)}
                 className="btn btn-secondary min-h-0 px-3 py-1 text-xs"
               >
@@ -235,7 +249,7 @@ export function Matching({
         {complete && (
           <div className="flex flex-wrap items-center gap-3">
             {!line.remote_ok && (
-              <ToggleSwitch checked={remote} onChange={handleRemoteToggle} label="Include remote" />
+              <ToggleSwitch checked={remote} onChange={handleRemoteToggle} label="Include remote" disabled={busy} />
             )}
             <SegmentedControl
               ariaLabel="Staffing view"
@@ -260,6 +274,12 @@ export function Matching({
           {awaitingInfo && (
             <p className="order-1 rounded-lg bg-needs-info-bg px-3.5 py-2 text-xs text-needs-info">
               Preview only while other details on this request are missing. You can select once the request is ready.
+            </p>
+          )}
+
+          {refreshed && !failure && (
+            <p role="status" className="order-1 rounded-lg bg-ready-bg px-3.5 py-2 text-xs text-ink-soft">
+              <strong className="font-semibold">Availability changed</strong> since the last search, so this need was recalculated.
             </p>
           )}
 
@@ -339,7 +359,7 @@ export function Matching({
               {failure && <Failure error={failure} />}
               {awaitingDecision && !available ? null : waiting || (busy && !available && !alternatives) ? (
                 <p role="status" className="rounded-xl bg-page p-5 text-xs text-muted">
-                  Finding feasible teams and ranking with Mistral…
+                  {busy && !compared ? "Updating teams with current availability…" : "Finding feasible teams and ranking with Mistral…"}
                 </p>
               ) : alternatives && !available ? (
                 <Alternatives

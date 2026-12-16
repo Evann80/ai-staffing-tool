@@ -188,6 +188,7 @@ def test_account_lead_accepts_the_level_and_only_confirmation_books_the_person(c
     assert pending["sent_by"] == "Sofia Lindqvist" and not pending["can_revert"]
     rows = lead.get("/api/requests?queue=all").json()["requests"]
     assert [r["request_id"] for r in rows if r["concession_pending"]] == [cloud.request_id]
+    assert cloud.request_id in manager.get("/api/queue/triage").json()["awaiting_lead"]
     assert cloud.cloud_level() == 3
 
     assert cloud.apply(manager, condition_confirmed=True).status_code == 403

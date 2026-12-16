@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router";
-import type { Region, RequestSummary, Staffing } from "../types";
+import type { QueueTriage, Region, RequestSummary, Staffing } from "../types";
 import { countLabel, formatDate, openWork, staffingLabel } from "./format";
 import { StatusBadge } from "./StatusBadge";
 
@@ -72,9 +72,13 @@ function nextAction(request: RequestSummary) {
   if (request.concession_pending) {
     return { label: "Awaiting account lead →", urgent: false };
   }
+  if (request.status === "needs_info" && request.last_event?.type === "question_answered") {
+    return { label: "Replied, details missing →", urgent: false };
+  }
   if (request.status === "needs_info") {
     return {
-      label: request.pending_question ? "Awaiting reply →" : `Clarify ${request.missing_fields.length || "details"} →`,
+      // The account lead already sees which fields are missing, so the next move is theirs.
+      label: request.pending_question ? "Awaiting reply →" : "Awaiting account lead →",
       urgent: false,
     };
   }
@@ -86,6 +90,17 @@ function nextAction(request: RequestSummary) {
     return { label: gap ? "Cover open gap →" : "View bookings →", urgent: false };
   }
   return { label: "Staff team →", urgent: false };
+}
+
+/** Tell the manager, before opening a request, whether it can be booked in full. */
+function TriageTag({ triage, requestId }: { triage?: QueueTriage; requestId: number }) {
+  if (triage?.full_team.includes(requestId)) {
+    return <span className="mt-1 block text-xs font-semibold text-confirmed">Full team available</span>;
+  }
+  if (triage?.trade_off.includes(requestId)) {
+    return <span className="mt-1 block text-xs font-semibold text-needs-info">Needs a trade-off</span>;
+  }
+  return null;
 }
 
 function activityDate(at: string, today: string) {
@@ -196,13 +211,14 @@ export function LeadRequests({ requests, today }: { requests: RequestSummary[]; 
 type Props = {
   requests: RequestSummary[];
   manager?: boolean;
+  triage?: QueueTriage;
   regions?: Region[];
   latest?: boolean;
   toggleStart?: () => void;
   today: string;
 };
 
-export default function RequestTable({ requests, manager = false, regions = [], today, latest, toggleStart }: Props) {
+export default function RequestTable({ requests, manager = false, triage, regions = [], today, latest, toggleStart }: Props) {
   const { search } = useLocation();
   const names = new Map(regions.map((region) => [region.region_code, region.name]));
   const base = manager ? "/queue" : "/requests";
@@ -298,6 +314,7 @@ export default function RequestTable({ requests, manager = false, regions = [], 
                   {manager && row.status !== "cancelled" && (
                     <span className="ml-2 block font-mono text-xs xl:ml-0"><StaffingBadge request={row} manager /></span>
                   )}
+                  <TriageTag triage={triage} requestId={row.request_id} />
                 </td>
                 {manager && (
                   <td className="text-right whitespace-nowrap">

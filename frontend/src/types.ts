@@ -565,6 +565,12 @@ export type QueueCounts = {
   conflicts: number;
 };
 
+export type QueueTriage = {
+  full_team: Array<number>;
+  trade_off: Array<number>;
+  awaiting_lead: Array<number>;
+};
+
 export type Region = {
   region_code: string;
   name: string;

@@ -845,6 +845,56 @@
         }
       }
     },
+    "/api/queue/triage": {
+      "get": {
+        "tags": [
+          "requests"
+        ],
+        "summary": "Triage Queue",
+        "description": "Tell which open requests can be booked in full and which need a decision.\n\nThe queue loads without waiting for this calculation, which runs the solver on every\nline still to staff.\n\nArgs:\n    user_id: Staffing manager reading the queue.\n\nReturns:\n    Request ids by next step, computed from current bookings and leave.\n\nRaises:\n    HTTPException: If the caller is not a staffing manager.",
+        "operationId": "triage_queue_api_queue_triage_get",
+        "parameters": [
+          {
+            "name": "x-user-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueTriage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/requests/{request_id}": {
       "get": {
         "tags": [
@@ -5966,6 +6016,42 @@
         ],
         "title": "QueueCounts",
         "description": "Number of requests in each queue, for the tabs and filters."
+      },
+      "QueueTriage": {
+        "properties": {
+          "full_team": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Full Team",
+            "description": "Every need has a team covering its whole period."
+          },
+          "trade_off": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Trade Off",
+            "description": "At least one need cannot be covered as written."
+          },
+          "awaiting_lead": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Awaiting Lead",
+            "description": "Details are missing or a proposed change awaits the account lead."
+          }
+        },
+        "type": "object",
+        "required": [
+          "full_team",
+          "trade_off",
+          "awaiting_lead"
+        ],
+        "title": "QueueTriage",
+        "description": "The open requests by what they need next, as request ids in queue order."
       },
       "Region": {
         "properties": {

@@ -29,6 +29,16 @@ All customers, people, biographies and contracts are fictional.
 
 Two optional assistants answer questions about the KPIs and about staffing trade-offs. They only read data, need a Mistral key, and no step depends on them.
 
+## Staffing 400+ people across regions
+
+Back-and-forth between an account lead and a staffing manager has three causes. Orchestral handles the first two before the manager opens a request, and prepares the third.
+
+- **Missing details.** The account lead sees which fields are missing while writing the request. When the need was drafted with Mistral, the draft also shows the question to answer. A request sent incomplete is shown as waiting for them.
+- **Finding people.** Python and SQL check skills, leave, holidays and bookings across all regions. Submitting a request prepares up to three teams for each complete need.
+- **Trade-offs.** This is the conversation worth keeping. The queue separates requests with a **full team available** from those that **need a trade-off**, so the manager's time goes to the hard ones.
+
+A person still opens and confirms each request. [How the queue is triaged](docs/how-it-works.md#how-the-queue-is-triaged) gives the rule, its limits and measured times.
+
 ## Run locally
 
 You need Docker with Compose, [uv](https://docs.astral.sh/uv/), Node.js 22.12+ and [pnpm](https://pnpm.io/) 12.26.0. uv installs Python 3.12+ if it is missing.
@@ -133,6 +143,7 @@ Review the new dates, 15 to 26 March. Orchestral accepts multilingual briefs and
 
 - [How decisions work](docs/how-it-works.md#how-decisions-work): matching, recommendations, approvals, assistants and KPIs.
 - [How suggestions reach the workspace](docs/how-it-works.md#how-suggestions-reach-the-workspace): background search and checks against stale data.
+- [How the queue is triaged](docs/how-it-works.md#how-the-queue-is-triaged): which requests can be booked in full, and what happens with more volume.
 - [How multilingual input works](docs/how-it-works.md#how-multilingual-input-works): what the model extracts and how it is checked.
 - [How dates are calculated](docs/how-it-works.md#how-dates-are-calculated): calendar and allocation rules.
 
@@ -164,7 +175,7 @@ Two opt-in sets exercise the same functions on inputs kept separate from the pro
 (cd backend && ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k test_date)
 ```
 
-Start with [the cross-role integration tests](backend/tests/test_api_contract.py), [matching examples](backend/tests/test_matching.py), [teams composed by hand](backend/tests/test_manual_team.py), [model validation tests](backend/tests/test_ai.py) and [hand-calculated metrics](backend/tests/test_reporting.py). The assistants are covered by [the tool loop](backend/tests/test_tool_loop.py), [the KPI tools against the SQL views](backend/tests/test_leadership_assistant.py), [the read-only simulations](backend/tests/test_line_explorer.py) and [the fallbacks without Mistral](backend/tests/test_ai_fallbacks.py). After changing the API contract, regenerate the OpenAPI snapshot and frontend types.
+Start with [the cross-role integration tests](backend/tests/test_api_contract.py), [matching examples](backend/tests/test_matching.py), [the queue triage](backend/tests/test_triage.py), [teams composed by hand](backend/tests/test_manual_team.py), [model validation tests](backend/tests/test_ai.py) and [hand-calculated metrics](backend/tests/test_reporting.py). The assistants are covered by [the tool loop](backend/tests/test_tool_loop.py), [the KPI tools against the SQL views](backend/tests/test_leadership_assistant.py), [the read-only simulations](backend/tests/test_line_explorer.py) and [the fallbacks without Mistral](backend/tests/test_ai_fallbacks.py). After changing the API contract, regenerate the OpenAPI snapshot and frontend types.
 
 ```bash
 cd backend

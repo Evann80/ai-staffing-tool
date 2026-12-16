@@ -623,7 +623,7 @@ def test_interrupted_task_expires_across_workspace_visits(database, monkeypatch)
     assert manager.get(path).json() == expired
 
 
-def test_competing_booking_invalidates_preview_on_read_and_apply(database):
+def test_competing_booking_invalidates_preview_on_read_and_apply(database, monkeypatch):
     body = new_request()
     body["lines"] = body["lines"][:1]
     first = post(lead, "/requests", body)["request_id"]
@@ -644,6 +644,8 @@ def test_competing_booking_invalidates_preview_on_read_and_apply(database):
     assert manager.post(apply, json={"option_key": "A"}).status_code == 409
     unchanged = lead.get(f"/api/requests/{first}").json()
     assert unchanged["status"] == "ready_to_staff" and not unchanged["lines"][0]["assignments"]
+    # The workspace shows these teams before it asks for a ranking, so they cannot wait on Mistral.
+    monkeypatch.setattr(ai, "recommend", lambda *args: pytest.fail("Mistral was called"))
     fresh = post(manager, path + "?recommend=false")
     assert fresh["options"] != original["options"] and fresh["issue"] is None
     assert manager.get("/api" + path).json() == fresh
