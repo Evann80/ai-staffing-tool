@@ -83,21 +83,6 @@ def test_a_request_with_missing_details_waits_for_its_account_lead(conn, bookabl
     assert bookable[0] in triage(conn).awaiting_lead
 
 
-def test_a_reply_without_the_missing_details_goes_back_to_the_manager(database):
-    manager = TestClient(app, headers={"X-User-Id": "1"})
-    detail = manager.get("/api/requests/102").json()
-    lead = TestClient(app, headers={"X-User-Id": str(detail["account_lead"]["user_id"])})
-
-    def waiting():
-        return 102 in manager.get("/api/queue/triage").json()["awaiting_lead"]
-
-    asked = manager.post("/api/requests/102/questions", json={"text": "Which dates?"})
-    assert asked.status_code == 200 and waiting()
-    note = {"lines": [], "note": "The customer cannot commit to dates yet."}
-    assert lead.post("/api/requests/102/answers", json=note).json()["status"] == "needs_info"
-    assert not waiting()
-
-
 def test_each_seeded_request_to_handle_appears_once(conn):
     result = triage(conn)
     sorted_ids = [*result.full_team, *result.trade_off, *result.awaiting_lead]

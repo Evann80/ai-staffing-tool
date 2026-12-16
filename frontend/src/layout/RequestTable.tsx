@@ -73,8 +73,7 @@ function nextAction(request: RequestSummary) {
     return { label: "Awaiting account lead →", urgent: false };
   }
   if (request.status === "needs_info" && request.last_event?.type === "question_answered") {
-    // Details are still missing after the reply, so the manager reads it and decides.
-    return { label: "Review reply →", urgent: false };
+    return { label: "Replied, details missing →", urgent: false };
   }
   if (request.status === "needs_info") {
     return {
