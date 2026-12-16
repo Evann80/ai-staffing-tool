@@ -107,6 +107,46 @@ def stage(conn: Connection, line_id: int, team: list[s.ProposedAssignment]) -> N
         )
 
 
+def restore_on_site(conn: Connection, line_ids: list[int]) -> list[s.FieldChange]:
+    """Undo the remote work that a removed draft had allowed.
+
+    Choosing a team from another region allows remote work on the line at once. That
+    choice is only final once the team is confirmed. Remote work allowed by the account
+    lead, or by a confirmed team, is kept.
+
+    Args:
+        conn: Transaction holding the request lock, after the draft was removed.
+        line_ids: Lines that no longer have a proposed team.
+
+    Returns:
+        One change per line that is on site again, for the request history.
+    """
+    rows = conn.execute(
+        """
+        UPDATE request_lines l SET remote_ok = false
+        WHERE l.line_id = ANY(%s) AND l.remote_ok AND (
+            -- Was the last change to this setting made by a draft nobody confirmed?
+            SELECT e.type = 'proposed' AND NOT EXISTS (
+                       SELECT 1 FROM request_events later
+                       WHERE later.request_id = e.request_id
+                         AND later.type = 'confirmed' AND later.event_id > e.event_id)
+            FROM request_events e
+            CROSS JOIN jsonb_to_recordset(e.diff) AS change(line_id integer, field text)
+            WHERE e.request_id = l.request_id
+              AND change.line_id = l.line_id AND change.field = 'remote_ok'
+            ORDER BY e.event_id DESC LIMIT 1)
+        RETURNING l.line_id, l.label
+        """,
+        (line_ids,),
+    ).fetchall()
+    return [
+        s.FieldChange(
+            line_id=line_id, line_label=label, field="remote_ok", before="true", after="false"
+        )
+        for line_id, label in rows
+    ]
+
+
 def shifted_team(line: s.RequestLine, new: s.LineIn) -> list[s.ProposedAssignment]:
     """Move confirmed bookings by the change in the line's start date.
 

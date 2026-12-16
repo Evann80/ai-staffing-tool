@@ -1,4 +1,5 @@
 import type { AnalyzeIn, Contract, LineSkill, Skill } from "../../types";
+import type { LineValues } from "./LineFields";
 
 /** Search only skills that have not already been set on this need. */
 export function skillOptions(catalog: Skill[], chosen: LineSkill[]) {
@@ -20,4 +21,13 @@ export function draftWarning(previous: AnalyzeIn | undefined, current: AnalyzeIn
   if (previous.contract_id !== current.contract_id) return "This draft was made for a different contract.";
   if (previous.raw_text !== current.raw_text) return "Your message has changed since analysis.";
   return null;
+}
+
+/** Name what a need still lacks, with the labels of the form. */
+export function missingDetails(line: LineValues) {
+  const fields: [unknown, string][] = [
+    [line.headcount, "People"], [line.fte, "FTE each"], [line.start_date, "Start date"],
+    [line.end_date, "End date"], [line.region_code, "Region"], [line.skills.length, "Skills"],
+  ];
+  return fields.filter(([value]) => !value).map(([, name]) => name);
 }

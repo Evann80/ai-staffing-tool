@@ -8,7 +8,7 @@ import type {
 } from "../types";
 import { SearchMenu } from "./SearchMenu";
 import CreationDialog from "./request/CreationDialog";
-import { draftWarning, selectedContractId } from "./request/intake";
+import { draftWarning, missingDetails, selectedContractId } from "./request/intake";
 import LineFields, { inputSkills, type LineValues } from "./request/LineFields";
 import {
   AiBadge, card, dateLabel, errorMessage, input, label, LoadError, money, primary, secondary,
@@ -25,12 +25,6 @@ function emptyLine(): Entry {
       region_code: null, remote_ok: false, skills: [],
     },
   };
-}
-
-function emptyFields({ value, source }: Entry) {
-  if (value === source) return source.missing_fields.length;
-  const inputs = [value.headcount, value.fte, value.start_date, value.end_date, value.region_code, value.skills.length];
-  return inputs.filter((item) => !item).length;
 }
 
 function outOfContractNote(contract: Contract | undefined, value: LineValues) {
@@ -51,6 +45,7 @@ export default function NewRequestPage({ userId }: Props) {
 function NewRequest({ userId }: { userId: number }) {
   const [created, setCreated] = useState<RequestStatusChange>();
   const review = useRef<HTMLHeadingElement>(null);
+  const incompleteNeed = useRef<HTMLElement>(null);
   const customers = useApi<Customer[]>(userId, "/customers");
   const regions = useApi<Region[]>(userId, "/regions");
   const skills = useApi<Skill[]>(userId, "/skills");
@@ -58,6 +53,7 @@ function NewRequest({ userId }: { userId: number }) {
   const [contract, setContract] = useState("");
   const [creating, setCreating] = useState<"customer" | "contract" | null>(null);
   const [replacing, setReplacing] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [delivery, setDelivery] = useState(true);
   const [text, setText] = useState("");
   const [title, setTitle] = useState("");
@@ -77,7 +73,8 @@ function NewRequest({ userId }: { userId: number }) {
     contract_id: contractId, raw_text: text.trim(),
   };
   const warning = draftWarning(analysis?.input, description);
-  const incomplete = lines.some((entry) => emptyFields(entry) > 0);
+  const firstIncomplete = lines.findIndex(({ value }) => missingDetails(value).length > 0);
+  const incomplete = firstIncomplete >= 0;
 
   const hasDraft = lines.length > 0;
   useEffect(() => {
@@ -109,13 +106,19 @@ function NewRequest({ userId }: { userId: number }) {
     }
   }
 
-  async function submit() {
+  /** Submit a complete request; otherwise ask the account lead to complete it first. */
+  function checkThenSubmit() {
     if (!ready || busy || !lines.length) return;
     setSubmitError("");
     if (!title.trim() || lines.some(({ value }) => !value.label.trim())) {
       setSubmitError("Give the request and each need a title.");
       return;
     }
+    if (incomplete) setChecking(true);
+    else void submit();
+  }
+
+  async function submit() {
     const body: NewRequestIn = {
       ...description, title: title.trim(),
       lines: lines.map(({ value }) => ({
@@ -143,7 +146,7 @@ function NewRequest({ userId }: { userId: number }) {
 
   return (
     <>
-      <form className="mx-auto max-w-[880px] wrap-anywhere" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <form className="mx-auto max-w-[880px] wrap-anywhere" onSubmit={(e) => { e.preventDefault(); checkThenSubmit(); }}>
         <fieldset disabled={busy !== null} className="flex min-w-0 flex-col gap-5">
           <header>
             <Link to="/requests" className="text-xs font-medium text-muted hover:text-action">← My requests</Link>
@@ -258,7 +261,7 @@ function NewRequest({ userId }: { userId: number }) {
             {warning && <p role="status" className="rounded-lg bg-needs-info-bg px-3 py-2 text-xs text-needs-info">{warning} Check your lines or draft again.</p>}
           </section>
 
-          {!lines.length && <p className="text-center text-xs text-muted">A rough idea is enough. You can fill in missing dates or hours later.</p>}
+          {!lines.length && <p className="text-center text-xs text-muted">A rough idea is enough to draft. Staffing needs every detail to book a team.</p>}
 
           {lines.length > 0 && (
             <>
@@ -277,15 +280,16 @@ function NewRequest({ userId }: { userId: number }) {
               </label>
 
               {lines.map(({ value, source }, index) => {
-                const missing = emptyFields({ value, source });
+                const missing = missingDetails(value).length;
                 const contractNote = outOfContractNote(selectedContract, value);
                 const sameDates = source && source.start_date === value.start_date && source.end_date === value.end_date;
                 function update(next: LineValues) {
                   setLines(lines.map((item, i) => i === index ? { ...item, value: next } : item));
                 }
                 return (
-                  <section key={index} aria-label={`Need ${index + 1}`}
-                    className={`surface flex flex-col gap-4 p-5 ${missing ? "border-leave" : ""}`}>
+                  <section key={index} aria-label={`Need ${index + 1}`} tabIndex={-1}
+                    ref={index === firstIncomplete ? incompleteNeed : undefined}
+                    className={`surface flex scroll-mt-8 flex-col gap-4 p-5 ${missing ? "border-leave" : ""}`}>
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <label className="flex min-w-0 basis-full items-center gap-2 text-[15px] font-semibold sm:flex-1">
                         <span className="grid size-6 shrink-0 place-items-center rounded-full bg-subtle font-mono text-xs">{index + 1}</span>
@@ -361,6 +365,21 @@ function NewRequest({ userId }: { userId: number }) {
         <ConfirmDialog title="Replace the current draft?" action="Draft again"
           detail="A new analysis will replace the request title, needs and any edits you made."
           onConfirm={analyze} onClose={() => setReplacing(false)} />
+      )}
+      {checking && (
+        <ConfirmDialog title="Complete this request first?" action="Submit as is"
+          detail={
+            <>
+              <p>Staffing can't book a team until every need is complete. Adding these details now avoids a round trip.</p>
+              <ul className="mt-3 flex flex-col gap-1.5 rounded-lg bg-needs-info-bg px-3.5 py-2.5 text-xs text-needs-info">
+                {lines.map(({ value }, index) => missingDetails(value).length > 0 && (
+                  <li key={index}><strong><bdi>{value.label}</bdi></strong>: {missingDetails(value).join(", ")}</li>
+                ))}
+              </ul>
+            </>
+          }
+          stay={{ label: "Complete the request", onStay: () => incompleteNeed.current?.focus() }}
+          onConfirm={submit} onClose={() => setChecking(false)} />
       )}
       {creating === "customer" && (
         <CreationDialog kind="customer" userId={userId} onClose={() => setCreating(null)}

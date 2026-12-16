@@ -4,7 +4,17 @@ from datetime import date
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 
-from app import access, concessions, db, decisions, flow, matching, requests_data, suggestions
+from app import (
+    access,
+    concessions,
+    db,
+    decisions,
+    flow,
+    matching,
+    planning,
+    requests_data,
+    suggestions,
+)
 from app.ai.explore import explore_line
 from app.ai.questions import draft_question as word_question
 from app.api import schemas as s
@@ -237,6 +247,7 @@ def ask_question(request_id: int, body: s.TextIn, user_id: UserId) -> s.RequestS
     with db.connect() as conn:
         access.request_role(conn, user_id, request_id, "staffing_manager")
         status = flow.lock_request(conn, request_id)
+        diff = []
         if status not in {"needs_info", "ready_to_staff", "submitted"}:
             has_confirmed = (
                 conn.execute(
@@ -249,12 +260,14 @@ def ask_question(request_id: int, body: s.TextIn, user_id: UserId) -> s.RequestS
             )
             if status != "proposed" or has_confirmed:
                 raise HTTPException(409, "Only unstaffed requests can be sent for clarification.")
-            conn.execute(
+            removed = conn.execute(
                 """DELETE FROM assignments
                    WHERE status='proposed'
-                     AND line_id IN (SELECT line_id FROM request_lines WHERE request_id=%s)""",
+                     AND line_id IN (SELECT line_id FROM request_lines WHERE request_id=%s)
+                   RETURNING line_id""",
                 (request_id,),
-            )
+            ).fetchall()
+            diff = planning.restore_on_site(conn, [line_id for (line_id,) in removed])
         if not body.text.strip():
             raise HTTPException(422, "Please enter a question.")
         conn.execute(
@@ -267,6 +280,7 @@ def ask_question(request_id: int, body: s.TextIn, user_id: UserId) -> s.RequestS
             "question_asked",
             "Asked for more information",
             text=body.text.strip(),
+            diff=diff,
         )
         return s.RequestStatusChange(request_id=request_id, status="needs_info")
 
