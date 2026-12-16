@@ -43,8 +43,8 @@ def plant_scenarios(data: Dataset, today: date) -> None:
     plant_change_of_plan_conflict(data, today, programme)
 
 
-def brief_period(today: date) -> tuple[date, date]:
-    """Return the period of the request quoted in the brief: 1 March to 30 April.
+def forecast_period(today: date) -> tuple[date, date]:
+    """Return the period of the time series request: 1 March to 30 April.
 
     Args:
         today: The day the data is built for.
@@ -61,11 +61,11 @@ def brief_period(today: date) -> tuple[date, date]:
 
 
 def plant_time_series_request(data: Dataset, today: date, programme: StaffingRequest) -> None:
-    """Set the stage for the request quoted in the brief.
+    """Set the stage for the time series request of the README walkthrough.
 
     That request asks for two people on time series analysis from 1 March to
     30 April, plus part-time help to scope the work beforehand. It is not seeded:
-    it is typed during the demo. What is planted is the customer, its contract and
+    the account lead types it. What is planted is the customer, its contract and
     the people who could answer it.
 
     Forecasting is rare: only the nine people added here have it. The strongest
@@ -77,7 +77,7 @@ def plant_time_series_request(data: Dataset, today: date, programme: StaffingReq
         today: The day the data is built for.
         programme: The background programme used to keep some of them busy.
     """
-    start, end = brief_period(today)
+    start, end = forecast_period(today)
     customer = add_customer(data, "Orvane Energy", "Energy and utilities", "FR", "Claire Vasseur")
     data.add(
         Contract,
