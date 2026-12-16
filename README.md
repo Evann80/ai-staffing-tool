@@ -43,7 +43,7 @@ A person still opens and confirms each request. [How the queue is triaged](docs/
 
 You need Docker with Compose, [uv](https://docs.astral.sh/uv/), Node.js 22.12+ and [pnpm](https://pnpm.io/) 12.26.0. uv installs Python 3.12+ if it is missing.
 
-**1. Get the code and create the settings file.**
+**1. Get the code and add your Mistral API key.**
 
 ```bash
 git clone https://github.com/Evann80/ai-staffing-tool.git
@@ -51,7 +51,13 @@ cd ai-staffing-tool
 cp .env.example .env
 ```
 
-To use the AI features, set `MISTRAL_API_KEY` in `.env`. You can leave it empty and use the manual path. `.env` is ignored by Git and only the server reads it.
+Open `.env` and fill in this line **before starting the API**:
+
+```dotenv
+MISTRAL_API_KEY=your-key
+```
+
+Create a key in the [Mistral console](https://console.mistral.ai) if you do not have one. If you add it later, restart the API. Without a key the app still works through the manual path, but every AI feature is off. `.env` is ignored by Git and only the server reads it.
 
 **2. Start Postgres and load the example data.** Run this from the repository root.
 

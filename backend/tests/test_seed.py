@@ -9,7 +9,7 @@ import pytest
 from app.seed import reference as ref
 from app.seed.generate import generate
 from app.seed.rows import Dataset, RequestLine
-from app.seed.scenarios import brief_period
+from app.seed.scenarios import forecast_period
 
 TODAY = date(2026, 12, 11)
 REGION_OF_COUNTRY = {country.code: country.region for country in ref.COUNTRIES}
@@ -207,8 +207,8 @@ def test_forecasting_is_rare(data: Dataset) -> None:
     assert len(holders) == 9
 
 
-def test_the_best_specialist_is_free_for_part_of_the_brief_period_only(data: Dataset) -> None:
-    start, end = brief_period(TODAY)
+def test_the_best_specialist_is_free_for_part_of_the_forecast_period_only(data: Dataset) -> None:
+    start, end = forecast_period(TODAY)
     assert (start, end) == (date(2027, 3, 1), date(2027, 4, 30))
     ines = person_id(data, "Inès Marchetti")
     assert load_on(data, ines, start) == 1
