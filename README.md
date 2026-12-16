@@ -119,7 +119,8 @@ To see a need nobody can staff, create a second request as **Claire** for **Orva
 To choose people yourself, open **Pick manually** on a need. Checking someone's skills and availability leaves the request unchanged.
 
 - **One person for the whole period.** On a single-seat need, choose **Select** next to a candidate, or search for a name and choose **Select** or **Replace with** followed by that name.
-- **Several people, or partial coverage.** Choose **+ Add to team** on each person. The **Manual team builder** shows the dates each one can take, the coverage and what stays open. **Stage manual team** saves the draft. The button says so when this replaces the current team or enables remote work. Someone below a required skill level can be added to the preview, but the team cannot be staged with them.
+- **Several people, or partial coverage.** Choose **+ Add to team** on each person. The **Manual team builder** shows the dates each one can take, the coverage and what stays open. **Stage manual team** saves the draft. The button says so when this replaces the current team. Someone below a required skill level, or based in another region while the need is on site, can be added to the preview, but the team cannot be staged with them.
+- **People from other regions.** On an on-site need, **Include remote** previews the teams other regions would allow. Choose **Ask … to allow remote** to send the question: the account lead answers, and the teams can then be selected.
 
 Both update the proposal for that need only. Existing bookings stay in place until you confirm, and the server checks availability at both steps. Once a need is fully staffed, the workspace shows the booked team, and **Change team** brings these choices back.
 

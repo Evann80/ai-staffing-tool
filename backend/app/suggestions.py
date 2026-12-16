@@ -28,7 +28,7 @@ def build(
         conn: Connection for matching and profile evidence.
         request: Request containing the line.
         line_id: Need to staff.
-        include_remote: Explicit manager override of the line's region policy.
+        include_remote: Preview other regions even for an on-site line.
         recommend: Ask Mistral to rank the feasible options.
 
     Returns:

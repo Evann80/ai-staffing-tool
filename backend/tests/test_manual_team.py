@@ -170,7 +170,7 @@ def test_manual_preview_multi_seat_relay_and_partial_warnings(conn: Connection) 
     assert full.demand_fte_days == 88.0
     assert full.short_days == 0.0
     assert not full.uncovered
-    assert not full.enables_remote
+    assert not full.needs_remote
     assert [m.person.person_id for m in full.members] == [bastien, karim, ines]
     assert {(a.full_name, a.start_date, a.end_date, a.fte) for a in full.assignments} == {
         ("Bastien Leroux", date(2027, 3, 1), date(2027, 4, 30), 1.0),
@@ -222,10 +222,9 @@ def test_manual_preview_flags_no_capacity_redundant_and_unassigned_remote(conn: 
     empty = manual_preview(conn, line_id, [de_person])
     assert empty.can_stage is False
     assert empty.assignments == []
-    assert empty.enables_remote is False
+    assert empty.needs_remote is False
     assert any(w.kind == "no_capacity" for w in empty.members[0].warnings)
-    remote_warn = next(w for w in empty.members[0].warnings if w.kind == "remote")
-    assert "Staging enables remote work" not in remote_warn.message
+    assert any(w.kind == "remote" for w in empty.members[0].warnings)
 
     redundant = manual_preview(conn, line_id, [bastien, helene])
     assert redundant.coverage_pct == 100
@@ -259,7 +258,7 @@ def test_manual_preview_on_remote_ok_line_has_no_remote_warning(conn: Connection
     ).fetchone()[0]
 
     preview = manual_preview(conn, line_id, [de_free])
-    assert preview.enables_remote is False
+    assert preview.needs_remote is False
     assert all(w.kind != "remote" for w in preview.warnings)
     assert all(w.kind != "remote" for w in preview.members[0].warnings)
 
@@ -319,7 +318,6 @@ def test_manual_stage_refuses_a_skill_gap_then_confirms_end_to_end(database: Con
         f"/api/lines/{line_id}/manual-stage",
         json={
             "event_id": preview["event_id"],
-            "include_remote": False,
             "assignments": _slots_payload(preview),
         },
     )
@@ -338,7 +336,6 @@ def test_manual_stage_refuses_a_skill_gap_then_confirms_end_to_end(database: Con
 
     stage_body = {
         "event_id": preview["event_id"],
-        "include_remote": False,
         "assignments": _slots_payload(preview),
     }
     assert lead.post(f"/api/lines/{line_id}/manual-stage", json=stage_body).status_code == 403
@@ -383,7 +380,6 @@ def test_manual_stage_replaces_confirmed_line_only_on_confirmation(database: Con
             f"/api/lines/{line_id}/manual-stage",
             json={
                 "event_id": first_preview["event_id"],
-                "include_remote": False,
                 "assignments": _slots_payload(first_preview),
             },
         ).status_code
@@ -407,7 +403,6 @@ def test_manual_stage_replaces_confirmed_line_only_on_confirmation(database: Con
             f"/api/lines/{line_id}/manual-stage",
             json={
                 "event_id": next_preview["event_id"],
-                "include_remote": False,
                 "assignments": _slots_payload(next_preview),
             },
         ).status_code
@@ -458,7 +453,6 @@ def test_manual_stage_rejects_capacity_taken_between_preview_and_stage(
             f"/api/lines/{line2}/manual-stage",
             json={
                 "event_id": preview2["event_id"],
-                "include_remote": False,
                 "assignments": _slots_payload(preview2),
             },
         ).status_code
@@ -477,7 +471,6 @@ def test_manual_stage_rejects_capacity_taken_between_preview_and_stage(
         f"/api/lines/{line1}/manual-stage",
         json={
             "event_id": preview1["event_id"],
-            "include_remote": False,
             "assignments": _slots_payload(preview1),
         },
     )
@@ -508,7 +501,6 @@ def test_manual_stage_respects_sibling_proposed_line(database: Connection) -> No
             f"/api/lines/{line1}/manual-stage",
             json={
                 "event_id": p1["event_id"],
-                "include_remote": False,
                 "assignments": _slots_payload(p1),
             },
         ).status_code
@@ -524,42 +516,29 @@ def test_manual_stage_respects_sibling_proposed_line(database: Connection) -> No
         f"/api/lines/{line2}/manual-stage",
         json={
             "event_id": p2["event_id"],
-            "include_remote": False,
             "assignments": _slots_payload(p1),
         },
     )
     assert res.status_code == 409
 
 
-def test_manual_stage_remote_requires_confirmation_and_enables_remote(database: Connection) -> None:
-    rid, [line_id] = _create_orvane_request(headcount=1, min_level=2)
-    remote_id = _person_id(database, "Jonas Reinhardt")
+def test_manual_team_from_another_region_waits_for_the_account_lead(database: Connection) -> None:
+    _, [line_id] = _create_orvane_request(headcount=1, min_level=2)
+    path = f"/api/lines/{line_id}"
+    people = {"person_ids": [_person_id(database, "Jonas Reinhardt")]}
 
-    preview = manager.post(
-        f"/api/lines/{line_id}/manual-preview", json={"person_ids": [remote_id]}
-    ).json()
-    assert preview["enables_remote"] is True
+    preview = manager.post(path + "/manual-preview", json=people).json()
+    assert preview["needs_remote"] and not preview["can_stage"]
     assert any(w["kind"] == "remote" for w in preview["warnings"])
+    team = {"event_id": preview["event_id"], "assignments": _slots_payload(preview)}
+    refused = manager.post(path + "/manual-stage", json=team)
+    assert refused.status_code == 409
+    assert "Jonas Reinhardt is outside the requested region" in refused.json()["detail"]
 
-    slots = _slots_payload(preview)
-    blocked = manager.post(
-        f"/api/lines/{line_id}/manual-stage",
-        json={"event_id": preview["event_id"], "include_remote": False, "assignments": slots},
-    )
-    assert blocked.status_code == 409
-
-    staged = manager.post(
-        f"/api/lines/{line_id}/manual-stage",
-        json={"event_id": preview["event_id"], "include_remote": True, "assignments": slots},
-    )
-    assert staged.status_code == 200, staged.text
-    detail = manager.get(f"/api/requests/{rid}").json()
-    assert detail["lines"][0]["remote_ok"] is True
-    assert any(
-        d["field"] == "remote_ok" and d["after"] == "true"
-        for e in detail["events"]
-        for d in e["diff"]
-    )
+    database.execute("UPDATE request_lines SET remote_ok=true WHERE line_id=%s", (line_id,))
+    allowed = manager.post(path + "/manual-preview", json=people).json()
+    assert allowed["can_stage"] and not allowed["needs_remote"]
+    assert manager.post(path + "/manual-stage", json=team).status_code == 200
 
 
 def test_manual_preview_and_stage_guard_needs_info_and_cancelled(database: Connection) -> None:
@@ -580,7 +559,6 @@ def test_manual_preview_and_stage_guard_needs_info_and_cancelled(database: Conne
             f"/api/lines/{line_id}/manual-stage",
             json={
                 "event_id": preview["event_id"],
-                "include_remote": False,
                 "assignments": _slots_payload(preview),
             },
         ).status_code
@@ -600,7 +578,6 @@ def test_manual_preview_and_stage_guard_needs_info_and_cancelled(database: Conne
             f"/api/lines/{line_id}/manual-stage",
             json={
                 "event_id": preview["event_id"],
-                "include_remote": False,
                 "assignments": _slots_payload(preview),
             },
         ).status_code
@@ -648,7 +625,7 @@ def test_validate_manual_team_rejects_time_off(conn: Connection) -> None:
 
 
 def test_validate_manual_team_rejects_public_holiday(conn: Connection) -> None:
-    _, line_id = _insert_line(conn, headcount=1)
+    _, line_id = _insert_line(conn, headcount=1, remote_ok=True)
     de_person = _person_id(conn, "Jonas Reinhardt")
     with pytest.raises(HTTPException) as err:
         validate_manual_team(
@@ -662,7 +639,6 @@ def test_validate_manual_team_rejects_public_holiday(conn: Connection) -> None:
                     fte=0.5,
                 )
             ],
-            include_remote=True,
         )
     assert err.value.status_code == 409
     assert "public holiday" in err.value.detail

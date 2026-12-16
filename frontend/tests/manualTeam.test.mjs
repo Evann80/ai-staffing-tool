@@ -38,7 +38,7 @@ test("visibleManualMembers hides removed people and rejects previews from anothe
     short_days: 20,
     uncovered: [],
     replaces: [],
-    enables_remote: false,
+    needs_remote: false,
     warnings: [],
     can_stage: true,
   };
@@ -51,15 +51,10 @@ test("visibleManualMembers hides removed people and rejects previews from anothe
   assert.deepEqual(visibleManualMembers(null, 86, [1]), []);
 });
 
-test("stageButtonLabel announces replacement and remote enablement explicitly", () => {
+test("stageButtonLabel announces a replacement explicitly", () => {
   assert.equal(stageButtonLabel(null), "Stage manual team");
-  assert.equal(stageButtonLabel({ replaces: [], enables_remote: false }), "Stage manual team");
-  assert.equal(stageButtonLabel({ replaces: ["Bastien"], enables_remote: false }), "Replace team");
-  assert.equal(stageButtonLabel({ replaces: [], enables_remote: true }), "Stage & enable remote");
-  assert.equal(
-    stageButtonLabel({ replaces: ["Bastien"], enables_remote: true }),
-    "Replace & enable remote",
-  );
+  assert.equal(stageButtonLabel({ replaces: [] }), "Stage manual team");
+  assert.equal(stageButtonLabel({ replaces: ["Bastien"] }), "Replace team");
 });
 
 test("warningBadgeLabel and warningBadgeClass format all warning kinds", () => {
@@ -71,11 +66,12 @@ test("warningBadgeLabel and warningBadgeClass format all warning kinds", () => {
 
   assert.match(warningBadgeClass("no_capacity"), /text-conflict/);
   assert.match(warningBadgeClass("skill_gap"), /text-conflict/);
+  assert.match(warningBadgeClass("remote"), /text-conflict/);
   assert.match(warningBadgeClass("partial"), /text-needs-info/);
   assert.match(warningBadgeClass("redundant"), /text-muted/);
 });
 
-test("buildManualStagePayload sends exact server preview slots and remote consent", () => {
+test("buildManualStagePayload sends exact server preview slots", () => {
   const preview = {
     line_id: 86,
     event_id: 42,
@@ -89,14 +85,13 @@ test("buildManualStagePayload sends exact server preview slots and remote consen
     short_days: 15,
     uncovered: [],
     replaces: [],
-    enables_remote: true,
+    needs_remote: false,
     warnings: [],
     can_stage: true,
   };
 
   assert.deepEqual(buildManualStagePayload(preview), {
     event_id: 42,
-    include_remote: true,
     assignments: [
       { person_id: 7, start_date: "2027-03-01", end_date: "2027-03-19", fte: 1 },
     ],

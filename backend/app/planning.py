@@ -107,46 +107,6 @@ def stage(conn: Connection, line_id: int, team: list[s.ProposedAssignment]) -> N
         )
 
 
-def restore_on_site(conn: Connection, line_ids: list[int]) -> list[s.FieldChange]:
-    """Undo the remote work that a removed draft had allowed.
-
-    Choosing a team from another region allows remote work on the line at once. That
-    choice is only final once the team is confirmed. Remote work allowed by the account
-    lead, or by a confirmed team, is kept.
-
-    Args:
-        conn: Transaction holding the request lock, after the draft was removed.
-        line_ids: Lines that no longer have a proposed team.
-
-    Returns:
-        One change per line that is on site again, for the request history.
-    """
-    rows = conn.execute(
-        """
-        UPDATE request_lines l SET remote_ok = false
-        WHERE l.line_id = ANY(%s) AND l.remote_ok AND (
-            -- Was the last change to this setting made by a draft nobody confirmed?
-            SELECT e.type = 'proposed' AND NOT EXISTS (
-                       SELECT 1 FROM request_events later
-                       WHERE later.request_id = e.request_id
-                         AND later.type = 'confirmed' AND later.event_id > e.event_id)
-            FROM request_events e
-            CROSS JOIN jsonb_to_recordset(e.diff) AS change(line_id integer, field text)
-            WHERE e.request_id = l.request_id
-              AND change.line_id = l.line_id AND change.field = 'remote_ok'
-            ORDER BY e.event_id DESC LIMIT 1)
-        RETURNING l.line_id, l.label
-        """,
-        (line_ids,),
-    ).fetchall()
-    return [
-        s.FieldChange(
-            line_id=line_id, line_label=label, field="remote_ok", before="true", after="false"
-        )
-        for line_id, label in rows
-    ]
-
-
 def shifted_team(line: s.RequestLine, new: s.LineIn) -> list[s.ProposedAssignment]:
     """Move confirmed bookings by the change in the line's start date.
 
@@ -317,8 +277,7 @@ def replace_conflict(
     start: date,
     end: date,
     person_id: int,
-    include_remote: bool = False,
-) -> tuple[int, list[s.ProposedAssignment], s.PersonRef, s.PersonRef, bool]:
+) -> tuple[int, list[s.ProposedAssignment], s.PersonRef, s.PersonRef]:
     """Validate and build a manual replacement for a specific conflicting window.
 
     Args:
@@ -328,11 +287,9 @@ def replace_conflict(
         start: First day of the conflict window.
         end: Last day of the conflict window.
         person_id: Candidate chosen manually by the staffing manager.
-        include_remote: Allow a replacement from another region and enable remote on the line.
 
     Returns:
-        The line id, revised proposed assignments, replaced person, replacement person,
-        and whether remote work must be enabled on the line.
+        The line id, revised proposed assignments, replaced person and replacement person.
 
     Raises:
         HTTPException: 409 if the conflict changed, the person is already on the line during
@@ -361,22 +318,17 @@ def replace_conflict(
     }
     if person_id in busy:
         raise HTTPException(409, "This person is already assigned on this need during these dates.")
-    available = matching.replacements(conn, line.line_id, start, end, old.fte, include_remote)
+    available = matching.replacements(conn, line.line_id, start, end, old.fte)
     pick = next((c for c in available if c.person.person_id == person_id), None)
     if not pick:
         raise HTTPException(
-            409, "This person cannot cover every working day of the conflict with required skills."
+            409, "This person cannot cover every working day of the conflict with the required "
+            "skills and region."
         )
     replacement = s.PersonRef.model_validate(pick.person.model_dump())
-    enable_remote = (
-        include_remote
-        and not line.remote_ok
-        and line.region_code is not None
-        and pick.person.region_code != line.region_code
-    )
     days = _working_days(conn, request.request_id, line.line_id)
     team = _build_replacement_team(line, old, start, end, replacement, days)
-    return line.line_id, team, old.person, replacement, enable_remote
+    return line.line_id, team, old.person, replacement
 
 
 @dataclass(frozen=True)

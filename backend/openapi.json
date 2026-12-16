@@ -1325,7 +1325,7 @@
           "staffing"
         ],
         "summary": "Draft Staffing Options",
-        "description": "Save feasible teams for review, with an optional recommendation from Mistral.\n\nWhen the line's own policy yields no team, the preview carries the alternatives a\nmanager can put to the account lead instead, with Mistral's advice when asked.\n\nArgs:\n    line_id: Line to staff over its full period.\n    user_id: Staffing manager who will review the options.\n    include_remote: Allow other regions. Applying this choice enables remote work.\n    recommend: Ask Mistral to compare the teams using their profile excerpts.\n\nReturns:\n    A proposal id and up to three options, including partial coverage, or the\n    alternatives. Everything calculated remains available if the model fails.\n\nRaises:\n    HTTPException: If access is denied, the line is ineligible or neither a team\n        nor an alternative is available.",
+        "description": "Save feasible teams for review, with an optional recommendation from Mistral.\n\nWhen the line's own policy yields no team, the preview carries the alternatives a\nmanager can put to the account lead instead, with Mistral's advice when asked.\n\nArgs:\n    line_id: Line to staff over its full period.\n    user_id: Staffing manager who will review the options.\n    include_remote: Preview other regions. Such a team can only be applied once the\n        account lead allows remote work.\n    recommend: Ask Mistral to compare the teams using their profile excerpts.\n\nReturns:\n    A proposal id and up to three options, including partial coverage, or the\n    alternatives. Everything calculated remains available if the model fails.\n\nRaises:\n    HTTPException: If access is denied, the line is ineligible or neither a team\n        nor an alternative is available.",
         "operationId": "draft_staffing_options_api_lines__line_id__options_post",
         "parameters": [
           {
@@ -2258,7 +2258,7 @@
           "people"
         ],
         "summary": "Check Person",
-        "description": "Preview a person's fit and availability without changing the request.\n\nArgs:\n    line_id: Line to check over its entire period.\n    person_id: Person selected by name.\n    user_id: Staffing manager viewing the check.\n    include_remote: Consider a person outside the requested region.\n\nReturns:\n    Fit details and any reasons preventing a direct proposal.\n\nRaises:\n    HTTPException: If access is denied, data is missing or demand is invalid.",
+        "description": "Preview a person's fit and availability without changing the request.\n\nArgs:\n    line_id: Line to check over its entire period.\n    person_id: Person selected by name.\n    user_id: Staffing manager viewing the check.\n\nReturns:\n    Fit details and any reasons preventing a direct proposal.\n\nRaises:\n    HTTPException: If access is denied, data is missing or demand is invalid.",
         "operationId": "check_person_api_lines__line_id__people__person_id__get",
         "parameters": [
           {
@@ -2277,16 +2277,6 @@
             "schema": {
               "type": "integer",
               "title": "Person Id"
-            }
-          },
-          {
-            "name": "include_remote",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Include Remote"
             }
           },
           {
@@ -3684,11 +3674,6 @@
             "type": "integer",
             "exclusiveMinimum": 0.0,
             "title": "Person Id"
-          },
-          "include_remote": {
-            "type": "boolean",
-            "title": "Include Remote",
-            "default": false
           }
         },
         "type": "object",
@@ -5192,9 +5177,9 @@
             "title": "Replaces",
             "description": "Names on the current proposal or, if none, the confirmed schedule."
           },
-          "enables_remote": {
+          "needs_remote": {
             "type": "boolean",
-            "title": "Enables Remote"
+            "title": "Needs Remote"
           },
           "warnings": {
             "items": {
@@ -5218,7 +5203,7 @@
           "covered_fte_days",
           "demand_fte_days",
           "short_days",
-          "enables_remote",
+          "needs_remote",
           "can_stage"
         ],
         "title": "ManualPreviewOut",
@@ -5236,11 +5221,6 @@
               }
             ],
             "title": "Event Id"
-          },
-          "include_remote": {
-            "type": "boolean",
-            "title": "Include Remote",
-            "default": false
           },
           "assignments": {
             "items": {
@@ -5284,7 +5264,7 @@
           "message"
         ],
         "title": "ManualWarning",
-        "description": "One warning on a manually composed team. Only a skill gap prevents staging."
+        "description": "One warning on a manual team. A skill gap or somebody out of region prevents staging."
       },
       "Meta": {
         "properties": {
@@ -5689,10 +5669,6 @@
             "type": "array",
             "title": "Replaces",
             "description": "Names on the current proposal or, if none, the confirmed schedule."
-          },
-          "enable_remote": {
-            "type": "boolean",
-            "title": "Enable Remote"
           }
         },
         "type": "object",
@@ -5701,8 +5677,7 @@
           "candidate",
           "blockers",
           "assignment",
-          "replaces",
-          "enable_remote"
+          "replaces"
         ],
         "title": "PersonFit",
         "description": "Read-only check for one person, including people outside the ranking."
@@ -5908,11 +5883,6 @@
               }
             ],
             "title": "Event Id"
-          },
-          "include_remote": {
-            "type": "boolean",
-            "title": "Include Remote",
-            "default": false
           }
         },
         "type": "object",
@@ -5920,7 +5890,7 @@
           "event_id"
         ],
         "title": "ProposePersonIn",
-        "description": "Version and remote preference reviewed by the manager."
+        "description": "Request version reviewed by the manager."
       },
       "ProposedAssignment": {
         "properties": {

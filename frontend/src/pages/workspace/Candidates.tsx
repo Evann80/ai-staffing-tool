@@ -117,14 +117,14 @@ export function Candidates({
     setPickError("");
     try {
       const personPath = `/lines/${line.line_id}/people/${candidate.person.person_id}`;
-      const fit = await api<PersonFit>(userId, `${personPath}?include_remote=${remote}`);
+      const fit = await api<PersonFit>(userId, personPath);
       if (!fit.assignment) {
         setPickError(fit.blockers.join(" ") || `${candidate.person.full_name} cannot cover the full period.`);
         return;
       }
       directSelect(
         `${personPath}/propose`,
-        { event_id: fit.event_id, include_remote: remote },
+        { event_id: fit.event_id },
         `${candidate.person.full_name} selected for ${line.label}.`,
       );
     } catch (reason) {

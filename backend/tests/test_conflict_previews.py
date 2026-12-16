@@ -267,9 +267,9 @@ def test_cancelling_a_competing_request_cannot_validate_an_obsolete_fix(
            WHERE title LIKE 'Kalvero%' AND label='Architecture review'"""
     ).fetchone()
     competing = f"/api/requests/{rid}"
+    database.execute("UPDATE request_lines SET remote_ok=true WHERE line_id=%s", (line,))
     check = f"/api/lines/{line}/people/{cover}"
-    fit = manager.get(check + "?include_remote=true").json()
-    review = {"include_remote": True, "event_id": fit["event_id"]}
+    review = {"event_id": manager.get(check).json()["event_id"]}
     assert manager.post(check + "/propose", json=review).status_code == 200
     event = manager.get(competing).json()["events"][-1]
     assert manager.post(competing + "/confirm", json={"event_id": event["event_id"]}).is_success

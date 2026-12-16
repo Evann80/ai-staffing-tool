@@ -767,21 +767,19 @@ class PersonFit(BaseModel):
     replaces: list[str] = Field(
         description="Names on the current proposal or, if none, the confirmed schedule."
     )
-    enable_remote: bool
 
 
 class ProposePersonIn(BaseModel):
-    """Version and remote preference reviewed by the manager."""
+    """Request version reviewed by the manager."""
 
     event_id: int | None
-    include_remote: bool = False
 
 
 ManualWarningKind = Literal["skill_gap", "remote", "partial", "no_capacity", "redundant"]
 
 
 class ManualWarning(BaseModel):
-    """One warning on a manually composed team. Only a skill gap prevents staging."""
+    """One warning on a manual team. A skill gap or somebody out of region prevents staging."""
 
     kind: ManualWarningKind
     message: str
@@ -819,7 +817,7 @@ class ManualPreviewOut(BaseModel):
         default_factory=list,
         description="Names on the current proposal or, if none, the confirmed schedule.",
     )
-    enables_remote: bool
+    needs_remote: bool
     warnings: list[ManualWarning] = Field(default_factory=list)
     can_stage: bool
 
@@ -837,7 +835,6 @@ class ManualStageIn(BaseModel):
     """Reviewed manual team staged as a draft on one request line."""
 
     event_id: int | None
-    include_remote: bool = False
     assignments: list[ManualAssignmentIn] = Field(min_length=1, max_length=100)
 
 
@@ -1005,7 +1002,6 @@ class ConflictReplaceIn(BaseModel):
     start_date: date
     end_date: date
     person_id: int = Field(strict=True, gt=0)
-    include_remote: bool = False
 
 
 # Leadership -----------------------------------------------------------------------------

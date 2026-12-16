@@ -345,14 +345,13 @@ def _match(
     return _Match(candidate, capacity, expertise)
 
 
-def person_fit(conn: Connection, line_id: int, person_id: int, include_remote: bool) -> PersonFit:
+def person_fit(conn: Connection, line_id: int, person_id: int) -> PersonFit:
     """Check one person against the full line without saving a draft.
 
     Args:
         conn: Open database connection.
         line_id: Line with the dates and skills to check.
         person_id: Person selected by name, including outside the ranked list.
-        include_remote: Allow the manager to explicitly relax the region requirement.
 
     Returns:
         Availability, reasons preventing a proposal and the eligible assignment, if any.
@@ -370,7 +369,7 @@ def person_fit(conn: Connection, line_id: int, person_id: int, include_remote: b
         raise HTTPException(404, "Request line not found.")
     request_id, status = row
     version = flow.version(conn, request_id)
-    line, pool, _ = _load(conn, line_id, include_remote, person_id=person_id)
+    line, pool, _ = _load(conn, line_id, include_remote=False, person_id=person_id)
     if person_id not in pool:
         raise HTTPException(404, "Person not found.")
     candidate = pool[person_id].candidate
@@ -380,8 +379,10 @@ def person_fit(conn: Connection, line_id: int, person_id: int, include_remote: b
     for skill in candidate.skill_matches:
         if skill.required and skill.level < skill.min_level:
             blockers.append(f"Below the required level for {skill.name}.")
-    if outside and not include_remote:
-        blockers.append("Outside the requested region. Include remote candidates to consider them.")
+    if outside:
+        blockers.append(
+            "Outside the requested region. The account lead must allow remote work first."
+        )
     if candidate.free_days < candidate.total_days:
         blockers.append(f"Cannot cover {line.fte.normalize():f} FTE on every working day.")
     if status not in {"ready_to_staff", "proposed", "confirmed"}:
@@ -420,7 +421,6 @@ def person_fit(conn: Connection, line_id: int, person_id: int, include_remote: b
         blockers=blockers,
         assignment=assignment,
         replaces=list(dict.fromkeys(a.person.full_name for a in current)) if assignment else [],
-        enable_remote=outside and include_remote,
     )
 
 
@@ -459,7 +459,6 @@ def replacements(
     start: date,
     end: date,
     fte: float,
-    include_remote: bool = False,
 ) -> list[Candidate]:
     """Return qualified people covering the whole gap on customer working days.
 
@@ -469,7 +468,6 @@ def replacements(
         start: First day of the conflict.
         end: Last day of the conflict.
         fte: Allocation of the affected booking, possibly less than a full seat.
-        include_remote: Also allow people outside the requested region.
 
     Returns:
         Candidates with enough capacity on each required day.
@@ -477,7 +475,7 @@ def replacements(
     Raises:
         HTTPException: 404 for a missing line or 422 for invalid demand or gap dates.
     """
-    line, pool, _ = _load(conn, line_id, include_remote, start, end)
+    line, pool, _ = _load(conn, line_id, include_remote=False, start=start, end=end)
     required = Decimal(str(fte))
     return [
         match.candidate
@@ -571,7 +569,7 @@ def options(
     Args:
         conn: Open database connection. The caller owns the transaction.
         line_id: Line to staff using its stored dates and remote policy.
-        include_remote: Also allow other regions when explicitly enabled by the manager.
+        include_remote: Also preview other regions for an on-site line.
         lowered_skill_id: Simulate this skill one level lower. Leave and bookings
             still apply day by day, and the line itself is not changed.
         shift_days: Simulate the line moved by this many days, earlier when negative.
@@ -750,8 +748,6 @@ def _member_warnings(
     outside = not line.remote_ok and person.region_code != line.region
     if outside:
         msg = f"Outside {line.region} (based in {person.region_code})."
-        if assigned:
-            msg += " Staging enables remote work."
         warnings.append(ManualWarning(kind="remote", message=msg))
     if not match.capacity:
         warnings.append(
@@ -782,18 +778,18 @@ def _member_warnings(
 
 
 def _team_warnings(
-    has_skill_gap: bool, enables_remote: bool, has_assignments: bool, short: Decimal
+    has_skill_gap: bool, needs_remote: bool, has_assignments: bool, short: Decimal
 ) -> list[ManualWarning]:
     """Summarize team-level warnings for a manual team preview.
 
     Args:
         has_skill_gap: Whether any assigned member is below a mandatory skill level.
-        enables_remote: Whether staging enables remote work on an on-site line.
+        needs_remote: Whether somebody assigned is outside the region of an on-site line.
         has_assignments: Whether at least one slot was computed.
         short: Uncovered FTE-days remaining on the line.
 
     Returns:
-        Team-level warnings. Only a skill gap prevents staging.
+        Team-level warnings. A skill gap or a missing remote agreement prevents staging.
     """
     warnings: list[ManualWarning] = []
     if has_skill_gap:
@@ -806,9 +802,12 @@ def _team_warnings(
                 ),
             )
         )
-    if enables_remote:
+    if needs_remote:
         warnings.append(
-            ManualWarning(kind="remote", message="Staging enables remote work for this need.")
+            ManualWarning(
+                kind="remote",
+                message="This need is on site. The account lead must allow remote work first.",
+            )
         )
     if not has_assignments:
         warnings.append(
@@ -905,7 +904,7 @@ def manual_preview(conn: Connection, line_id: int, person_ids: list[int]) -> Man
     short = demand - covered
     percent = round(100 * covered / demand) if demand else 0
     assigned_ids = {a.person_id for a in assignments}
-    enables_remote = any(
+    needs_remote = any(
         not line.remote_ok and pool[pid].candidate.person.region_code != line.region
         for pid in assigned_ids
     )
@@ -920,10 +919,11 @@ def manual_preview(conn: Connection, line_id: int, person_ids: list[int]) -> Man
         short_days=round(float(short), 3),
         uncovered=uncovered_periods(line.headcount * line.fte, booked),
         replaces=replaces,
-        enables_remote=enables_remote,
-        warnings=_team_warnings(has_skill_gap, enables_remote, bool(assignments), short),
+        needs_remote=needs_remote,
+        warnings=_team_warnings(has_skill_gap, needs_remote, bool(assignments), short),
         can_stage=bool(assignments)
         and not has_skill_gap
+        and not needs_remote
         and status in {"ready_to_staff", "proposed", "confirmed"},
     )
 
@@ -952,8 +952,7 @@ def validate_manual_team(
     conn: Connection,
     line_id: int,
     assignments: list[ManualAssignmentIn],
-    include_remote: bool = False,
-) -> tuple[list[ProposedAssignment], bool]:
+) -> list[ProposedAssignment]:
     """Validate reviewed manual slots against skills, dates, headcount and daily capacity.
 
     Partial coverage is a soft warning and never rejected here. Mandatory skill levels,
@@ -963,15 +962,14 @@ def validate_manual_team(
         conn: Transaction holding the request lock.
         line_id: Complete line to stage on.
         assignments: Reviewed manual slots with person, dates and FTE.
-        include_remote: Explicit confirmation to enable remote work for out-of-region people.
 
     Returns:
-        Normalized proposed assignments and whether remote work must be enabled on the line.
+        Normalized proposed assignments.
 
     Raises:
         HTTPException: 404 for unknown line/person, 422 for invalid dates/FTE/headcount,
             409 for a missing mandatory level, double-booking, leave, holidays or
-            unconfirmed out-of-region picks.
+            out-of-region picks on an on-site line.
     """
     unique_ids = list(dict.fromkeys(a.person_id for a in assignments))
     line, pool, _ = _load(conn, line_id, include_remote=True, person_ids=unique_ids)
@@ -1042,14 +1040,13 @@ def validate_manual_team(
                 f"on {day.isoformat()}.",
             )
 
-    outside = [
-        pid
-        for pid in unique_ids
-        if not line.remote_ok and pool[pid].candidate.person.region_code != line.region
-    ]
-    if outside and not include_remote:
-        raise HTTPException(
-            409, "Selected people outside the requested region. Confirm enabling remote work."
-        )
+    for pid in unique_ids:
+        person = pool[pid].candidate.person
+        if not line.remote_ok and person.region_code != line.region:
+            raise HTTPException(
+                409,
+                f"{person.full_name} is outside the requested region. "
+                "The account lead must allow remote work first.",
+            )
     team.sort(key=lambda a: (a.start_date, a.person_id))
-    return team, bool(outside) and include_remote
+    return team

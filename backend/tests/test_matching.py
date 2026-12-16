@@ -149,7 +149,7 @@ def test_named_check_explains_exclusions_without_changing_the_ranking(
     local = candidates(conn, forecast)
     remote = candidates(conn, forecast, True)
     german = next(c.person.person_id for c in remote.candidates if c.person.country_code == "DE")
-    fit = person_fit(conn, forecast, german, False)
+    fit = person_fit(conn, forecast, german)
     assert fit.assignment is None
     assert any("region" in reason for reason in fit.blockers)
     assert any("multiple seats" in reason for reason in fit.blockers)
@@ -158,7 +158,7 @@ def test_named_check_explains_exclusions_without_changing_the_ranking(
     bastien = next(
         c.person.person_id for c in local.candidates if c.person.full_name == "Bastien Leroux"
     )
-    fit = person_fit(conn, forecast, bastien, True)
+    fit = person_fit(conn, forecast, bastien)
     assert fit.candidate.free_days == 44
     assert any("Forecasting" in reason for reason in fit.blockers)
     assert bastien not in {c.person.person_id for c in candidates(conn, forecast, True).candidates}
