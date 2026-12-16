@@ -4,7 +4,7 @@ Run `uv run --locked pytest -v -s evals/orvane.py` from backend with a configure
 Five billable calls write only audit metadata. To compare models on changes alone,
 set MISTRAL_PLAN_MODEL to a dated model ID and select `-k change` (three calls).
 
-Run 28 additional date cases or six allocation cases separately (one call per case):
+Run 30 additional date cases or six allocation cases separately (one call per case):
     ORVANE_DATES=1 uv run --locked pytest -v -s evals/orvane.py -k test_date
     ORVANE_ALLOCATIONS=1 uv run --locked pytest -v evals/orvane.py -k test_allocation
 """
@@ -307,6 +307,17 @@ def test_date_and_rate(message: str, start: str, end: str, fte: float) -> None:
             [(11, "end_date", "2027-02-26", "2027-02-24")],
         ),
         (
+            "Delivery must finish by April 16, 2027.",
+            [(10, "end_date", "2027-04-30", "2027-04-16")],
+        ),
+        (
+            "La livraison se termine finalement le 16 avril, avec la même durée.",
+            [
+                (10, "start_date", "2027-03-01", "2027-02-15"),
+                (10, "end_date", "2027-04-30", "2027-04-16"),
+            ],
+        ),
+        (
             "Change scoping to 8–19 February 2027. Keep delivery as agreed.",
             [
                 (11, "start_date", "2027-02-01", "2027-02-08"),
@@ -353,6 +364,8 @@ def test_date_and_rate(message: str, start: str, end: str, fte: float) -> None:
         "fixed-deadline-separate-sentence",
         "offset-with-fixed-deadline",
         "earlier-finish",
+        "new-deadline",
+        "new-finish-same-duration",
         "new-scoping-range",
         "same-duration-and-headcount",
         "set-total-length",

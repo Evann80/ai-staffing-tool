@@ -19,6 +19,7 @@ from app.api import schemas as s
 
 MAX_TREND_MONTHS = 6
 TOP_ENTRIES = 10
+TOP_ENTRIES_PER_REGION = 5
 ASK = """
 You are the reporting assistant of the leadership dashboard of an AI services team.
 You answer questions about aggregated staffing KPIs, in French or in English.
@@ -44,9 +45,10 @@ names another day. "Short of people", "shortage", "gap", "open demand" or "missi
 refer to unfilled demand, read for demand_month unless the question names another
 month. Call several tools when the question crosses two indicators, and
 get_monthly_trend to compare months. A follow-up question keeps the period and the
-region of the previous turns unless it names another. Say which day or month each
-figure refers to. The name of a skill, a customer or a region is a proper noun: copy
-each "label" as returned and never translate it.
+region of the previous turns, including a region your last answer singled out, unless it
+names another. Say which day or month each figure refers to. The name of a skill, a
+customer or a region is a proper noun: copy each "label" as returned and never
+translate it.
 
 Unfilled demand by customer or by skill lists the ten largest entries. A name missing
 from them may be outside the top ten or unknown: say that you cannot give its figure,
@@ -353,7 +355,8 @@ def unfilled_demand(conn: Connection, ref: Reference, args: Demand) -> dict:
 
     Returns:
         The total for the regions kept, at most ten entries and whether more exist.
-        Without a region, also the two company-wide figures the dashboard counts apart.
+        Without a region, also the two company-wide figures the dashboard counts apart
+        and, for customers or skills, the five largest entries of each region.
 
     Raises:
         ToolError: If the month or the region is unknown.
@@ -379,6 +382,18 @@ def unfilled_demand(conn: Connection, ref: Reference, args: Demand) -> dict:
         # Company-wide figures: under a region filter they would read as regional.
         result["fte_without_region"] = _fte(report.fte_without_region)
         result["incomplete_lines_any_month"] = report.lines_without_volume
+        if args.group_by != "region":
+            # The model often reads this ranking together with the regions, then names its
+            # first entries as the cause of one region's gap. Each region brings its own.
+            result["largest_entries_in_each_region"] = {
+                region.name: [
+                    {"label": label, "fte": _fte(fte)}
+                    for label, fte in kpis.unfilled_by(
+                        conn, month, args.group_by, region.region_code, TOP_ENTRIES_PER_REGION
+                    )
+                ]
+                for region in kept
+            }
     return result
 
 
