@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { draftWarning, selectedContractId, skillOptions } from "../src/pages/request/intake.ts";
+import { draftWarning, missingDetails, selectedContractId, skillOptions } from "../src/pages/request/intake.ts";
 import { matchingOptions } from "../src/pages/search.ts";
 
 test("customer and contract searches ignore accents and keep dates out of name matches", () => {
@@ -39,4 +39,13 @@ test("a draft stays editable and flags a change to its customer, engagement, con
   assert.match(draftWarning(input, { ...input, engagement_type: "pre_sales", contract_id: null }), /engagement/);
   assert.match(draftWarning(input, { ...input, contract_id: 91 }), /contract/);
   assert.match(draftWarning(input, { ...input, raw_text: "Search and retrieval" }), /message/);
+});
+
+test("an incomplete need names each missing detail and a complete one names none", () => {
+  const complete = {
+    label: "Scoping", headcount: 1, fte: 0.5, start_date: "2027-01-04", end_date: "2027-01-29",
+    region_code: "FR", remote_ok: false, skills: [{ skill_id: 6, name: "Forecasting" }],
+  };
+  assert.deepEqual(missingDetails(complete), []);
+  assert.deepEqual(missingDetails({ ...complete, fte: null, end_date: null, skills: [] }), ["FTE each", "End date", "Skills"]);
 });
