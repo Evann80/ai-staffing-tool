@@ -34,7 +34,7 @@ When a revised plan creates conflicts, the same background task mechanism prepar
 
 - **Full team available.** Every need of the request has a team covering its whole period, in the requested region unless remote work is allowed.
 - **Needs a trade-off.** At least one need cannot be covered as written. The manager can compare partial teams, other regions, other dates or a change to the need.
-- **Waiting for the account lead.** Details are missing, or a proposed change awaits their decision.
+- **Waiting for the account lead.** Details are missing, or a proposed change awaits their decision. If they reply without giving the missing details, the request leaves this group and its row says **Review reply**.
 
 Requests with a proposed team are left out, because they already have their own queue. The table keeps its order by start date. It shows first and the labels follow, so a slow or failed calculation never hides a request.
 

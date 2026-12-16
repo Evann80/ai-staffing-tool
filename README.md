@@ -33,7 +33,7 @@ Two optional assistants answer questions about the KPIs and about staffing trade
 
 Back-and-forth between an account lead and a staffing manager has three causes. Orchestral handles the first two before the manager opens a request, and prepares the third.
 
-- **Missing details.** The account lead sees which fields are missing while writing the request. When Mistral drafted the need, it also words the question. A request sent incomplete is shown as waiting for them.
+- **Missing details.** The account lead sees which fields are missing while writing the request. When the need was drafted with Mistral, the draft also shows the question to answer. A request sent incomplete is shown as waiting for them.
 - **Finding people.** Python and SQL check skills, leave, holidays and bookings across all regions. Submitting a request prepares up to three teams for each complete need.
 - **Trade-offs.** This is the conversation worth keeping. The queue separates requests with a **full team available** from those that **need a trade-off**, so the manager's time goes to the hard ones.
 

@@ -218,6 +218,7 @@ export function Matching({
             {canEnableRemote && (
               <button
                 type="button"
+                disabled={busy}
                 onClick={() => handleRemoteToggle(true)}
                 className="btn btn-secondary min-h-0 px-3 py-1 text-xs"
               >

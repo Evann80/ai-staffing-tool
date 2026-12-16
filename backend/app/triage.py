@@ -36,7 +36,8 @@ def triage(conn: Connection) -> QueueTriage:
 
     Returns:
         Request ids by next step, each in queue order. Proposed teams are left out: they
-        already have their own queue.
+        already have their own queue. So is an incomplete request whose account lead has
+        just replied: the manager reads the reply first.
     """
     lines = dict(
         conn.execute(
@@ -50,7 +51,8 @@ def triage(conn: Connection) -> QueueTriage:
     )
     result = QueueTriage(full_team=[], trade_off=[], awaiting_lead=[])
     for request in requests_data.list_requests(conn, None, "open").requests:
-        if request.status == "needs_info" or request.concession_pending:
+        replied = request.last_event and request.last_event.type == "question_answered"
+        if request.concession_pending or (request.status == "needs_info" and not replied):
             result.awaiting_lead.append(request.request_id)
         elif request.status == "ready_to_staff":
             full = all(_has_full_team(conn, line_id) for line_id in lines[request.request_id])

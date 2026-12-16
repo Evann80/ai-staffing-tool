@@ -72,6 +72,10 @@ function nextAction(request: RequestSummary) {
   if (request.concession_pending) {
     return { label: "Awaiting account lead →", urgent: false };
   }
+  if (request.status === "needs_info" && request.last_event?.type === "question_answered") {
+    // Details are still missing after the reply, so the manager reads it and decides.
+    return { label: "Review reply →", urgent: false };
+  }
   if (request.status === "needs_info") {
     return {
       // The account lead already sees which fields are missing, so the next move is theirs.
