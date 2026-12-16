@@ -57,6 +57,7 @@ export function Matching({
   const [manualOptions, setManualOptions] = useState<StaffingOptions | null>();
   const [busy, setBusy] = useState(false);
   const [compared, setCompared] = useState(false);
+  const [refreshedId, setRefreshedId] = useState<number>();
   const [optError, setOptError] = useState("");
   const [diagnoseTrigger, setDiagnoseTrigger] = useState<{ id: number; prompt: string } | null>(null);
   const [explorerActive, setExplorerActive] = useState(false);
@@ -93,7 +94,13 @@ export function Matching({
     }
   }, [clearProposalError, path, saved.data, userId]);
 
-  const autoKey = `${line.line_id}:${remote}:${request.event_id ?? 0}`;
+  // Someone was booked or took leave since the saved teams were calculated. Show the current
+  // ones at once, like the queue does, and leave a new Mistral ranking to the manager.
+  const staleId = saved.data?.issue === "stale" ? saved.data.proposal_id : undefined;
+  const outdated = staleId !== undefined && staleId !== refreshedId && manualOptions === undefined;
+  // Only that refresh runs without Mistral, so a ranking or a remote search hides the message.
+  const refreshed = refreshedId !== undefined && !compared && !!manualOptions;
+  const autoKey = `${line.line_id}:${remote}:${request.event_id ?? 0}:${outdated}`;
   const needsAutoFetch = complete
     && !awaitingInfo
     && !awaitingDecision
@@ -101,13 +108,14 @@ export function Matching({
     && !optError
     && (remote
       ? manualOptions === undefined
-      : (!saved.loading && !saved.error && saved.data === null && manualOptions === undefined));
+      : outdated || (!saved.loading && !saved.error && saved.data === null && manualOptions === undefined));
 
   useEffect(() => {
     if (!needsAutoFetch || autoKeyRef.current === autoKey) return;
     autoKeyRef.current = autoKey;
-    void generate(true);
-  }, [autoKey, generate, needsAutoFetch]);
+    if (outdated) setRefreshedId(staleId);
+    void generate(!outdated);
+  }, [autoKey, generate, needsAutoFetch, outdated, staleId]);
 
   function handleRemoteToggle(next: boolean) {
     setRemote(next);
@@ -263,6 +271,12 @@ export function Matching({
             </p>
           )}
 
+          {refreshed && !busy && !failure && (
+            <p role="status" className="order-1 rounded-lg bg-ready-bg px-3.5 py-2 text-xs text-ink-soft">
+              <strong className="font-semibold">Availability changed</strong> since the last search. These teams are up to date.
+            </p>
+          )}
+
           {/* Single stable slot for diagnosis banner & trade-off explorer (never unmounts on remote toggle) */}
           {!awaitingInfo && (
             <div className={`${showExplorerTop ? "order-1" : "order-3"} space-y-3`}>
@@ -339,7 +353,7 @@ export function Matching({
               {failure && <Failure error={failure} />}
               {awaitingDecision && !available ? null : waiting || (busy && !available && !alternatives) ? (
                 <p role="status" className="rounded-xl bg-page p-5 text-xs text-muted">
-                  Finding feasible teams and ranking with Mistral…
+                  {busy && !compared ? "Updating teams with current availability…" : "Finding feasible teams and ranking with Mistral…"}
                 </p>
               ) : alternatives && !available ? (
                 <Alternatives
