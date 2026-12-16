@@ -302,6 +302,63 @@ def test_remote_check_leaves_the_region_policy_intact_until_proposal(database):
     assert updated["lines"][0]["remote_ok"]
     assert updated["events"][-1]["diff"][0]["field"] == "remote_ok"
 
+def propose_remote_person(database) -> tuple[str, int]:
+    """Submit an on-site need in Germany and propose somebody based in France.
+
+    Args:
+        database: Connection to the seeded test database.
+
+    Returns:
+        The API path of the request and the id of its only line.
+    """
+    body = new_request()
+    body["lines"] = [
+        {**body["lines"][0], "headcount": 1, "region_code": "DACH", "end_date": "2027-03-01"}
+    ]
+    path = f"/requests/{post(lead, '/requests', body)['request_id']}"
+    line_id = manager.get("/api" + path).json()["lines"][0]["line_id"]
+    person_id = database.execute(
+        "SELECT person_id FROM people WHERE full_name='Bastien Leroux'"
+    ).fetchone()[0]
+    person = f"/lines/{line_id}/people/{person_id}"
+    fit = manager.get(f"/api{person}?include_remote=true").json()
+    post(manager, person + "/propose", {"event_id": fit["event_id"], "include_remote": True})
+    assert manager.get("/api" + path).json()["lines"][0]["remote_ok"]
+    return path, line_id
+
+
+@pytest.mark.parametrize("way_back", ["remove", "question"])
+def test_dropping_a_remote_draft_returns_the_need_to_on_site(database, way_back):
+    path, line_id = propose_remote_person(database)
+    if way_back == "remove":
+        post(manager, f"/lines/{line_id}/unstage")
+    else:
+        post(manager, path + "/questions", {"text": "Can this work be done remotely?"})
+    after = manager.get("/api" + path).json()
+    assert after["lines"][0]["remote_ok"] is False
+    change = after["events"][-1]["diff"][0]
+    assert (change["field"], change["before"], change["after"]) == ("remote_ok", "true", "false")
+
+
+def test_confirmed_remote_work_survives_a_later_draft(database):
+    path, line_id = propose_remote_person(database)
+    assert confirm(manager.get("/api" + path).json()).json()["status"] == "confirmed"
+    options = post(manager, f"/lines/{line_id}/options?recommend=false")
+    post(manager, f"/proposals/{options['proposal_id']}/apply", {"option_key": "A"})
+    assert post(manager, f"/lines/{line_id}/unstage")["status"] == "confirmed"
+    assert manager.get("/api" + path).json()["lines"][0]["remote_ok"]
+
+
+def test_remote_work_allowed_by_the_account_lead_survives_a_removed_draft(database):
+    body = new_request()
+    body["lines"] = [{**body["lines"][0], "headcount": 1, "remote_ok": True}]
+    path = f"/requests/{post(lead, '/requests', body)['request_id']}"
+    line_id = manager.get("/api" + path).json()["lines"][0]["line_id"]
+    options = post(manager, f"/lines/{line_id}/options?recommend=false&include_remote=true")
+    post(manager, f"/proposals/{options['proposal_id']}/apply", {"option_key": "A"})
+    post(manager, f"/lines/{line_id}/unstage")
+    assert manager.get("/api" + path).json()["lines"][0]["remote_ok"]
+
 
 def test_named_proposal_rechecks_pending_questions_and_new_leave(database):
     body = new_request()

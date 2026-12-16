@@ -246,7 +246,7 @@ def replace_conflict(
 
 
 def unstage_line(conn: Connection, line_id: int, user_id: int) -> s.RequestStatusChange:
-    """Remove unconfirmed draft assignments on one need and restore the request status.
+    """Remove unconfirmed draft assignments on one need and restore what they changed.
 
     Args:
         conn: Transaction that owns the request lock.
@@ -275,6 +275,7 @@ def unstage_line(conn: Connection, line_id: int, user_id: int) -> s.RequestStatu
     ).fetchall()
     if not removed:
         raise HTTPException(409, "No draft selection to remove on this need.")
+    diff = planning.restore_on_site(conn, [line_id])
     has_proposed = (
         conn.execute(
             """SELECT 1 FROM assignments a
@@ -290,7 +291,8 @@ def unstage_line(conn: Connection, line_id: int, user_id: int) -> s.RequestStatu
     else:
         next_status = _status_after_review(conn, request_id)
     event_type = "proposed" if next_status == "proposed" else "status_changed"
-    flow.record(conn, request_id, user_id, event_type, f"Removed draft selection for {label}")
+    summary = f"Removed draft selection for {label}"
+    flow.record(conn, request_id, user_id, event_type, summary, diff=diff)
     return s.RequestStatusChange(request_id=request_id, status=next_status)
 
 
