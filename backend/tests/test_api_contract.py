@@ -278,86 +278,40 @@ def test_confirmation_rejects_a_replaced_team_on_one_of_two_lines(database, monk
         ]
 
 
-def test_remote_check_leaves_the_region_policy_intact_until_proposal(database):
+def test_remote_team_needs_the_agreement_of_the_account_lead(database):
     body = new_request()
-    line = body["lines"][0]
-    line.update(headcount=1, region_code="DACH", end_date="2027-03-01")
+    line = {**body["lines"][0], "headcount": 1, "region_code": "DACH", "end_date": "2027-03-01"}
     body["lines"] = [line]
-    rid = post(lead, "/requests", body)["request_id"]
-    path = f"/api/requests/{rid}"
-    request = manager.get(path).json()
-    pid = database.execute(
+    path = f"/requests/{post(lead, '/requests', body)['request_id']}"
+    request = manager.get("/api" + path).json()
+    line_id = request["lines"][0]["line_id"]
+    bastien = database.execute(
         "SELECT person_id FROM people WHERE full_name='Bastien Leroux'"
     ).fetchone()[0]
-    check = f"/api/lines/{request['lines'][0]['line_id']}/people/{pid}"
-    assert not manager.get(check).json()["assignment"]
-    fit = manager.get(check + "?include_remote=true").json()
-    assert fit["assignment"] and fit["enable_remote"]
+    person = f"/lines/{line_id}/people/{bastien}"
+
+    fit = manager.get("/api" + person).json()
+    assert fit["assignment"] is None
+    assert any("account lead must allow remote work" in reason for reason in fit["blockers"])
     review = {"event_id": fit["event_id"]}
-    assert manager.post(check + "/propose", json=review).status_code == 409
-    assert manager.get(path).json() == request
-    review["include_remote"] = True
-    assert manager.post(check + "/propose", json=review).status_code == 200
-    updated = manager.get(path).json()
-    assert updated["lines"][0]["remote_ok"]
-    assert updated["events"][-1]["diff"][0]["field"] == "remote_ok"
+    assert manager.post(f"/api{person}/propose", json=review).status_code == 409
 
-def propose_remote_person(database) -> tuple[str, int]:
-    """Submit an on-site need in Germany and propose somebody based in France.
+    search = f"/lines/{line_id}/options?recommend=false&include_remote=true"
+    preview = post(manager, search)
+    assert preview["options"]
+    apply = f"/api/proposals/{preview['proposal_id']}/apply"
+    refused = manager.post(apply, json={"option_key": "A"})
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "The account lead must allow remote work first."
+    assert manager.get("/api" + path).json() == request
 
-    Args:
-        database: Connection to the seeded test database.
-
-    Returns:
-        The API path of the request and the id of its only line.
-    """
-    body = new_request()
-    body["lines"] = [
-        {**body["lines"][0], "headcount": 1, "region_code": "DACH", "end_date": "2027-03-01"}
-    ]
-    path = f"/requests/{post(lead, '/requests', body)['request_id']}"
-    line_id = manager.get("/api" + path).json()["lines"][0]["line_id"]
-    person_id = database.execute(
-        "SELECT person_id FROM people WHERE full_name='Bastien Leroux'"
-    ).fetchone()[0]
-    person = f"/lines/{line_id}/people/{person_id}"
-    fit = manager.get(f"/api{person}?include_remote=true").json()
-    post(manager, person + "/propose", {"event_id": fit["event_id"], "include_remote": True})
-    assert manager.get("/api" + path).json()["lines"][0]["remote_ok"]
-    return path, line_id
-
-
-@pytest.mark.parametrize("way_back", ["remove", "question"])
-def test_dropping_a_remote_draft_returns_the_need_to_on_site(database, way_back):
-    path, line_id = propose_remote_person(database)
-    if way_back == "remove":
-        post(manager, f"/lines/{line_id}/unstage")
-    else:
-        post(manager, path + "/questions", {"text": "Can this work be done remotely?"})
-    after = manager.get("/api" + path).json()
-    assert after["lines"][0]["remote_ok"] is False
-    change = after["events"][-1]["diff"][0]
-    assert (change["field"], change["before"], change["after"]) == ("remote_ok", "true", "false")
-
-
-def test_confirmed_remote_work_survives_a_later_draft(database):
-    path, line_id = propose_remote_person(database)
+    post(manager, path + "/questions", {"text": "Can this work be done remotely?"})
+    post(lead, path + "/answers", {"lines": [{"line_id": line_id, "remote_ok": True}]})
+    fit = manager.get("/api" + person).json()
+    assert fit["assignment"] and not fit["blockers"]
+    preview = post(manager, search)
+    post(manager, f"/proposals/{preview['proposal_id']}/apply", {"option_key": "A"})
     assert confirm(manager.get("/api" + path).json()).json()["status"] == "confirmed"
-    options = post(manager, f"/lines/{line_id}/options?recommend=false")
-    post(manager, f"/proposals/{options['proposal_id']}/apply", {"option_key": "A"})
-    assert post(manager, f"/lines/{line_id}/unstage")["status"] == "confirmed"
-    assert manager.get("/api" + path).json()["lines"][0]["remote_ok"]
-
-
-def test_remote_work_allowed_by_the_account_lead_survives_a_removed_draft(database):
-    body = new_request()
-    body["lines"] = [{**body["lines"][0], "headcount": 1, "remote_ok": True}]
-    path = f"/requests/{post(lead, '/requests', body)['request_id']}"
-    line_id = manager.get("/api" + path).json()["lines"][0]["line_id"]
-    options = post(manager, f"/lines/{line_id}/options?recommend=false&include_remote=true")
-    post(manager, f"/proposals/{options['proposal_id']}/apply", {"option_key": "A"})
-    post(manager, f"/lines/{line_id}/unstage")
-    assert manager.get("/api" + path).json()["lines"][0]["remote_ok"]
 
 
 def test_named_proposal_rechecks_pending_questions_and_new_leave(database):
@@ -983,7 +937,6 @@ def test_manual_conflict_replacement_and_contract_warnings(database):
         "start_date": conflict["start_date"],
         "end_date": conflict["end_date"],
         "person_id": choice["person"]["person_id"],
-        "include_remote": False,
     }
     # Account lead cannot replace a conflict.
     assert tom.post(f"/api{path}/conflicts/replace", json=payload).status_code == 403
@@ -1002,6 +955,21 @@ def test_manual_conflict_replacement_and_contract_warnings(database):
         ).status_code
         == 409
     )
+    # So is somebody from another region while the need is on site.
+    window = f"start={conflict['start_date']}&end={conflict['end_date']}"
+    everywhere = manager.get(
+        f"/api/lines/{line['line_id']}/candidates?include_remote=true&{window}"
+    ).json()["candidates"]
+    local = {c["person"]["person_id"] for c in cands}
+    outsider = next(
+        c["person"]["person_id"]
+        for c in everywhere
+        if c["person"]["person_id"] not in local and c["free_days"] == c["total_days"]
+    )
+    remote = manager.post(
+        f"/api{path}/conflicts/replace", json={**payload, "person_id": outsider}
+    )
+    assert remote.status_code == 409
     # Valid manual replacement stages the fix and allows confirmation.
     replaced = post(manager, path + "/conflicts/replace", payload)
     assert replaced["status"] == "proposed"
@@ -1036,7 +1004,7 @@ def test_unstage_line_and_question_from_unconfirmed_draft(database):
     assert post(
         manager,
         f"/lines/{line_id}/people/{person_id}/propose",
-        {"event_id": fit["event_id"], "include_remote": False},
+        {"event_id": fit["event_id"]},
     )["status"] == "proposed"
     assert lead.post(f"/api/lines/{line_id}/unstage").status_code == 403
     unstaged = post(manager, f"/lines/{line_id}/unstage")
@@ -1049,7 +1017,7 @@ def test_unstage_line_and_question_from_unconfirmed_draft(database):
     post(
         manager,
         f"/lines/{line_id}/people/{person_id}/propose",
-        {"event_id": fit["event_id"], "include_remote": False},
+        {"event_id": fit["event_id"]},
     )
     asked = post(manager, path + "/questions", {"text": "Can we start one week later?"})
     assert asked["status"] == "needs_info"
@@ -1063,7 +1031,7 @@ def test_unstage_line_and_question_from_unconfirmed_draft(database):
     post(
         manager,
         f"/lines/{line_id}/people/{person_id}/propose",
-        {"event_id": fit["event_id"], "include_remote": False},
+        {"event_id": fit["event_id"]},
     )
     assert confirm(manager.get("/api" + path).json()).json()["status"] == "confirmed"
     other = next(
@@ -1075,7 +1043,7 @@ def test_unstage_line_and_question_from_unconfirmed_draft(database):
     post(
         manager,
         f"/lines/{line_id}/people/{other['person']['person_id']}/propose",
-        {"event_id": fit2["event_id"], "include_remote": False},
+        {"event_id": fit2["event_id"]},
     )
     assert (
         manager.post(f"/api{path}/questions", json={"text": "Too late?"}).status_code == 409

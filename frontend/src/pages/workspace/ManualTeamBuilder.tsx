@@ -281,7 +281,7 @@ export function ManualTeamBuilder({
             <p>ⓘ Staging replaces the current schedule ({replaces.join(", ")}) for this need.</p>
           )}
           {validPreview.warnings?.map((w) => (
-            <p key={`${w.kind}-${w.message}`} className={w.kind === "skill_gap" ? "font-medium text-conflict" : undefined}>ⓘ {w.message}</p>
+            <p key={`${w.kind}-${w.message}`} className={w.kind === "skill_gap" || w.kind === "remote" ? "font-medium text-conflict" : undefined}>ⓘ {w.message}</p>
           ))}
         </div>
       )}

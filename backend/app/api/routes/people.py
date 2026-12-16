@@ -44,16 +44,13 @@ def list_people(user_id: UserId) -> list[PersonRef]:
 
 
 @router.get("/lines/{line_id}/people/{person_id}")
-def check_person(
-    line_id: int, person_id: int, user_id: UserId, include_remote: bool = False
-) -> PersonFit:
+def check_person(line_id: int, person_id: int, user_id: UserId) -> PersonFit:
     """Preview a person's fit and availability without changing the request.
 
     Args:
         line_id: Line to check over its entire period.
         person_id: Person selected by name.
         user_id: Staffing manager viewing the check.
-        include_remote: Consider a person outside the requested region.
 
     Returns:
         Fit details and any reasons preventing a direct proposal.
@@ -63,7 +60,7 @@ def check_person(
     """
     with db.connect() as conn:
         require_role(conn, user_id, "staffing_manager")
-        return matching.person_fit(conn, line_id, person_id, include_remote)
+        return matching.person_fit(conn, line_id, person_id)
 
 
 @router.post("/lines/{line_id}/people/{person_id}/propose")

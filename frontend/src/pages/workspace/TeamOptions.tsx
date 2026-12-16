@@ -22,7 +22,6 @@ type Props = {
   line: RequestLine;
   data: StaffingOptions;
   busy: boolean;
-  remote: boolean;
   save?: Actions["save"];
   onUnstage?: () => void;
 };
@@ -48,7 +47,7 @@ function teamDiffChip(team: StaffingOption, all: StaffingOption[]) {
 }
 
 export function TeamOptions(props: Props) {
-  const { data, line, lookup, userId, busy, remote, save, onUnstage } = props;
+  const { data, line, lookup, userId, busy, save, onUnstage } = props;
   const [expandedKey, setExpandedKey] = useState<string | null>(data.options[0]?.key ?? null);
   const current = selectedTeam(
     data.options.find((o) => o.key === expandedKey) ?? data.options[0],
@@ -262,7 +261,6 @@ export function TeamOptions(props: Props) {
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-muted">
                   {uniquePeople.map((p) => p.full_name).join(" · ")}
-                  {remote && " · Enables remote"}
                 </span>
                 <span className="inline-flex items-center gap-1 font-medium text-ink-soft">
                   <span className={`st-chevron ${isExpanded ? "is-open" : ""}`} aria-hidden="true">▸</span>

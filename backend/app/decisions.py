@@ -93,11 +93,12 @@ def propose_team(
         request_id: Request that owns the proposed line.
         user_id: Staffing manager choosing the team.
         kind: Proposal type, either "options" or "fix".
-        payload: Server-generated assignments and any remote work preference.
+        payload: Server-generated assignments and whether the search included other regions.
         option_key: Key from the reviewed options. A fix already specifies its team.
 
     Raises:
-        HTTPException: 422 for an unknown option or 409 for an empty or outdated team.
+        HTTPException: 422 for an unknown option or 409 for an empty or outdated team, or
+            one found in other regions while the need is on site.
     """
     if kind == "fix":
         with suggestions.fix_snapshot() as snapshot:
@@ -113,6 +114,11 @@ def propose_team(
             raise HTTPException(422, "Select an available staffing option.")
         if not suggestions.is_current(conn, payload):
             raise HTTPException(409, "Availability changed. Generate fresh options.")
+        [remote_ok] = conn.execute(
+            "SELECT remote_ok FROM request_lines WHERE line_id=%s", (line_id,)
+        ).fetchone()
+        if payload["include_remote"] and not remote_ok:
+            raise HTTPException(409, "The account lead must allow remote work first.")
         summary = f"Proposed {option['title']}"
         team = option["assignments"]
     else:
@@ -124,7 +130,6 @@ def propose_team(
         line_id,
         [s.ProposedAssignment.model_validate(a) for a in team],
         summary,
-        payload.get("include_remote", False),
     )
 
 
@@ -138,7 +143,7 @@ def propose_person(
         line_id: Line checked by the manager.
         person_id: Selected person.
         user_id: Staffing manager making the proposal.
-        review: Request version and remote preference from the check.
+        review: Request version from the check.
 
     Returns:
         The proposed status. Confirmation still checks the entire request.
@@ -153,7 +158,7 @@ def propose_person(
         raise HTTPException(404, "Request line not found.")
     request_id = row[0]
     flow.lock_request(conn, request_id)
-    fit = person_fit(conn, line_id, person_id, review.include_remote)
+    fit = person_fit(conn, line_id, person_id)
     if fit.event_id != review.event_id:
         raise HTTPException(409, "Request changed. Refresh and check this person again.")
     if fit.assignment is None:
@@ -163,7 +168,7 @@ def propose_person(
         summary += " for the full period"
     elif fit.replaces:
         summary += f" in place of {', '.join(fit.replaces)}"
-    _stage(conn, request_id, user_id, line_id, [fit.assignment], summary, fit.enable_remote)
+    _stage(conn, request_id, user_id, line_id, [fit.assignment], summary)
     return s.RequestStatusChange(request_id=request_id, status="proposed")
 
 
@@ -176,7 +181,7 @@ def stage_manual(
         conn: Transaction that owns the request lock.
         line_id: Complete line to stage the custom team on.
         user_id: Staffing manager composing the team.
-        body: Reviewed request version, remote confirmation and manual slots.
+        body: Reviewed request version and manual slots.
 
     Returns:
         The request id and proposed status. Confirmed bookings stay intact until confirmation.
@@ -197,12 +202,10 @@ def stage_manual(
         raise HTTPException(409, "Complete the outstanding information before proposing a team.")
     if flow.version(conn, request_id) != body.event_id:
         raise HTTPException(409, "Request changed. Refresh and review the manual team again.")
-    team, enable_remote = matching.validate_manual_team(
-        conn, line_id, body.assignments, body.include_remote
-    )
+    team = matching.validate_manual_team(conn, line_id, body.assignments)
     names = list(dict.fromkeys(a.full_name for a in team))
     summary = f"Manually composed team: {', '.join(names)}"
-    _stage(conn, request_id, user_id, line_id, team, summary, enable_remote)
+    _stage(conn, request_id, user_id, line_id, team, summary)
     return s.RequestStatusChange(request_id=request_id, status="proposed")
 
 
@@ -228,25 +231,24 @@ def replace_conflict(
     if flow.version(conn, request_id) != body.event_id:
         raise HTTPException(409, "Request changed. Refresh and review the conflict again.")
     request = requests_data.detail(conn, request_id)
-    line_id, team, replaced, replacement, enable_remote = planning.replace_conflict(
+    line_id, team, replaced, replacement = planning.replace_conflict(
         conn,
         request,
         body.assignment_id,
         body.start_date,
         body.end_date,
         body.person_id,
-        body.include_remote,
     )
     summary = (
         f"Proposed {replacement.full_name} in place of {replaced.full_name} "
         f"for {body.start_date} to {body.end_date}"
     )
-    _stage(conn, request_id, user_id, line_id, team, summary, enable_remote)
+    _stage(conn, request_id, user_id, line_id, team, summary)
     return s.RequestStatusChange(request_id=request_id, status="proposed")
 
 
 def unstage_line(conn: Connection, line_id: int, user_id: int) -> s.RequestStatusChange:
-    """Remove unconfirmed draft assignments on one need and restore what they changed.
+    """Remove unconfirmed draft assignments on one need and restore the request status.
 
     Args:
         conn: Transaction that owns the request lock.
@@ -275,7 +277,6 @@ def unstage_line(conn: Connection, line_id: int, user_id: int) -> s.RequestStatu
     ).fetchall()
     if not removed:
         raise HTTPException(409, "No draft selection to remove on this need.")
-    diff = planning.restore_on_site(conn, [line_id])
     has_proposed = (
         conn.execute(
             """SELECT 1 FROM assignments a
@@ -291,8 +292,7 @@ def unstage_line(conn: Connection, line_id: int, user_id: int) -> s.RequestStatu
     else:
         next_status = _status_after_review(conn, request_id)
     event_type = "proposed" if next_status == "proposed" else "status_changed"
-    summary = f"Removed draft selection for {label}"
-    flow.record(conn, request_id, user_id, event_type, summary, diff=diff)
+    flow.record(conn, request_id, user_id, event_type, f"Removed draft selection for {label}")
     return s.RequestStatusChange(request_id=request_id, status=next_status)
 
 
@@ -333,9 +333,8 @@ def _stage(
     line_id: int,
     team: list[s.ProposedAssignment],
     summary: str,
-    enable_remote: bool,
 ) -> None:
-    """Record a team and any remote work change for a separate confirmation.
+    """Record a team for a separate confirmation.
 
     Args:
         conn: Transaction holding the request lock.
@@ -344,30 +343,12 @@ def _stage(
         line_id: Line to stage.
         team: Assignments computed by the server.
         summary: History entry for this decision.
-        enable_remote: Whether the manager agreed to allow other regions.
     """
-    diff = []
-    if enable_remote:
-        label = conn.execute(
-            """UPDATE request_lines SET remote_ok=true WHERE line_id=%s AND NOT remote_ok
-               RETURNING label""",
-            (line_id,),
-        ).fetchone()
-        if label:
-            diff = [
-                s.FieldChange(
-                    line_id=line_id,
-                    line_label=label[0],
-                    field="remote_ok",
-                    before="false",
-                    after="true",
-                )
-            ]
     planning.stage(conn, line_id, team)
     conn.execute(
         "UPDATE staffing_requests SET status='proposed' WHERE request_id=%s", (request_id,)
     )
-    flow.record(conn, request_id, user_id, "proposed", summary, diff=diff)
+    flow.record(conn, request_id, user_id, "proposed", summary)
 
 
 def confirm(

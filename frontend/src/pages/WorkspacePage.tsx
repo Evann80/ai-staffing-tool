@@ -226,7 +226,7 @@ function Workspace({ requestId, userId, today }: Props & { requestId: number }) 
 
               {showMatching && (
                 <Matching
-                  key={`${line.line_id}-${isPlanChangeReview ? "alt" : "main"}`}
+                  key={`${line.line_id}-${line.remote_ok}-${isPlanChangeReview ? "alt" : "main"}`}
                   userId={userId}
                   request={request}
                   save={(path, body, message) => save(path, body, message, line.line_id)}

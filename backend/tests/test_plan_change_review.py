@@ -49,7 +49,7 @@ def propose(line_id: int, person_id: int) -> None:
     check = f"/lines/{line_id}/people/{person_id}"
     fit = manager.get("/api" + check).json()
     assert fit["blockers"] == []
-    post(manager, check + "/propose", {"event_id": fit["event_id"], "include_remote": False})
+    post(manager, check + "/propose", {"event_id": fit["event_id"]})
 
 
 def confirm(path: str) -> dict:

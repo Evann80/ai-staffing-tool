@@ -165,7 +165,6 @@ export type ConflictReplaceIn = {
   start_date: string;
   end_date: string;
   person_id: number;
-  include_remote?: boolean;
 };
 
 export type Contract = {
@@ -409,14 +408,13 @@ export type ManualPreviewOut = {
   short_days: number;
   uncovered?: Array<UncoveredPeriod>;
   replaces?: Array<string>;
-  enables_remote: boolean;
+  needs_remote: boolean;
   warnings?: Array<ManualWarning>;
   can_stage: boolean;
 };
 
 export type ManualStageIn = {
   event_id: number | null;
-  include_remote?: boolean;
   assignments: Array<ManualAssignmentIn>;
 };
 
@@ -500,7 +498,6 @@ export type PersonFit = {
   blockers: Array<string>;
   assignment: ProposedAssignment | null;
   replaces: Array<string>;
-  enable_remote: boolean;
 };
 
 export type PersonRef = {
@@ -542,7 +539,6 @@ export type ProposalOutcome = {
 
 export type ProposePersonIn = {
   event_id: number | null;
-  include_remote?: boolean;
 };
 
 export type ProposedAssignment = {

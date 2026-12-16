@@ -39,26 +39,20 @@ export function warningBadgeLabel(kind: ManualWarning["kind"]): string {
 
 /** Styling classes for a manual team warning badge. Red marks what prevents staging. */
 export function warningBadgeClass(kind: ManualWarning["kind"]): string {
-  if (kind === "no_capacity" || kind === "skill_gap") return "bg-conflict-bg text-conflict";
+  if (kind === "no_capacity" || kind === "skill_gap" || kind === "remote") return "bg-conflict-bg text-conflict";
   if (kind === "redundant") return "bg-subtle text-muted";
   return "bg-needs-info-bg text-needs-info";
 }
 
-/** Explicit committing label announcing replacement and/or remote enablement. */
+/** Explicit committing label announcing a replacement. */
 export function stageButtonLabel(preview: ManualPreviewOut | null): string {
-  const replaces = (preview?.replaces?.length ?? 0) > 0;
-  const remote = !!preview?.enables_remote;
-  if (replaces && remote) return "Replace & enable remote";
-  if (remote) return "Stage & enable remote";
-  if (replaces) return "Replace team";
-  return "Stage manual team";
+  return preview?.replaces?.length ? "Replace team" : "Stage manual team";
 }
 
 /** Build the POST /manual-stage request body from a reviewed server preview. */
 export function buildManualStagePayload(preview: ManualPreviewOut): ManualStageIn {
   return {
     event_id: preview.event_id,
-    include_remote: preview.enables_remote,
     assignments: preview.assignments.map((slot) => ({
       person_id: slot.person_id,
       start_date: slot.start_date,

@@ -32,7 +32,10 @@ export function Matching({
 }: Props) {
   const multiple = line.headcount !== 1;
   const complete = !line.missing_fields.length;
-  const [remote, setRemote] = useState(false);
+  const [includeRemote, setIncludeRemote] = useState(false);
+  // Other regions are only a preview until the account lead allows remote work on the need.
+  const remote = includeRemote && !line.remote_ok;
+  const previewOnly = awaitingInfo || remote;
   const [mode, setMode] = useState<"teams" | "manual">(conflict ? "manual" : "teams");
   const [selectedPerson, setSelectedPerson] = useState<number>();
   const [manualIds, setManualIds] = useState<number[]>([]);
@@ -125,7 +128,7 @@ export function Matching({
   function handleRemoteToggle(next: boolean) {
     // Each switch starts a new search, even when it returns to a setting already tried.
     autoKeyRef.current = "";
-    setRemote(next);
+    setIncludeRemote(next);
     setManualOptions(undefined);
     setOptError("");
   }
@@ -135,7 +138,7 @@ export function Matching({
       personId: selectedPerson,
       showTeams: () => setMode("teams"),
       inManualTeam: manualIds.includes(selectedPerson),
-      onToggleManual: awaitingInfo ? undefined : () => handleToggleManual(selectedPerson),
+      onToggleManual: previewOnly ? undefined : () => handleToggleManual(selectedPerson),
     }
     : undefined;
 
@@ -175,6 +178,11 @@ export function Matching({
   }, [isHardNeed, explorerActive]);
 
   const showExplorerTop = explorerPinnedTop || isHardNeed;
+
+  function askForRemote() {
+    const coverage = remote && bestOption ? ` With people from other regions, we can cover ${bestCoverage}% of it.` : "";
+    onDraftNote?.(`Hi ${leadFirstName}, can “${line.label}” (${period(line, true)}) be done remotely?${coverage}`);
+  }
 
   const explorerPanel = !awaitingInfo && (
     <CopilotPanel<ExploreLineOut["suggested_levers"]>
@@ -275,8 +283,24 @@ export function Matching({
         <div className="flex flex-col gap-5">
           {awaitingInfo && (
             <p className="order-1 rounded-lg bg-needs-info-bg px-3.5 py-2 text-xs text-needs-info">
-              Preview only while other details on this request are missing. You can select once the request is ready.
+              {request.pending_question
+                ? `Preview only until ${request.account_lead.full_name} replies to your question.`
+                : "Preview only while other details on this request are missing. You can select once the request is ready."}
             </p>
+          )}
+
+          {remote && !awaitingInfo && (
+            <div role="status" className="order-1 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-needs-info-bg px-3.5 py-2 text-xs text-needs-info">
+              <span>
+                <strong className="font-semibold">Preview only.</strong> This need is on site. {request.account_lead.full_name} must allow remote work before you can select a team here
+                {canAskLead ? "." : ", using Change plan."}
+              </span>
+              {canAskLead && onDraftNote && (
+                <button type="button" className="btn btn-primary min-h-0 px-3 py-1.5 text-xs" disabled={busy} onClick={askForRemote}>
+                  Ask {leadFirstName} to allow remote
+                </button>
+              )}
+            </div>
           )}
 
           {refreshed && !failure && (
@@ -347,7 +371,7 @@ export function Matching({
             onToggleManual={handleToggleManual}
             onRemoveManual={handleRemoveManual}
             onClearManual={() => setManualIds([])}
-            readOnly={awaitingInfo}
+            readOnly={previewOnly}
             pickPersonId={singlePickId}
             pickQuote={singlePickQuote}
             draftPersonIds={draftPersonIds}
@@ -357,7 +381,7 @@ export function Matching({
 
           {/* Team Comparison Gantt (or bridge below a searched person on multi-seat!) */}
           {(mode === "teams" || !!lookup) && !(awaitingDecision && !available && !failure) && (
-            <section aria-label={awaitingInfo ? "Team preview" : "Team comparison"} className="space-y-3.5">
+            <section aria-label={previewOnly ? "Team preview" : "Team comparison"} className="space-y-3.5">
               {failure && <Failure error={failure} />}
               {awaitingDecision && !available ? null : waiting || (busy && !available && !alternatives) ? (
                 <p role="status" className="rounded-xl bg-page p-5 text-xs text-muted">
@@ -427,9 +451,8 @@ export function Matching({
                     line={line}
                     data={data}
                     busy={busy}
-                    remote={remote}
-                    save={awaitingInfo ? undefined : save}
-                    onUnstage={awaitingInfo ? undefined : unstageLine}
+                    save={previewOnly ? undefined : save}
+                    onUnstage={previewOnly ? undefined : unstageLine}
                   />
                 </>
               )}

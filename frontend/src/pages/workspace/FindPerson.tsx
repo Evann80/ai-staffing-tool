@@ -102,7 +102,6 @@ export function FindPerson({
           {selected !== undefined ? (
             <div className="surface p-5">
               <Fit
-                key={String(props.remote)}
                 {...props}
                 personId={selected}
                 readOnly={readOnly}
@@ -187,7 +186,7 @@ export function FindPerson({
 }
 
 function Fit({
-  userId, line, remote, save, personId, readOnly, showTeams, inManualTeam, onToggleManual,
+  userId, line, save, personId, readOnly, showTeams, inManualTeam, onToggleManual,
 }: Props & {
   personId: number;
   readOnly?: boolean;
@@ -196,7 +195,7 @@ function Fit({
   onToggleManual: () => void;
 }) {
   const path = `/lines/${line.line_id}/people/${personId}`;
-  const { data, error, retry } = useApi<PersonFit>(userId, `${path}?include_remote=${remote}`);
+  const { data, error, retry } = useApi<PersonFit>(userId, path);
   if (error) return <Failure error={error} retry={retry} />;
   if (!data) return <p role="status" className="text-xs text-muted">Checking skills and availability…</p>;
 
@@ -234,7 +233,6 @@ function Fit({
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-3">
           <div className="space-y-0.5 text-xs">
             <p className="font-semibold text-confirmed">Full coverage · {assignment.fte} FTE · {period(assignment, true)}</p>
-            {data.enable_remote && <p className="text-needs-info">Selecting enables remote work for this need.</p>}
             <p className="text-muted">No capacity is reserved until you confirm bookings.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
@@ -248,7 +246,7 @@ function Fit({
               className={primary + " max-sm:flex-1"}
               onClick={() => save(
                 `${path}/propose`,
-                { event_id: data.event_id, include_remote: remote },
+                { event_id: data.event_id },
                 `${person.full_name} selected for ${line.label}.`,
               )}
             >
@@ -264,7 +262,7 @@ function Fit({
             ))}
             <p className="text-muted">
               {readOnly ? (
-                <>Preview only while other details are missing, or{" "}</>
+                <>This is a preview. You can also{" "}</>
               ) : (
                 <>Add {person.full_name} to the Manual team builder to see how they fit in a team, or{" "}</>
               )}

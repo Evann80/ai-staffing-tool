@@ -54,7 +54,8 @@ function ConflictInlineResolver({
   const path = `/requests/${request.request_id}/conflict-fix`;
   const { data: preview, error, loading, retry } = useApi<FixPreview>(userId, path);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [remote, setRemote] = useState(false);
+  const [includeRemote, setIncludeRemote] = useState(false);
+  const remote = includeRemote && !line.remote_ok;
 
   useEffect(() => {
     if (preview !== "generating") return;
@@ -174,9 +175,15 @@ function ConflictInlineResolver({
               {candidates.data && ` (${candidates.data.working_days} working days)`}
             </span>
             {!line.remote_ok && (
-              <ToggleSwitch checked={remote} onChange={setRemote} label="Include remote" />
+              <ToggleSwitch checked={remote} onChange={setIncludeRemote} label="Include remote" />
             )}
           </div>
+
+          {remote && (
+            <p role="status" className="rounded-lg bg-needs-info-bg px-3 py-2 text-xs text-needs-info">
+              <strong className="font-semibold">Preview only.</strong> This need is on site. {request.account_lead.full_name} must allow remote work first, using Change plan.
+            </p>
+          )}
 
           {candidates.error ? (
             <Failure error={candidates.error} retry={candidates.retry} />
@@ -205,7 +212,7 @@ function ConflictInlineResolver({
                   </div>
                   <button
                     type="button"
-                    disabled={request.event_id === null}
+                    disabled={request.event_id === null || remote}
                     onClick={() => save(
                       `/requests/${request.request_id}/conflicts/replace`,
                       {
@@ -214,7 +221,6 @@ function ConflictInlineResolver({
                         start_date: conflict.start_date,
                         end_date: conflict.end_date,
                         person_id: c.person.person_id,
-                        include_remote: remote,
                       },
                       `${c.person.full_name} staged for ${period(conflict, true)}. Review and confirm bookings.`,
                     )}
